@@ -1,3 +1,6 @@
+> [!NOTE]
+> Superseded on conflicts by WFDJ-PRD.md v2.1 and docs/impl-plan.md.
+
 # Slack ops — ingest, rubric, grades
 
 Human UI for MVP is Slack. Access = workspace membership + Tailscale for infra. See [`ADR.md`](ADR.md).

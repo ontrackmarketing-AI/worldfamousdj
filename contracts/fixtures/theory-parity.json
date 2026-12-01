@@ -1,0 +1,430 @@
+{
+  "$schema_version": "1.0.0",
+  "description": "Shared cross-language DAW7 theory-check parity fixtures (TypeScript src/shared/theory-ts.ts == Python pod/wfdj_pod/theory). Covers WFDJ-PRD.md v2.1 §8.3.",
+  "camelot_cases": [
+    {
+      "id": "cam_01_same_code",
+      "rule": "hard.camelot_compat",
+      "description": "Identical Camelot codes are compatible",
+      "input": { "a": "8A", "b": "8A", "pitch_shift_b": 0 },
+      "expected": { "ok": true, "effective_b": "8A" }
+    },
+    {
+      "id": "cam_02_adjacent_plus_one",
+      "rule": "hard.camelot_compat",
+      "description": "Adjacent wheel step +1 same letter (perfect fifth)",
+      "input": { "a": "8A", "b": "9A", "pitch_shift_b": 0 },
+      "expected": { "ok": true, "effective_b": "9A" }
+    },
+    {
+      "id": "cam_03_adjacent_wrap_12a_1a",
+      "rule": "hard.camelot_compat",
+      "description": "Wrap-around adjacent step 12A <-> 1A",
+      "input": { "a": "12A", "b": "1A", "pitch_shift_b": 0 },
+      "expected": { "ok": true, "effective_b": "1A" }
+    },
+    {
+      "id": "cam_04_relative_major_minor",
+      "rule": "hard.camelot_compat",
+      "description": "Same number, different letter (relative minor/major 8A <-> 8B)",
+      "input": { "a": "8A", "b": "8B", "pitch_shift_b": 0 },
+      "expected": { "ok": true, "effective_b": "8B" }
+    },
+    {
+      "id": "cam_05_incompatible_two_steps",
+      "rule": "hard.camelot_compat",
+      "description": "Two steps apart same letter (8A vs 10A) without shift fails",
+      "input": { "a": "8A", "b": "10A", "pitch_shift_b": 0 },
+      "expected": { "ok": false, "rule": "hard.camelot_compat", "effective_b": "10A" }
+    },
+    {
+      "id": "cam_06_incompatible_diagonal",
+      "rule": "hard.camelot_compat",
+      "description": "Diagonal step (8A vs 9B) fails hard.camelot_compat",
+      "input": { "a": "8A", "b": "9B", "pitch_shift_b": 0 },
+      "expected": { "ok": false, "rule": "hard.camelot_compat", "effective_b": "9B" }
+    },
+    {
+      "id": "cam_07_pitch_shift_rescues_compat",
+      "rule": "hard.camelot_compat",
+      "description": "Transposing 10A down -2 semitones lands on 8A (compatible)",
+      "input": { "a": "8A", "b": "10A", "pitch_shift_b": -2, "stem_role": "borrowed_vocal" },
+      "expected": { "ok": true, "effective_b": "8A", "soft_warnings": [] }
+    },
+    {
+      "id": "cam_08_pitch_shift_plus_one_semitone_camelot_plus7",
+      "rule": "hard.camelot_compat",
+      "description": "Transposing 1A up +1 semitone lands on 8A (1 + 7 = 8)",
+      "input": { "a": "8A", "b": "1A", "pitch_shift_b": 1, "stem_role": "borrowed_vocal" },
+      "expected": { "ok": true, "effective_b": "8A", "soft_warnings": [] }
+    },
+    {
+      "id": "cam_09_pitch_shift_soft_warn_at_3",
+      "rule": "soft.pitch_shift_semitones",
+      "description": "Borrowed vocal shifted -3 semitones (5A -> 8A) passes hard ceiling with soft warning",
+      "input": { "a": "8A", "b": "5A", "pitch_shift_b": -3, "stem_role": "borrowed_vocal" },
+      "expected": { "ok": true, "effective_b": "8A", "soft_warnings": ["soft.pitch_shift_semitones"] }
+    },
+    {
+      "id": "cam_10_pitch_shift_hard_ceiling_fail_at_4",
+      "rule": "hard.pitch_shift_ceiling",
+      "description": "Borrowed vocal shifted +4 semitones exceeds ±3 hard ceiling",
+      "input": { "a": "8A", "b": "4A", "pitch_shift_b": 4, "stem_role": "borrowed_vocal" },
+      "expected": { "ok": false, "rule": "hard.pitch_shift_ceiling" }
+    },
+    {
+      "id": "cam_11_owned_audio_shift_within_1",
+      "rule": "soft.pitch_shift_semitones",
+      "description": "Owned audio stem shifted +1 semitone is allowed",
+      "input": { "a": "8A", "b": "1A", "pitch_shift_b": 1, "stem_role": "owned_audio" },
+      "expected": { "ok": true, "effective_b": "8A", "soft_warnings": [] }
+    },
+    {
+      "id": "cam_12_owned_audio_shift_exceeds_1_rejected",
+      "rule": "soft.pitch_shift_semitones",
+      "description": "Owned audio stem shifted +2 semitones is rejected (must re-render from MIDI)",
+      "input": { "a": "10A", "b": "8A", "pitch_shift_b": 2, "stem_role": "owned_audio" },
+      "expected": { "ok": false, "rule": "soft.pitch_shift_semitones" }
+    },
+    {
+      "id": "cam_13_drums_never_pitch_shifted",
+      "rule": "soft.pitch_shift_semitones",
+      "description": "Drum stems must never be pitch-shifted",
+      "input": { "a": "8A", "b": "8A", "pitch_shift_b": 1, "stem_role": "drum" },
+      "expected": { "ok": false, "rule": "soft.pitch_shift_semitones" }
+    }
+  ],
+  "energy_lift_cases": [
+    {
+      "id": "lift_01_plus_1_semitone_at_drop",
+      "rule": "soft.energy_lift",
+      "description": "Drop-boundary +1 semitone lift (8A -> 3A, Camelot +7)",
+      "input": { "from_camelot": "8A", "to_camelot": "3A", "at_drop_boundary": true },
+      "expected": { "ok": true, "semitones": 1 }
+    },
+    {
+      "id": "lift_02_plus_2_semitones_wrap_at_drop",
+      "rule": "soft.energy_lift",
+      "description": "Drop-boundary +2 semitone lift with wheel wrap (11A -> 1A, Camelot +2)",
+      "input": { "from_camelot": "11A", "to_camelot": "1A", "at_drop_boundary": true },
+      "expected": { "ok": true, "semitones": 2 }
+    },
+    {
+      "id": "lift_03_plus_3_semitones_disallowed",
+      "rule": "soft.energy_lift",
+      "description": "+3 semitone modulation (8A -> 5A) is outside allowed [1, 2]",
+      "input": { "from_camelot": "8A", "to_camelot": "5A", "at_drop_boundary": true },
+      "expected": { "ok": false, "rule": "soft.energy_lift" }
+    },
+    {
+      "id": "lift_04_not_at_drop_boundary_disallowed",
+      "rule": "soft.energy_lift",
+      "description": "+2 semitone lift mid-section (not at drop boundary) is rejected",
+      "input": { "from_camelot": "8A", "to_camelot": "10A", "at_drop_boundary": false },
+      "expected": { "ok": false, "rule": "soft.energy_lift" }
+    }
+  ],
+  "tempo_cases": [
+    {
+      "id": "tmp_01_direct_1_to_1_bass_house",
+      "rule": "hard.tempo_ratio",
+      "description": "120 BPM stem stretched +5.0% to 126 BPM BassHouse_126 (1:1)",
+      "input": { "stem_bpm": 120, "target_bpm": 126, "soft_max_stretch_pct": 12 },
+      "expected": { "ok": true, "ratio": "1:1", "stretch_pct": 5.0, "chop_required": false, "soft_warnings": [] }
+    },
+    {
+      "id": "tmp_02_half_time_2_to_1_dubstep",
+      "rule": "hard.tempo_ratio",
+      "description": "70 BPM rap vocal mapped 2:1 into 140 BPM Dubstep_140 (0% stretch, no chop)",
+      "input": { "stem_bpm": 70, "target_bpm": 140, "soft_max_stretch_pct": 12 },
+      "expected": { "ok": true, "ratio": "2:1", "stretch_pct": 0.0, "chop_required": false, "soft_warnings": [] }
+    },
+    {
+      "id": "tmp_03_double_time_1_to_2",
+      "rule": "hard.tempo_ratio",
+      "description": "140 BPM stem mapped 1:2 into 70 BPM (0% stretch, no chop)",
+      "input": { "stem_bpm": 140, "target_bpm": 70, "soft_max_stretch_pct": 12 },
+      "expected": { "ok": true, "ratio": "1:2", "stretch_pct": 0.0, "chop_required": false, "soft_warnings": [] }
+    },
+    {
+      "id": "tmp_04_ratio_4_to_3_chop_required",
+      "rule": "hard.tempo_ratio",
+      "description": "95 BPM rap vocal into 126 BPM bass house uses 4:3 ratio and sets chop_required=true",
+      "input": { "stem_bpm": 95, "target_bpm": 126, "soft_max_stretch_pct": 12 },
+      "expected": { "ok": true, "ratio": "4:3", "chop_required": true, "soft_warnings": [] }
+    },
+    {
+      "id": "tmp_05_ratio_3_to_4_chop_required",
+      "rule": "hard.tempo_ratio",
+      "description": "168 BPM drum & bass stem into 126 BPM house uses 3:4 ratio and sets chop_required=true",
+      "input": { "stem_bpm": 168, "target_bpm": 126, "soft_max_stretch_pct": 12 },
+      "expected": { "ok": true, "ratio": "3:4", "stretch_pct": 0.0, "chop_required": true, "soft_warnings": [] }
+    },
+    {
+      "id": "tmp_06_ratio_3_to_2_chop_required",
+      "rule": "hard.tempo_ratio",
+      "description": "94 BPM vocal into 140 BPM dubstep uses 3:2 ratio and sets chop_required=true",
+      "input": { "stem_bpm": 94, "target_bpm": 140, "soft_max_stretch_pct": 12 },
+      "expected": { "ok": true, "ratio": "3:2", "chop_required": true, "soft_warnings": [] }
+    },
+    {
+      "id": "tmp_07_soft_stretch_warning_between_12_and_15",
+      "rule": "soft.max_stretch_pct",
+      "description": "111 BPM into 126 BPM (13.51% on 1:1) passes 15% hard ceiling with soft warning",
+      "input": { "stem_bpm": 111, "target_bpm": 126, "soft_max_stretch_pct": 12 },
+      "expected": { "ok": true, "ratio": "1:1", "chop_required": false, "soft_warnings": ["soft.max_stretch_pct"] }
+    },
+    {
+      "id": "tmp_08_hard_stretch_ceiling_fail_high",
+      "rule": "hard.stretch_ceiling",
+      "description": "60 BPM into 144 BPM (closest 2:1 = 20.0% stretch) fails 15% hard ceiling",
+      "input": { "stem_bpm": 60, "target_bpm": 144, "soft_max_stretch_pct": 12 },
+      "expected": { "ok": false, "rule": "hard.stretch_ceiling" }
+    },
+    {
+      "id": "tmp_09_hard_stretch_ceiling_fail_low",
+      "rule": "hard.stretch_ceiling",
+      "description": "170 BPM into 70 BPM (closest 1:2 = 17.65% stretch) fails 15% hard ceiling",
+      "input": { "stem_bpm": 170, "target_bpm": 70, "soft_max_stretch_pct": 12 },
+      "expected": { "ok": false, "rule": "hard.stretch_ceiling" }
+    }
+  ],
+  "midi_scale_cases": [
+    {
+      "id": "midi_01_natural_minor_pass",
+      "rule": "hard.midi_scale",
+      "description": "A natural minor melody (A3, C4, D4, E4, G4) passes on Lead_Hook",
+      "input": {
+        "track": "Lead_Hook",
+        "camelot": "8A",
+        "scale": "natural_minor",
+        "notes": [
+          { "midi": 57, "start_beat": 0.0, "duration_beats": 1.0 },
+          { "midi": 60, "start_beat": 1.0, "duration_beats": 1.0 },
+          { "midi": 62, "start_beat": 2.0, "duration_beats": 1.0 },
+          { "midi": 64, "start_beat": 3.0, "duration_beats": 0.5 },
+          { "midi": 67, "start_beat": 3.5, "duration_beats": 0.5 }
+        ]
+      },
+      "expected": { "ok": true }
+    },
+    {
+      "id": "midi_02_phrygian_b2_pass",
+      "rule": "hard.midi_scale",
+      "description": "E Phrygian b2 (F2=41, E2=40, G2=43) passes for dubstep/riddim bass",
+      "input": {
+        "track": "Mid_Bass",
+        "camelot": "9A",
+        "scale": "phrygian",
+        "notes": [
+          { "midi": 40, "start_beat": 0.0, "duration_beats": 1.0 },
+          { "midi": 41, "start_beat": 1.0, "duration_beats": 1.0 },
+          { "midi": 43, "start_beat": 2.0, "duration_beats": 1.0 },
+          { "midi": 40, "start_beat": 3.0, "duration_beats": 1.0 }
+        ]
+      },
+      "expected": { "ok": true }
+    },
+    {
+      "id": "midi_03_phrygian_b2_rejected_in_natural_minor",
+      "rule": "hard.midi_scale",
+      "description": "Sustained F2 (b2) in E natural minor fails (not in scale, not a passing tone)",
+      "input": {
+        "track": "Mid_Bass",
+        "camelot": "9A",
+        "scale": "natural_minor",
+        "notes": [
+          { "midi": 40, "start_beat": 0.0, "duration_beats": 1.0 },
+          { "midi": 41, "start_beat": 1.0, "duration_beats": 1.0 },
+          { "midi": 40, "start_beat": 2.0, "duration_beats": 1.0 }
+        ]
+      },
+      "expected": { "ok": false, "rule": "hard.midi_scale" }
+    },
+    {
+      "id": "midi_04_harmonic_minor_raised_7th_pass",
+      "rule": "hard.midi_scale",
+      "description": "A harmonic minor raised 7th (G#3=56) passes",
+      "input": {
+        "track": "Lead_Hook",
+        "camelot": "8A",
+        "scale": "harmonic_minor",
+        "notes": [
+          { "midi": 57, "start_beat": 0.0, "duration_beats": 1.0 },
+          { "midi": 56, "start_beat": 1.0, "duration_beats": 1.0 },
+          { "midi": 57, "start_beat": 2.0, "duration_beats": 2.0 }
+        ]
+      },
+      "expected": { "ok": true }
+    },
+    {
+      "id": "midi_05_dorian_raised_6th_pass",
+      "rule": "hard.midi_scale",
+      "description": "D dorian raised 6th (B3=59) passes",
+      "input": {
+        "track": "Chords_Pad",
+        "camelot": "7A",
+        "scale": "dorian",
+        "notes": [
+          { "midi": 50, "start_beat": 0.0, "duration_beats": 2.0 },
+          { "midi": 59, "start_beat": 2.0, "duration_beats": 2.0 }
+        ]
+      },
+      "expected": { "ok": true }
+    },
+    {
+      "id": "midi_06_minor_pentatonic_pass_and_fail",
+      "rule": "hard.midi_scale",
+      "description": "F minor pentatonic rejects G4 (MIDI 67, 2nd degree outside pentatonic)",
+      "input": {
+        "track": "Lead_Hook",
+        "camelot": "4A",
+        "scale": "minor_pentatonic",
+        "notes": [
+          { "midi": 65, "start_beat": 0.0, "duration_beats": 1.0 },
+          { "midi": 67, "start_beat": 1.0, "duration_beats": 1.0 },
+          { "midi": 68, "start_beat": 2.0, "duration_beats": 1.0 }
+        ]
+      },
+      "expected": { "ok": false, "rule": "hard.midi_scale" }
+    },
+    {
+      "id": "midi_07_passing_tone_stepwise_eighth_bar_pass",
+      "rule": "hard.midi_scale",
+      "description": "Chromatic passing tone <= 1/8 bar (0.5 beats) approached and left by step passes",
+      "input": {
+        "track": "Lead_Hook",
+        "camelot": "8A",
+        "scale": "natural_minor",
+        "notes": [
+          { "midi": 57, "start_beat": 0.0, "duration_beats": 1.0 },
+          { "midi": 56, "start_beat": 1.0, "duration_beats": 0.5 },
+          { "midi": 55, "start_beat": 1.5, "duration_beats": 1.0 }
+        ]
+      },
+      "expected": { "ok": true }
+    },
+    {
+      "id": "midi_08_passing_tone_too_long_rejected",
+      "rule": "hard.midi_scale",
+      "description": "Chromatic tone held for 1/4 bar (1.0 beat > 0.5 beat limit) fails",
+      "input": {
+        "track": "Lead_Hook",
+        "camelot": "8A",
+        "scale": "natural_minor",
+        "notes": [
+          { "midi": 57, "start_beat": 0.0, "duration_beats": 1.0 },
+          { "midi": 56, "start_beat": 1.0, "duration_beats": 1.0 },
+          { "midi": 55, "start_beat": 2.0, "duration_beats": 1.0 }
+        ]
+      },
+      "expected": { "ok": false, "rule": "hard.midi_scale" }
+    },
+    {
+      "id": "midi_09_passing_tone_approached_by_leap_rejected",
+      "rule": "hard.midi_scale",
+      "description": "Out-of-scale 1/8-bar note approached by leap (E3=52 -> G#3=56) fails",
+      "input": {
+        "track": "Lead_Hook",
+        "camelot": "8A",
+        "scale": "natural_minor",
+        "notes": [
+          { "midi": 52, "start_beat": 0.0, "duration_beats": 1.0 },
+          { "midi": 56, "start_beat": 1.0, "duration_beats": 0.5 },
+          { "midi": 57, "start_beat": 1.5, "duration_beats": 1.0 }
+        ]
+      },
+      "expected": { "ok": false, "rule": "hard.midi_scale" }
+    },
+    {
+      "id": "midi_10_sub_bass_floor_csharp1_midi25_pass",
+      "rule": "hard.midi_scale",
+      "description": "Sub_Bass at C#1 (MIDI 25, floor) in C# minor (12A) passes",
+      "input": {
+        "track": "Sub_Bass",
+        "camelot": "12A",
+        "scale": "natural_minor",
+        "notes": [
+          { "midi": 25, "start_beat": 0.0, "duration_beats": 2.0 },
+          { "midi": 28, "start_beat": 2.0, "duration_beats": 2.0 }
+        ]
+      },
+      "expected": { "ok": true }
+    },
+    {
+      "id": "midi_11_sub_bass_below_floor_c1_midi24_rejected",
+      "rule": "hard.midi_scale",
+      "description": "Sub_Bass at C1 (MIDI 24 < sub_min_midi 25) in C minor (5A) is rejected",
+      "input": {
+        "track": "Sub_Bass",
+        "camelot": "5A",
+        "scale": "natural_minor",
+        "notes": [
+          { "midi": 24, "start_beat": 0.0, "duration_beats": 2.0 },
+          { "midi": 31, "start_beat": 2.0, "duration_beats": 2.0 }
+        ]
+      },
+      "expected": { "ok": false, "rule": "hard.midi_scale" }
+    },
+    {
+      "id": "midi_12_sub_bass_legato_glide_within_16th_bar_pass",
+      "rule": "hard.midi_scale",
+      "description": "Sub_Bass overlap of exactly 1/16 bar (0.25 beats) is allowed for portamento/808 glide",
+      "input": {
+        "track": "Sub_Bass",
+        "camelot": "7A",
+        "scale": "natural_minor",
+        "notes": [
+          { "midi": 26, "start_beat": 0.0, "duration_beats": 1.25 },
+          { "midi": 29, "start_beat": 1.0, "duration_beats": 1.0 }
+        ]
+      },
+      "expected": { "ok": true }
+    },
+    {
+      "id": "midi_13_sub_bass_polyphonic_overlap_exceeds_16th_bar_rejected",
+      "rule": "hard.midi_scale",
+      "description": "Sub_Bass overlap of 1/8 bar (0.5 beats > 0.25 beat legato limit) is rejected",
+      "input": {
+        "track": "Sub_Bass",
+        "camelot": "7A",
+        "scale": "natural_minor",
+        "notes": [
+          { "midi": 26, "start_beat": 0.0, "duration_beats": 1.5 },
+          { "midi": 29, "start_beat": 1.0, "duration_beats": 1.0 }
+        ]
+      },
+      "expected": { "ok": false, "rule": "hard.midi_scale" }
+    },
+    {
+      "id": "midi_14_low_register_octave_spacing_pass",
+      "rule": "hard.midi_scale",
+      "description": "Two simultaneous notes below E2 (MIDI 40) spaced an exact octave apart (D1=26 + D2=38) pass",
+      "input": {
+        "track": "Chords_Pad",
+        "camelot": "7A",
+        "scale": "natural_minor",
+        "notes": [
+          { "midi": 26, "start_beat": 0.0, "duration_beats": 2.0 },
+          { "midi": 38, "start_beat": 0.0, "duration_beats": 2.0 }
+        ]
+      },
+      "expected": { "ok": true }
+    },
+    {
+      "id": "midi_15_low_register_muddy_fifth_below_e2_rejected",
+      "rule": "hard.midi_scale",
+      "description": "Two simultaneous notes below E2 (MIDI 40) less than an octave apart (D1=26 + A1=33) fail",
+      "input": {
+        "track": "Chords_Pad",
+        "camelot": "7A",
+        "scale": "natural_minor",
+        "notes": [
+          { "midi": 26, "start_beat": 0.0, "duration_beats": 2.0 },
+          { "midi": 33, "start_beat": 0.0, "duration_beats": 2.0 }
+        ]
+      },
+      "expected": { "ok": false, "rule": "hard.midi_scale" }
+    }
+  ]
+}

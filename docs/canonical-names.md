@@ -185,3 +185,54 @@ grayson device  group:wfdj-crew
 ```
 
 **Accept ≠ make:** rubric accept promotes `library_assets` only. GPU starts only via `/music start` or `/music make`.
+
+---
+
+## 6. v2.1 Additions & Resolved ID Namespaces (2026-12-01)
+
+Authoritative source: [`WFDJ-PRD.md`](../WFDJ-PRD.md) §§2.3–2.4, §18, and §19. Where §§1–5 above conflict with v2.1 (e.g., `QWEN_BASE_URL_CONTROL`, single `wfdj` UID, Google Drive as primary, `WORKER_LEASE_TTL_SEC=900`, migration ceiling `0012`), the v2.1 entries below win.
+
+### 6.1 v2.1 Canonical Names (`WFDJ-PRD.md` §2.4)
+
+| Name | What |
+| --- | --- |
+| `wfdj-pod-worker`, `wfdj-reaper-proxy`, `wfdj-theory-check`, `wfdj-audio-qa`, `wfdj-pod-guard` | Pod processes and tools. `wfdj-pod-worker` is also an `actor_id` (`actor_type='system'`). |
+| `wfdj-video-prep` | Job handler inside `wfdj-worker` and `actor_id` (`actor_type='system'`). Not a 4th systemd unit. |
+| `wfdjsvc`, `reaperd`, `studio` | 3-UID pod model: `wfdjsvc` holds `DATABASE_URL_MUSIC`; `reaperd` runs Xvfb + REAPER + vendored bridge; `studio` runs vLLM/dsh/analysis with zero credentials. |
+| `wfdj-bot`, `wfdj-worker`, `wfdj-watchdog` | Separate `ttt-ci` nologin service UIDs (Amendment #7; supersedes single `wfdj` UID). |
+| `/usr/local/sbin/wfdj-render-env` | Root-owned (`0755 root:root`) static secret-rendering script installed outside `/opt/wfdj/releases`. |
+| `/etc/wfdj/{bot,worker,watchdog,alert}.env` | Four per-service `0600 root:root` env files. `/etc/wfdj/env` is a comment-only marker file. |
+| `/var/cache/wfdj/video` | FFmpeg scratch directory on `ttt-ci`. |
+| `/studio/{templates,samples,references,scratch}`, `/opt/studio/lua`, `/workspace/cache` | Pod directories added to `/studio/{projects,renders,manuals}` plus persistent vLLM/Inductor compile caches. |
+| `wfdj-media`, `wfdj-private` (`r2://`) | Primary Cloudflare R2 buckets (`MEDIA_STORE_DRIVER=r2`, Amendment #1). |
+| `#wfdj-alerts` | External dead-man alert channel (healthchecks.io Slack integration; no bot env var). |
+| Slash commands `/sound`, `/pop`, `/budget`, `/ops` | Added to the §2 slash command register (`WFDJ-PRD.md` §3.3). |
+| Job types `gpu_start`, `hydrate_track`, `deliver_generation` | Added to the 21-type `jobs_job_type_chk` in `0014` (`WFDJ-PRD.md` §5.4, §10.3). |
+| Templates `BassHouse_126.rpp`, `Dubstep_140.rpp`, `TechHouse_126.rpp`, `OpenFormat_Mashup.rpp`, `Master_Finalize.rpp` | Canonical bass-music REAPER templates (`WFDJ-PRD.md` §8.5, §8.7). |
+| Env names (v2.1 locks) | Canonical: `NEON_AI_GATEWAY_TOKEN` (not `_KEY`), `GEMINI_API_KEY` (not `GOOGLE_GENAI_API_KEY`), `WORKER_POLL_MS=2000`, `WORKER_LEASE_TTL_SEC=120`, `RUNPOD_PROVISION_TIMEOUT_SEC=420`. Retired: `QWEN_BASE_URL_CONTROL`, `QWEN_BASE_URL`, `DSH_REAPER_PLUGIN`, `JEV_TOOL_GATE`, `WFDJ_ENV_FILE`, `GDRIVE_ROOT`, `GDRIVE_POD_SA_JSON`, `PORT`, `WORKER_ONCE`. |
+| Migrations `0001`–`0018` | Frozen base `0001`–`0012` + forward migrations `0013`–`0018` via `migrations/run-migrations.ts`. |
+| Pod prefix `wfdj-studio-` & tag `wfdj=studio` | RunPod pod naming/tagging contract for the orphan reconciler (`wfdj-seed-` ignored). |
+
+### 6.2 Resolved ID Namespaces (`WFDJ-PRD.md` §2.3)
+
+| Prefix | Meaning | Source | Resolution |
+| --- | --- | --- | --- |
+| `B1–B14` | Gap-audit P0 blockers | `gap-audit-final.md` | unchanged |
+| `GS1–GS11` | Gap-audit silent failures | `gap-audit-final.md` | was `S1–S11` |
+| `SC1–SC11` | Scale roadmap items | `WFDJ-PRD.md` §15.3 | was `S1–S11` |
+| `T1–T11` | Bryson operational locks | `canonical-names.md` §4 | unchanged |
+| `TS1–TS8` | Tailscale acceptance tests | `tailscale-acl.md` | was `T1–T8` |
+| `CP1–CP12` | Control-plane bootstrap | `ttt-ci-bootstrap.md` | `CP11–CP12` added |
+| `P1–P10` | Progression pipeline | `progression-pipeline.md` | unchanged |
+| `RP1–RP9` | RunPod studio automation | `runpod-ops.md` | was `R1–R7`; `RP8–RP9` added |
+| `WR1–WR8` | CLI wrapper rewrite rules | `access-and-cli-profiles.md` | was `R1–R8` |
+| `DAW1–DAW10` | Agent DAW backlog | `agent-daw-manual.md` | was `A1–A10` |
+| `AC1–AC10` | Access acceptance tests | `access-and-cli-profiles.md` | was `A1–A10` |
+| `E1–E9`, `L1–L10` | RAG and learning backlogs | topic docs | unchanged |
+| `J1–J21`, `C1–C5` | Jev and CDM placements | `jev-decisions.md` | unchanged |
+| `M0–M7` | MVP milestones | `WFDJ-PRD.md` §15.1 | defined in v2.1 |
+| `GP1–GP6` | Golden paths | `WFDJ-PRD.md` §8.10 | `GP5–GP6` added |
+| `A-nn` | Assumptions & validation tests | `WFDJ-PRD.md` §17 | new |
+| `OQ-nn` | Open questions | `docs/prd-audit/09-open-questions.md` | new |
+| `F-nnn` | Audit findings | `docs/prd-audit/08-fable-audit.md` | new |
+

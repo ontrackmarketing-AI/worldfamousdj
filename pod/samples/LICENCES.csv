@@ -1,0 +1,13 @@
+file,pack,licence,source_url,date
+# WFDJ Sample Manifest Policy (WFDJ-PRD.md v2.1 §8.5, OQ-15):
+# - Every audio file under /studio/samples MUST have a matching row here; unmanifested files are never indexed.
+# - MVP default (OQ-15): self-made and CC0 material ONLY.
+# - Samples may be used inside a full production; an owned element or Official Sound may NOT consist of a bare sample (hard.owned_element_originality).
+drums/wfdj_kick_126_c01.wav,WFDJ_Core_SelfMade_v1,CC0-1.0,self-made://wfdj/core-v1,2026-12-01
+drums/wfdj_kick_140_dubstep_01.wav,WFDJ_Core_SelfMade_v1,CC0-1.0,self-made://wfdj/core-v1,2026-12-01
+drums/wfdj_snare_140_dubstep_01.wav,WFDJ_Core_SelfMade_v1,CC0-1.0,self-made://wfdj/core-v1,2026-12-01
+drums/wfdj_clap_126_house_01.wav,WFDJ_Core_SelfMade_v1,CC0-1.0,self-made://wfdj/core-v1,2026-12-01
+drums/wfdj_hat_closed_01.wav,WFDJ_Core_SelfMade_v1,CC0-1.0,self-made://wfdj/core-v1,2026-12-01
+drums/wfdj_hat_open_01.wav,WFDJ_Core_SelfMade_v1,CC0-1.0,self-made://wfdj/core-v1,2026-12-01
+fx/wfdj_riser_noise_4bar.wav,WFDJ_Core_SelfMade_v1,CC0-1.0,self-made://wfdj/core-v1,2026-12-01
+fx/wfdj_impact_sub_drop_01.wav,WFDJ_Core_SelfMade_v1,CC0-1.0,self-made://wfdj/core-v1,2026-12-01

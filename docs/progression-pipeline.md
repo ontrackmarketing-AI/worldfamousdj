@@ -1,3 +1,6 @@
+> [!NOTE]
+> Superseded on conflicts by WFDJ-PRD.md v2.1 and docs/impl-plan.md.
+
 # Progression pipeline — Capture → Score → Library → Create
 
 **Goal (plain language):**  

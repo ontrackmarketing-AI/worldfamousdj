@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wfdj.local/contracts/qa-report.schema.json",
+  "title": "WFDJ Audio QA Report",
+  "description": "Deterministic audio QA gate report produced by wfdj-audio-qa (WFDJ-PRD.md v2.1 §8.8).",
+  "type": "object",
+  "required": [
+    "passed",
+    "master",
+    "active_track_silence_violations",
+    "single_bass_violations",
+    "owned_solo",
+    "commercial_track",
+    "failures",
+    "warnings",
+    "versions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "passed": {
+      "type": "boolean"
+    },
+    "lane": {
+      "type": ["string", "null"]
+    },
+    "lufs_club_target": {
+      "type": "number"
+    },
+    "lufs_club_tolerance": {
+      "type": "number"
+    },
+    "master": {
+      "type": "object",
+      "required": ["club", "stream"],
+      "additionalProperties": false,
+      "properties": {
+        "club": {
+          "$ref": "#/$defs/masterMetrics"
+        },
+        "stream": {
+          "$ref": "#/$defs/masterMetrics"
+        }
+      }
+    },
+    "active_track_silence_violations": {
+      "type": "array",
+      "description": "Non-muted tracks containing planned items whose RMS <= -45 dBFS (catches silent/broken VST3 loads).",
+      "items": {
+        "type": "object",
+        "required": ["track_name", "rms_dbfs"],
+        "additionalProperties": false,
+        "properties": {
+          "track_name": { "type": "string" },
+          "rms_dbfs": { "type": "number" }
+        }
+      }
+    },
+    "single_bass_violations": {
+      "type": "array",
+      "description": "Windows where a non-BASS_BUS, non-DRUMS_BUS stem exceeds -30 dBFS RMS below 150 Hz while BASS_BUS is active.",
+      "items": {
+        "type": "object",
+        "required": ["bus_or_track", "start_ms", "end_ms", "sub150_rms_dbfs"],
+        "additionalProperties": false,
+        "properties": {
+          "bus_or_track": { "type": "string" },
+          "start_ms": { "type": "integer", "minimum": 0 },
+          "end_ms": { "type": "integer", "minimum": 0 },
+          "sub150_rms_dbfs": { "type": "number" }
+        }
+      }
+    },
+    "owned_solo": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "description": "Soft check verifying Lead_Vocal_Stem (soloed independently of Vocal_Chop_Owned) and BORROWED_BUS stay below -60 dBFS RMS for >= 3.0 s.",
+          "required": ["planned_ms", "measured_sec", "ok"],
+          "additionalProperties": false,
+          "properties": {
+            "planned_ms": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": { "type": "integer", "minimum": 0 }
+            },
+            "measured_sec": {
+              "type": "number",
+              "minimum": 0
+            },
+            "lead_vocal_max_dbfs": {
+              "type": "number"
+            },
+            "borrowed_bus_max_dbfs": {
+              "type": "number"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          }
+        }
+      ]
+    },
+    "commercial_track": {
+      "type": "string",
+      "enum": ["commercial_clear", "research_only"]
+    },
+    "failures": {
+      "type": "array",
+      "description": "Hard QA failure codes.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "club_lufs_out_of_range",
+          "stream_lufs_out_of_range",
+          "club_true_peak",
+          "stream_true_peak",
+          "club_clipping",
+          "stream_clipping",
+          "club_psr_hard_floor",
+          "active_track_silent",
+          "club_internal_silence",
+          "stream_internal_silence",
+          "club_duration_mismatch",
+          "stream_duration_mismatch",
+          "club_mono_sub",
+          "stream_mono_sub",
+          "single_bass_audio",
+          "commercial_track_unknown",
+          "gear2_unclear_asset"
+        ]
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "description": "Soft QA warnings (non-blocking).",
+      "items": {
+        "type": "string",
+        "enum": [
+          "club_psr_low",
+          "owned_solo_short",
+          "mastering_no_reference"
+        ]
+      }
+    },
+    "versions": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    }
+  },
+  "$defs": {
+    "masterMetrics": {
+      "type": "object",
+      "required": [
+        "lufs_i",
+        "true_peak_dbtp",
+        "clip_runs_3plus",
+        "psr_db",
+        "crest_factor_db",
+        "max_silence_sec",
+        "mono_sub_delta_db",
+        "duration_sec",
+        "expected_duration_sec"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "lufs_i": { "type": "number" },
+        "true_peak_dbtp": { "type": "number" },
+        "clip_runs_3plus": { "type": "integer", "minimum": 0 },
+        "psr_db": { "type": "number" },
+        "crest_factor_db": { "type": "number" },
+        "max_silence_sec": { "type": "number", "minimum": 0 },
+        "mono_sub_delta_db": { "type": "number", "minimum": 0 },
+        "duration_sec": { "type": "number", "minimum": 0 },
+        "expected_duration_sec": { "type": "number", "minimum": 0 }
+      }
+    }
+  }
+}

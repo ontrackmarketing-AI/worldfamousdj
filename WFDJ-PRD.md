@@ -1,8 +1,8 @@
 # World Famous DJ (WFDJ) — Master PRD
 
-**Version:** 2.0 (audited rewrite) · **Date:** 2026-12-01 · **Owner:** Bryson Stevens (curator) · **Collaborator:** Grayson
-**Supersedes:** `main_stage_prd.md` ("Master Blueprint Edition", Dec 1 2026, 667 lines) and `Main Stage PRD.md` (Nov 29 2026, 468 lines).
-**Audit trail:** [`docs/prd-audit/08-fable-audit.md`](docs/prd-audit/08-fable-audit.md) (findings, research log) · [`docs/prd-audit/09-open-questions.md`](docs/prd-audit/09-open-questions.md) (decisions for Bryson).
+**Version:** 2.1 (gap-audited + bass-music & R2 upgrades) · **Date:** 2026-12-01 · **Owner:** Bryson Stevens (curator) · **Collaborator:** Grayson
+**Supersedes:** `WFDJ-PRD.md` v2.0, `main_stage_prd.md` ("Master Blueprint Edition", Dec 1 2026, 667 lines), and `Main Stage PRD.md` (Nov 29 2026, 468 lines).
+**Audit trail:** [`docs/prd-audit/08-fable-audit.md`](docs/prd-audit/08-fable-audit.md) (findings, research log) · [`docs/prd-audit/09-open-questions.md`](docs/prd-audit/09-open-questions.md) (decisions for Bryson) · [`docs/impl-plan.md`](docs/impl-plan.md) (8-wave implementation plan).
 
 This document specifies everything that is part of the WFDJ system so an engineering team or coding agent can build it. It does not contain an implementation plan; the wave plan is the next phase. Each component is tagged **[MVP]** or **[Scale]**.
 
@@ -59,11 +59,18 @@ Counts and IDs refer to findings in `08-fable-audit.md`.
 **Restored from the Nov 29 PRD (deliberate)**
 
 20. Scoreboard metric table; burnout, no-breakout, platform-rule and build-slip risks; the "15–25 posts/week proves a handful of lessons a month" constraint; the ≥100 tok/s target as an acceptance test; "Music Qwen NOT via Gateway"; "thresholds are planning estimates"; open decisions on signature element and starting genre lanes; Qdrant deferred (§1.5, §11.6, §16).
-21. **Bryson's decisions of 2026-12-01 applied.** The act is now bass music, with four MVP lanes and new `BassHouse_126` and `Dubstep_140` templates (§1.1, §8.5). The REAPER layer wraps a vetted open-source MCP server (§8.4, A-11b). The dead-man alert goes to Slack `#wfdj-alerts` (§10.5). Media store, caps, prepaid ceiling, data centre, TikTok account type, nightly stop and Neon plan are confirmed as written. DistroKid is confirmed as the distributor for both sound edits and releases (OQ-06). Its time to go live on TikTok is disputed: 1–2 days per DistroKid support, 1–3 weeks per third-party reports. So the 10-day sound buffer stays, and the first live sound edit (A-02) also measures the real lag.
+21. **Bryson's decisions of 2026-12-01 applied.** The act is now bass music, with four MVP lanes and new `BassHouse_126` and `Dubstep_140` templates (§1.1, §8.5). The REAPER layer wraps a vetted open-source MCP server (§8.4, A-11b). The dead-man alert goes to Slack `#wfdj-alerts` (§10.5). Caps, prepaid ceiling, data centre, TikTok account type, nightly stop and Neon plan are confirmed as written. DistroKid is confirmed as the distributor for both sound edits and releases (OQ-06), with TikTok/IG-only delivery for sound edits (§9.1).
 
 **Added depth**
 
-21. Pop-trigger, reward, experiment-assignment and lesson-decay formulas (§11). Agent-manual chapters 02–07 and golden paths (§8.9, §8.10). Observability, backup/DR, secrets rotation, cost model, legal constraints, env-var registry, glossary (§12–§14, §18, §20). ID collisions resolved (§2.3).
+22. Pop-trigger, reward, experiment-assignment and lesson-decay formulas (§11). Agent-manual chapters 02–07 and golden paths (§8.9, §8.10). Observability, backup/DR, secrets rotation, cost model, legal constraints, env-var registry, glossary (§12–§14, §18, §20). ID collisions resolved (§2.3).
+
+**v2.1 pre-implementation engineering & bass-music upgrades (2026-12-01)**
+
+23. **Cloudflare R2 + Slack 5 GB fix (OQ-01, Amendment #1 approved).** Media store switched to **Cloudflare R2** with short-lived presigned URLs (eliminating Google Workspace Business Starter's 30 GB / no-Shared-Drive trap and removing standing media credentials from RunPod pod metadata). Hydration uses presigned upload URLs and `#wfdj-gen` uploads compact preview MP4s + signed R2 download links so Slack Free's 5 GB file cap is never exhausted (§6.3, §6.8, §9.3).
+24. **Bass-music DAW, theory, mastering & audio-critic depth (Amendment #12).** Added Vital VST3 / LSP Multiband & Limiter / Airwindows clipper evaluation to `SP-REAPER`; per-lane club loudness targets (`BassHouse_126` −7.5, `Dubstep_140` −6.5, `TechHouse_126` −8.8 LUFS); `Dubstep_140` kick+snare sidechain and `Sub_Bass` 120 Hz LPF; Phrygian/D1/legato upgrades in `hard.midi_scale`; extended DAW verbs (`item.duplicate/loop/set-gain/reverse`, `track.freeze`/`item.bounce`, `meter.measure`); `RENDER_TAILFLAG=0`; fixed `Single bass (audio)` QA (excludes `DRUMS_BUS`) and `Owned solo window` QA (`Lead_Vocal_Stem` solo); added Crest/PSR & per-active-track non-silence QA; added quantitative draft audio-critic revision turn (§8).
+25. **Security, concurrency & CI hardening (Amendments #7, #10, #11, #12).** Added 3rd pod UID (`reaperd`) isolating REAPER from untrusted `studio` processes + explicit `dsh` built-in tool disablement; separate `ttt-ci` service UIDs (`wfdj-bot`, `wfdj-worker`, `wfdj-watchdog`); static `/usr/local/sbin/wfdj-render-env` outside git checkout; lane-bounded `wfdj-worker` concurrency + `gpu_start`, `hydrate_track`, `deliver_generation` jobs; minimal GitHub Actions CI moved into MVP (§4, §10, §12).
+26. **P0/P1 SQL, RAG, queue, learning & distribution fixes.** Fixed duplicate-column crashes in `0015`/`0018`, `source_events.actor_ref`, dynamic constraint drop in `0017`, complete `0018` grants + fixed `generations` RLS, partial `jobs_idem_uq`, `jobs_claim_idx` with `run_after`, `provision_timeout` (420 s) vs stock-out retry race, split `vec_text`/`vec_audio` RAG subqueries + Knowledge corpus SQL, 2-call Jev J1→J2, `backup_dump` direct connection + `--enable-row-security`, `log2(0)`/multi-platform/watermark/rollback fixes in §11, silent-mute & OCR `K`/`M` tolerance in §9, realistic cost model in §13, and new assumptions A-19..A-22 (§5–§18).
 
 ---
 
@@ -166,21 +173,21 @@ Raw views never trigger a sprint.
 
 | Component | Kind | Host / user | Phase | Purpose |
 | --- | --- | --- | --- | --- |
-| `wfdj-bot` | systemd unit, Node | `ttt-ci` / `wfdj` | MVP | Slack Socket Mode. Acks, authZ, cards, modals. Writes `jobs`, `feedback_events`. Holds no RunPod key. |
-| `wfdj-worker` | systemd unit, Node | `ttt-ci` / `wfdj` | MVP | Claims `run_on='ttt-ci'` jobs. Owns all RunPod create calls, Gemini, Jev, media store, FFmpeg. |
-| `wfdj-watchdog` | systemd unit, Node | `ttt-ci` / `wfdj` | MVP | Lease sweep, stall detection, idle stop, hard cap, nightly stop, orphan reconcile, budget cap, incident relay, heartbeat ping. |
-| `wfdj-video-prep` | job handler inside `wfdj-worker` | `ttt-ci` | MVP | 9:16 MP4 mux. Not a fourth unit (ADR: three units). |
-| `wfdj-pod-worker` | supervised process, Python | pod / `wfdjsvc` | MVP | Claims `run_on='runpod'` jobs with role `wfdj_music`. Runs deconstruct and make. Uploads artifacts. |
-| `wfdj-reaper-proxy` | daemon, Python | pod / `wfdjsvc` | MVP | The only tool surface dsh has for the DAW. Path jail, undo wrap, verb allowlist, gate requests. |
+| `wfdj-bot` | systemd unit, Node | `ttt-ci` / `wfdj-bot` | MVP | Slack Socket Mode. Acks, authZ, cards, modals. Writes `jobs`, `feedback_events`. Holds no RunPod or R2 keys. |
+| `wfdj-worker` | systemd unit, Node | `ttt-ci` / `wfdj-worker` | MVP | Claims `run_on='ttt-ci'` jobs (lane-bounded concurrency). Owns all RunPod create calls, Gemini, Jev, R2 `MediaStore`, FFmpeg, tool-gate polling. |
+| `wfdj-watchdog` | systemd unit, Node | `ttt-ci` / `wfdj-watchdog` | MVP | Lease sweep, stall detection, idle stop, hard cap, nightly stop, orphan reconcile, budget cap, generation finalize sweep, incident relay, heartbeat ping. |
+| `wfdj-video-prep` | job handler inside `wfdj-worker` | `ttt-ci` | MVP | 9:16 MP4 mux + WhisperX kinetic captions. Not a fourth unit (ADR: three units). |
+| `wfdj-pod-worker` | supervised process, Python | pod / `wfdjsvc` | MVP | Claims `run_on='runpod'` jobs with role `wfdj_music`. Runs deconstruct and make. Transfers artifacts via short-lived R2 presigned URLs. |
+| `wfdj-reaper-proxy` | daemon, Python | pod / `wfdjsvc` | MVP | The only tool surface dsh has for the DAW. Path jail, undo wrap, verb allowlist, gate requests. Talks to `reaperd` over isolated bridge dir. |
 | `wfdj-reaper` | CLI client of the proxy | pod / `studio` | MVP | `wfdj-reaper --json <group> <verb>`. Canonical wrapper name. |
-| `wfdj-theory-check` | Python library + CLI | pod (full) and `ttt-ci` (key/tempo subset in TS) | MVP | Deterministic hard rules. |
-| `wfdj-audio-qa` | Python CLI | pod | MVP | Deterministic DSP gate on masters. |
+| `wfdj-theory-check` | Python library + CLI | pod (full) and `ttt-ci` (key/tempo subset in TS) | MVP | Deterministic hard rules (shared cross-language parity fixtures). |
+| `wfdj-audio-qa` | Python CLI | pod / `studio` | MVP | Deterministic DSP gate + quantitative audio-critic report on masters. |
 | `wfdj-pod-guard` | supervised process, shell | pod / root | MVP | Pod-local billing guard independent of `ttt-ci`. |
-| vLLM | process | pod / `studio` | MVP | Serves `Qwen/Qwen3.8-27B-FP8` on `127.0.0.1:8000`. |
-| `dsh` (DeepSeek Harness) | agent loop | pod / `studio` | MVP | Skills and tool loop. Profile name **WFDJ Music**. |
-| REAPER + bridge | process under Xvfb | pod / `studio` | MVP | DAW. Lua bridge `wfdj_bridge.lua`. |
-| Neon Postgres | SaaS | — | MVP | Source of truth. Project `worldfamousdj`, branch `main`. |
-| Media store | SaaS | — | MVP | Google Workspace Shared Drive `WorldFamousDJ`. DEFAULT (OQ-01). |
+| vLLM | process | pod / `studio` | MVP | Serves `Qwen/Qwen3.8-27B-FP8` on `127.0.0.1:8000` with `/workspace/cache` persistence. |
+| `dsh` (DeepSeek Harness) | agent loop | pod / `studio` | MVP | Skills and tool loop (built-in bash/fs tools disabled). Profile name **WFDJ Music**. |
+| REAPER + bridge | process under Xvfb | pod / `reaperd` | MVP | Isolated DAW UID. Vendored stripped MCP bridge + `wfdj_bridge.lua`. |
+| Neon Postgres | SaaS | — | MVP | Source of truth. Project `worldfamousdj`, branch `main` (Launch plan, 7-day PITR). |
+| Media store | SaaS | — | MVP | **Cloudflare R2** (`wfdj-media`, `wfdj-private` buckets) via `MediaStore` interface + short-lived presigned URLs. DECIDED (OQ-01, Amendment #1). |
 | Jev 1.14 | SaaS model | via Neon AI Gateway | MVP | Typed decisions: rerank, answerability, experiment fit, tool gate. |
 | Gemini API | SaaS | called from `ttt-ci` only | MVP | Embeddings and screenshot OCR. |
 | ScaleDown CDM | SaaS | called from `ttt-ci` | Scale | Compress and Extract for long context. Flags default off (ADR: Phase 1). |
@@ -220,11 +227,14 @@ The baseline reused `S`, `T`, `R` and `A` prefixes for different things. This PR
 | --- | --- |
 | `wfdj-pod-worker`, `wfdj-reaper-proxy`, `wfdj-theory-check`, `wfdj-audio-qa`, `wfdj-pod-guard` | Pod processes and tools. `wfdj-pod-worker` is also the `actor_id` (type `system`). |
 | `wfdj-video-prep` | Job handler name and `actor_id`. Not a systemd unit. |
-| `wfdjsvc` | Pod OS user that holds pod credentials. `studio` holds none. |
+| `wfdjsvc`, `reaperd` | Pod OS users: `wfdjsvc` holds `DATABASE_URL_MUSIC`; `reaperd` runs Xvfb + REAPER + bridge; `studio` runs vLLM/dsh/analysis with zero credentials. |
+| `wfdj-bot`, `wfdj-worker`, `wfdj-watchdog` | Separate `ttt-ci` nologin service UIDs (Amendment #7 approved). |
+| `/usr/local/sbin/wfdj-render-env` | Root-owned (`0755`) static secret-rendering script installed outside `/opt/wfdj/releases`. |
 | `/var/cache/wfdj/video` | FFmpeg scratch on `ttt-ci`. |
-| `/studio/{templates,samples,references,scratch}`, `/opt/studio/lua` | Pod directories added to the locked `/studio/{projects,renders,manuals}`. |
-| `/etc/wfdj/{bot,worker,watchdog}.env` | Per-service env files. `/etc/wfdj/env` remains as the 1Password render target only (§4.3). |
-| Slash commands `/sound`, `/pop`, `/budget`, `/ops` | §3.3. |
+| `/studio/{templates,samples,references,scratch}`, `/opt/studio/lua`, `/workspace/cache` | Pod directories added to `/studio/{projects,renders,manuals}` plus persistent vLLM/Inductor compile cache. |
+| `/etc/wfdj/{bot,worker,watchdog,alert}.env` | Per-service `0600 root:root` env files. `/etc/wfdj/env` is a marker comment file only (§4.3). |
+| Slash commands `/sound`, `/pop`, `/budget`, `/ops` | §3.3 (plus `#wfdj-alerts` dead-man channel). |
+| Job types `gpu_start`, `hydrate_track`, `deliver_generation` | Added to `jobs_job_type_chk` in `0014` (§5.4, §10.3). |
 | Env names | §18. Canonical: `NEON_AI_GATEWAY_TOKEN` (not `_KEY`), `GEMINI_API_KEY` (not `GOOGLE_GENAI_API_KEY`). `QWEN_BASE_URL_CONTROL` is retired (§4.2). |
 | Migration files `0013`–`0018` | §5.2. |
 | Pod name prefix `wfdj-studio-` and tag `wfdj=studio` | RunPod pod naming for the reconciler. |
@@ -277,18 +287,21 @@ Slack membership is not authorization. `wfdj-bot` enforces this matrix before an
 | `/music extend` | ✓ | ✓ | `#wfdj-gen` | Snooze idle 20 min. Max 3 per session |
 | `/review add <url>` | ✓ | ✓ | `#wfdj-ingest`, `#wfdj-grades` | Capture (§6.1) |
 | `/review next`, `/review status` | ✓ | ✓ | `#wfdj-grades` | Next ungraded card; counts by status |
-| Rubric submit (modal) | ✓ | ✓ | `#wfdj-grades`, `#wfdj-gen` | `feedback_events` |
-| Hydration file drop (thread) | ✓ | ✓ | `#wfdj-grades` | §6.3 |
+| `/review archive <song>` | ✓ | ✗ | `#wfdj-grades` | Archive song and deactivate assets (§5.8) |
+| Rubric submit (modal) | ✓ | ✓ | `#wfdj-grades`, `#wfdj-gen` | `feedback_events` (uses `SELECT ... FOR UPDATE` on target row) |
+| Hydration upload (R2 presigned link or thread drop) | ✓ | ✓ | `#wfdj-grades` | Enqueues `hydrate_track` (§6.3) |
+| Interactive card buttons: "Retry" hydration, "Set key", "Use it anyway?", "Which generation is this?", "Add stats screenshot", "Report mute/removal" | ✓ | ✓ | `#wfdj-grades`, `#wfdj-gen`, `#wfdj-stats` | Non-destructive workflow helpers |
+| Interactive spend override buttons: "Make anyway" (low answerability), "Run with unranked retrieval?" (Jev outage) | ✓ | ✗ | `#wfdj-gen` | Curator-only because both spend GPU money past a failed/degraded gate |
 | `/goals`, `/work`, `/work add`, `/blocked`, `/checkin` | ✓ | ✓ | any `#wfdj-*` | Work ledger |
-| `/sound add|submitted|live|rejected|retire|list` | ✓ | list only | `#wfdj-brain` | Official-sound state (§9.1) |
+| `/sound add|submitted|live|rejected|takedown|retire|list` | ✓ | list only | `#wfdj-brain` | Official-sound state (§9.1) |
 | "Mark posted" button | ✓ | ✓ | `#wfdj-gen` | Creates `posts` row (§9.3) |
-| Publish-gate override | ✓ | ✗ | `#wfdj-gen` | Delivers a held MP4 with a typed reason |
-| Lesson Approve / Reject | ✓ | ✗ | `#wfdj-brain` | §11.5 |
+| Publish-gate override | ✓ | ✗ | `#wfdj-gen` | Enqueues `deliver_generation` with a typed reason |
+| Lesson Approve / Reject / Retire | ✓ | ✗ | `#wfdj-brain` | §11.5 |
 | Tool-gate Approve / Deny | ✓ | ✗ | `#wfdj-ops` | §8.4 |
 | Set `commercial_track='commercial_clear'` on a library asset | ✓ | ✗ | modal | §8.3 |
 | `/pop <post>` (manual pop flag) | ✓ | ✓ | `#wfdj-stats` | §11.2 |
 | `/budget show` / `/budget override <usd> <hours>` | ✓ / ✓ | ✓ / ✗ | `#wfdj-ops` | §10.5 |
-| `/ops requeue <job>`, `/ops cancel <job>`, `/ops ack <incident>` | ✓ | ✗ | `#wfdj-ops` | Dead-letter handling |
+| `/ops dead`, `/ops health`, `/ops requeue <job>`, `/ops cancel <job>`, `/ops ack <incident>`, `/ops soundcloud-auth`, `/ops tiktok-auth`, `/ops strikes clear <platform>` | ✓ | health/dead only | `#wfdj-ops` | Dead-letter, OAuth, and compliance handling |
 
 Slash commands cannot be invoked inside threads ([Slack](https://docs.slack.dev/interactivity/implementing-slash-commands)). Every per-item action is therefore a button or modal on the item's card.
 
@@ -296,7 +309,7 @@ Slash commands cannot be invoked inside threads ([Slack](https://docs.slack.dev/
 
 Both partners can grade the same song or generation. Each grade is one append-only `feedback_events` row. `decision` uses the migration enum `accept | reject | abstain`. `abstain` records scores and notes and changes no state.
 
-**Song state after each grade** (writer: `wfdj-bot`, in the same transaction as the insert):
+**Song state after each grade** (writer: `wfdj-bot`, in the same transaction as the insert, locking the target `songs` or `generations` row with `SELECT ... FOR UPDATE` so concurrent Bryson/Grayson submissions serialize deterministically):
 
 | Latest curator decision | Latest collaborator decision | `songs.progression_status` |
 | --- | --- | --- |
@@ -319,10 +332,11 @@ Both partners can grade the same song or generation. Each grade is one append-on
 | Zone | Contains | Holds |
 | --- | --- | --- |
 | Human devices | Bryson's and Grayson's laptops and phones | Slack sessions, Tailscale identity |
-| Control (`ttt-ci`, `tag:wfdj-control`) | Three units, tmux agents | All service credentials, split per service |
-| Studio service (pod, user `wfdjsvc`) | `wfdj-pod-worker`, `wfdj-reaper-proxy` | `DATABASE_URL_MUSIC`, media-store credential |
-| Studio agent (pod, user `studio`) | vLLM, dsh, REAPER, plugins, analysis models | Nothing. Treated as compromised by default |
-| SaaS | Neon, Slack, RunPod, Google, Gateway | — |
+| Control (`ttt-ci`, `tag:wfdj-control`) | Three units under separate UIDs (`wfdj-bot`, `wfdj-worker`, `wfdj-watchdog`), tmux agents | All service credentials, split per service |
+| Studio service (pod, user `wfdjsvc`) | `wfdj-pod-worker`, `wfdj-reaper-proxy` | `DATABASE_URL_MUSIC` only (media transfers use short-lived R2 presigned URLs minted on `ttt-ci` or per-job scoped R2 token) |
+| Studio DAW (pod, user `reaperd`) | `Xvfb`, `reaper`, vendored stripped MCP bridge | Nothing. Isolated from `studio` so untrusted plugins/models/agent cannot `ptrace` REAPER or edit `__startup.lua` |
+| Studio agent (pod, user `studio`) | `vllm`, `dsh`, analysis CLIs, `wfdj-audio-qa` | Nothing (`VLLM_API_KEY` local bearer only). Treated as compromised by default |
+| SaaS | Neon, Slack, RunPod, Cloudflare R2, Google Gemini, Gateway | — |
 
 The studio agent zone runs community plugins, pretrained models from the internet, and an LLM that reads untrusted text (track titles, lyrics, briefs). Every design choice below assumes that zone can be subverted.
 
@@ -371,55 +385,58 @@ Host firewall on `ttt-ci`: `ufw default deny incoming`, `ufw allow in on tailsca
 
 **Source of truth:** 1Password Environment `WorldFamousDJ`. Headless rendering uses a 1Password service account token (`OP_SERVICE_ACCOUNT_TOKEN`, stored only in `/root/.config/op/token`, mode 0600) with `op run --environment` or `op inject`, CLI ≥ 2.41 ([1Password service accounts](https://www.1password.dev/service-accounts/use-with-1password-cli/), [Environments](https://www.1password.dev/environments/)). Do not use `op environment read` (removed 2027-01-20).
 
-**Rendering on `ttt-ci`.** `sudo /opt/wfdj/app/ops/render-env.sh` (run by Bryson or the deploy script) writes three files, each `0600 root:root`. systemd reads `EnvironmentFile=` as root before dropping to `User=wfdj`, so no login user can read them.
+**Rendering on `ttt-ci`.** A root-owned static script installed at `/usr/local/sbin/wfdj-render-env` (`0755 root:root`, outside `/opt/wfdj/releases` so a git checkout can never escalate privileges via `sudo`) writes four files, each `0600 root:root`. systemd reads `EnvironmentFile=` as root before dropping to each unit's dedicated UID (`wfdj-bot`, `wfdj-worker`, `wfdj-watchdog` — Amendment #7 approved 2026-12-01), so no login user and no sibling service can read another service's secrets via `/proc`.
 
-| File | Read by | Contents |
+| File | Read by (UID) | Contents |
 | --- | --- | --- |
-| `/etc/wfdj/bot.env` | `wfdj-bot` | `DATABASE_URL`, `SLACK_*`, channel and user ids, `TZ`, `LOG_LEVEL` |
-| `/etc/wfdj/worker.env` | `wfdj-worker` | `DATABASE_URL`, `SLACK_BOT_TOKEN`, `RUNPOD_*`, `GEMINI_API_KEY`, `NEON_AI_GATEWAY_*`, `JEV_*`, `SOUNDCLOUD_*`, `TIKTOK_*`, media-store credentials, `DATABASE_URL_MUSIC` and pod secrets to pass to RunPod, `WFDJ_TOKEN_ENC_KEY` |
-| `/etc/wfdj/watchdog.env` | `wfdj-watchdog` | `DATABASE_URL`, `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_OPS`, `RUNPOD_API_KEY`, `HEALTHCHECK_PING_URL`, budget vars |
+| `/etc/wfdj/bot.env` | `wfdj-bot` (`wfdj-bot`) | `DATABASE_URL`, `SLACK_*`, channel and user ids, `ALLOW_COLLAB_PUBLISH_APPROVE`, `HYDRATION_MAX_BYTES`, `NIGHTLY_*`, `BUDGET_*`, `RUNPOD_EXTEND_*`, `TZ`, `LOG_LEVEL` |
+| `/etc/wfdj/worker.env` | `wfdj-worker` (`wfdj-worker`) | `DATABASE_URL`, `DATABASE_URL_APP_DIRECT` (for `pg_dump`), `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_*`, `SLACK_USER_*`, `RUNPOD_*`, `NIGHTLY_*`, `BUDGET_*`, `GEMINI_API_KEY`, `NEON_AI_GATEWAY_*`, `JEV_*`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `SOUNDCLOUD_*`, `TIKTOK_*`, `MEDIA_STORE_DRIVER`, `R2_*`, `BACKUP_AGE_PUBLIC_KEY`, `DATABASE_URL_MUSIC` and `TAILSCALE_OAUTH_*` / pod secrets to pass to RunPod, `WFDJ_TOKEN_ENC_KEY`, `VIDEO_SAFE_ZONE_BOX` |
+| `/etc/wfdj/watchdog.env` | `wfdj-watchdog` (`wfdj-watchdog`) | `DATABASE_URL`, `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_OPS`, `SLACK_CHANNEL_BRAIN`, `SLACK_USER_BRYSON`, `SLACK_ALERT_WEBHOOK_URL`, `RUNPOD_API_KEY`, `RUNPOD_*`, `NIGHTLY_*`, `BUDGET_*`, `HEALTHCHECK_PING_URL`, `SOUND_*`, `CACHE_ROOT`, `DISK_FREE_MIN_PCT` |
+| `/etc/wfdj/alert.env` | `wfdj-alert@%n.service` (`nobody`) | `SLACK_ALERT_WEBHOOK_URL` only |
 
-`/etc/wfdj/env` (the ADR path) is kept as a marker file containing only a comment that points at the three files, so old runbooks fail loudly. This narrows the ADR's `0640 root:wfdj` single file; it does not add a new secret location. `bryson` is **not** a member of group `wfdj`. `grayson` has no sudo. Residual risk: the three units share UID `wfdj`, so a code-execution bug in one could read another's environment through `/proc`. Units set `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `ReadWritePaths=/var/lib/wfdj /var/cache/wfdj /var/log/wfdj`. Separate UIDs per unit is the full fix and needs an ADR amendment (OQ-19).
+`/etc/wfdj/env` (the ADR path) is kept as a marker file containing only a comment that points at the four files, so old runbooks fail loudly. `bryson` is **not** a member of any service group. `grayson` has no sudo. `bryson`'s `sudoers` entry permits only `/usr/local/sbin/wfdj-render-env` and `systemctl restart|status wfdj-bot wfdj-worker wfdj-watchdog`. Units set `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `ReadWritePaths=/var/lib/wfdj /var/cache/wfdj /var/log/wfdj` (shared via group `wfdj-media`).
 
 **Secrets matrix**
 
-| Secret | bot | worker | watchdog | pod `wfdjsvc` | pod `studio` | `bryson` shell | `grayson` shell |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `DATABASE_URL` (`wfdj_app`) | ✓ | ✓ | ✓ | ✗ | ✗ | via sudo | ✗ |
-| `DATABASE_URL_MUSIC` (`wfdj_music`) | ✗ | pass-through | ✗ | ✓ | ✗ | ✗ | ✗ |
-| `DATABASE_URL_READONLY` | ✗ | ✗ | ✗ | ✗ | ✗ | own file | own file |
-| Slack bot, app, signing | ✓ | bot token only | bot token only | ✗ | ✗ | ✗ | ✗ |
-| `RUNPOD_API_KEY` (scoped: pods, volumes, tags) | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ |
-| `GEMINI_API_KEY` | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| `NEON_AI_GATEWAY_TOKEN` | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| SoundCloud client + user tokens | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| TikTok client + user tokens | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| Media store, control credential | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
-| Media store, pod credential | ✗ | pass-through | ✗ | ✓ | ✗ | ✗ | ✗ |
-| `TAILSCALE_AUTHKEY_STUDIO` | ✗ | pass-through | ✗ | used once at boot by root | ✗ | ✗ | ✗ |
-| `VLLM_API_KEY` (random per session) | ✗ | generated | ✗ | ✓ | ✓ (dsh config only) | ✗ | ✗ |
-| REAPER licence file | — | — | — | on network volume, `0440 root:studio` | read | — | — |
-| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | ✗ | lesson synthesis only | ✗ | ✗ | ✗ | personal | personal |
+| Secret | bot | worker | watchdog | pod `wfdjsvc` | pod `reaperd` | pod `studio` | `bryson` shell | `grayson` shell |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `DATABASE_URL` (`wfdj_app`) | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ | via sudo | ✗ |
+| `DATABASE_URL_APP_DIRECT` (backup dump) | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| `DATABASE_URL_MUSIC` (`wfdj_music`) | ✗ | pass-through | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ |
+| `DATABASE_URL_READONLY` | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | own file | own file |
+| Slack bot, app, signing | ✓ | bot token only | bot token + webhook | ✗ | ✗ | ✗ | ✗ | ✗ |
+| `RUNPOD_API_KEY` (scoped: pods, volumes, tags) | ✗ | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| `GEMINI_API_KEY` | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| `NEON_AI_GATEWAY_TOKEN` | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| SoundCloud client + user tokens | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| TikTok client + user tokens | ✗ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| Media store (Cloudflare R2 keys) | ✗ | ✓ (mints presigned URLs) | ✗ | ✗ (short-lived presigned URLs per job only) | ✗ | ✗ | ✗ | ✗ |
+| `TAILSCALE_AUTHKEY_STUDIO` (single-use minted via OAuth) | ✗ | mints & passes | ✗ | used once at boot by root | ✗ | ✗ | ✗ | ✗ |
+| `VLLM_API_KEY` (random per session) | ✗ | generated | ✗ | ✓ | ✗ | ✓ (dsh config only) | ✗ | ✗ |
+| REAPER licence file | — | — | — | — | on volume, `0440 root:reaperd` | ✗ | — | — |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | ✗ | lesson synthesis only | ✗ | ✗ | ✗ | ✗ | personal | personal |
 
-The pod holds **no** Slack token, **no** account-level RunPod key, **no** Gemini key and **no** Gateway token. Tool-gate decisions and embeddings are requested through Neon rows that `ttt-ci` services act on (§7.3, §8.4). `HF_TOKEN` is used only when seeding the network volume (§10.6), never at session runtime.
+The pod holds **no** Slack token, **no** account-level RunPod key, **no** standing media-store secret (R2 transfers use short-lived presigned URLs attached to the job payload or minted on demand), **no** Gemini key and **no** Gateway token. Tool-gate decisions and embeddings are requested through Neon rows that `ttt-ci` services act on (§7.3, §8.4). `HF_TOKEN` is used only when seeding the network volume (§10.6), never at session runtime.
 
-**SoundCloud and TikTok user tokens in Neon** are encrypted at the application layer with AES-256-GCM using `WFDJ_TOKEN_ENC_KEY` (32 random bytes, in `worker.env`). Migration `0015` replaces the plaintext `soundcloud_accounts.access_token` and `refresh_token` columns with `*_enc bytea` and adds the generic `oauth_tokens` table (§5.5). `wfdj_music` and `wfdj_readonly` have no privilege on either table.
+**SoundCloud and TikTok user tokens in Neon** are encrypted at the application layer with AES-256-GCM using `WFDJ_TOKEN_ENC_KEY` (32 random bytes, in `worker.env`), formatted as `version_byte (0x01) || 12-byte random IV || ciphertext || 16-byte auth tag` with AAD = `provider` UTF-8 bytes. Migration `0015` drops the plaintext `soundcloud_accounts.access_token` and `refresh_token` columns and moves all OAuth credentials to `oauth_tokens` (§5.5). `wfdj_music` and `wfdj_readonly` have no privilege on either table.
 
-### 4.4 Pod privilege separation [MVP]
+### 4.4 Pod privilege separation (3-UID model) [MVP]
 
 RunPod passes template env to PID 1. The image entrypoint runs as root and does the following in order:
 
-1. Read the secret env vars. Write `/run/wfdj/svc.env` (`0600 wfdjsvc`). Write the Tailscale key to a root-only temp file.
+1. Read the secret env vars. Write `/run/wfdj/svc.env` (`0600 wfdjsvc:wfdjsvc`), stash RunPod's injected pod-scoped self-termination credential + `NIGHTLY_BOUNDARY_AT` into `/run/wfdj/guard.env` (`0600 root:root`), and write the single-use Tailscale auth key to a root-only temp file.
 2. `unset` every secret from its own environment.
-3. Start `tailscaled` (userspace) and `tailscale up` with the key; delete the key file.
-4. Start `supervisord` with two program groups:
-   - user `wfdjsvc`, env from `/run/wfdj/svc.env`: `wfdj-pod-worker`, `wfdj-reaper-proxy`.
-   - user `studio`, **scrubbed env**: `Xvfb`, `reaper`, `vllm`, and (on demand, spawned by the pod-worker through `sudo -u studio`) `dsh` and the analysis CLIs.
-5. Start `wfdj-pod-guard` as root (§10.5).
+3. Start `tailscaled --tun=userspace-networking` and `tailscale up --ssh --authkey=file:...`; delete the key file (shutdown trap runs `tailscale logout`).
+4. Sync read-only image assets (`templates`, `samples`, `manuals`) into `/workspace/studio/` atomically (`rsync` + write `versions.lock` hash last), owned `root:reaperd` (`0644`/`0755`, read-only to `studio` and `reaperd`). Lock `/studio/scratch/bridge` to `0770 wfdjsvc:reaperd`.
+5. Start `supervisord` with three isolated program groups (and persistent logs under `/workspace/studio/logs/{session_id}/`):
+   - user **`wfdjsvc`**, env from `/run/wfdj/svc.env`: `wfdj-pod-worker`, `wfdj-reaper-proxy`.
+   - user **`reaperd`**, **scrubbed env**: `Xvfb`, `reaper`, and the vendored stripped MCP bridge. `reaperd` owns `/home/reaperd/.config/REAPER` and cannot be `ptrace`d or modified by `studio`.
+   - user **`studio`**, **scrubbed env**: `vllm`, and (on demand, spawned by the pod-worker through `sudo -u studio` with `Defaults env_reset` and an exact command allowlist) `dsh`, `wfdj-audio-qa`, and subprocess-isolated analysis CLIs.
+6. Start `wfdj-pod-guard` as root with `/run/wfdj/guard.env` (§10.5).
 
-`studio` cannot read `/run/wfdj`, `/home/wfdjsvc`, or other users' `/proc/*/environ`. dsh reaches the DAW only through the proxy's MCP endpoint on a Unix socket `/run/wfdj-proxy/mcp.sock` (`0660 wfdjsvc:studio`). The proxy talks to REAPER through the bridge directory `/studio/scratch/bridge` (§8.4). The pod-worker reads and writes Neon and the media store; the agent never does.
+`studio` cannot read `/run/wfdj`, `/home/wfdjsvc`, `/home/reaperd`, `/studio/scratch/bridge`, or other users' `/proc/*/environ`. `dsh` has **all built-in shell, bash, and filesystem tools explicitly disabled** in its profile and reaches the DAW only through the proxy's MCP endpoint on `/run/wfdj-proxy/mcp.sock` (`0660 wfdjsvc:studio`). The proxy talks to `reaperd` through `/studio/scratch/bridge` (§8.4). The pod-worker reads and writes Neon and transfers artifacts using presigned R2 URLs; the agent never does.
 
-Egress filtering inside a RunPod container is not available (no `NET_ADMIN`). Residual risk: a subverted `studio` process can make outbound requests, but it has no credentials to send and can read only `/studio`. Borrowed-audio stems under `/studio/scratch` are the exposure. DEFAULT accepted (OQ-20).
+Egress filtering inside a RunPod container is not available (no `NET_ADMIN`). Residual risk: a subverted `studio` process can make outbound requests, but it has no credentials to send and can read only job scratch under `/studio/scratch/{job_id}`. DEFAULT accepted (OQ-20).
 
 ### 4.5 Agent tool safety [MVP]
 
@@ -495,12 +512,12 @@ Values in **bold** are added by `0013`. Everything else is from `0001`–`0012`.
 ### 5.4 `0014_queue_gpu_actor.sql`
 
 ```sql
--- actor_ref -> actor_id on: decision_log, feedback_events, provenance_events, collab_events,
--- learning_events, planning_sessions, song_highlights, library_assets (each: RENAME, backfill, SET NOT NULL)
+-- actor_ref -> actor_id on all 9 tables: decision_log, feedback_events, provenance_events, collab_events,
+-- learning_events, planning_sessions, song_highlights, library_assets, source_events (each: RENAME, backfill, SET NOT NULL)
 ALTER TABLE feedback_events RENAME COLUMN actor_ref TO actor_id;
 UPDATE feedback_events SET actor_id = 'unknown' WHERE actor_id IS NULL;   -- runs before the append-only trigger exists
 ALTER TABLE feedback_events ALTER COLUMN actor_id SET NOT NULL;
--- (repeat for the other tables)
+-- (repeat for the other 8 tables, including source_events)
 
 -- jobs: lease queue
 ALTER TABLE jobs
@@ -521,17 +538,20 @@ ALTER TABLE jobs
   ALTER COLUMN run_on SET NOT NULL,
   ADD CONSTRAINT jobs_run_on_chk   CHECK (run_on IN ('ttt-ci','runpod')),
   ADD CONSTRAINT jobs_job_type_chk CHECK (job_type IN (
-    'sc_poll','ingest_track','embed_entity','make_plan','video_prep','ocr_stats','stats_pull',
-    'score_posts','nightly_rollup','lesson_synthesis','monthly_hygiene','export_dataset',
-    'sound_status_check','cache_prune','backup_dump','token_refresh',
+    'sc_poll','ingest_track','hydrate_track','embed_entity','make_plan','gpu_start','video_prep',
+    'deliver_generation','ocr_stats','stats_pull','score_posts','nightly_rollup','lesson_synthesis',
+    'monthly_hygiene','export_dataset','sound_status_check','cache_prune','backup_dump','token_refresh',
     'deconstruct_track','music_make'));
-CREATE UNIQUE INDEX jobs_idem_uq ON jobs (job_type, idempotency_key) WHERE idempotency_key IS NOT NULL;
+-- Scope uniqueness to active/succeeded jobs so retries on failed/dead_letter never collide (DB-6)
+CREATE UNIQUE INDEX jobs_idem_uq ON jobs (job_type, idempotency_key)
+  WHERE idempotency_key IS NOT NULL AND status NOT IN ('failed','cancelled','dead_letter');
 DROP INDEX IF EXISTS jobs_claim_idx;
-CREATE INDEX jobs_claim_idx ON jobs (run_on, priority, created_at) WHERE status = 'pending';
+CREATE INDEX jobs_claim_idx ON jobs (run_on, priority, run_after, created_at) WHERE status = 'pending';
 CREATE INDEX jobs_lease_idx ON jobs (lease_expires_at) WHERE status IN ('claimed','running');
 
 -- gpu_sessions
 ALTER TABLE gpu_sessions
+  ALTER COLUMN gpu_type SET DEFAULT 'NVIDIA RTX PRO 6000 Blackwell Server Edition',
   ADD COLUMN pod_name              text,
   ADD COLUMN started_by_actor_type actor_type NOT NULL DEFAULT 'system',
   ADD COLUMN started_by_actor_id   text       NOT NULL DEFAULT 'unknown',
@@ -586,9 +606,17 @@ CREATE FUNCTION max_runtime_sec(text) RETURNS int LANGUAGE sql IMMUTABLE AS $$
   SELECT CASE $1 WHEN 'music_make' THEN 2400 WHEN 'deconstruct_track' THEN 900 WHEN 'video_prep' THEN 900
     WHEN 'backup_dump' THEN 3600 WHEN 'export_dataset' THEN 3600 WHEN 'lesson_synthesis' THEN 1800
     WHEN 'monthly_hygiene' THEN 1800 WHEN 'stats_pull' THEN 900 WHEN 'score_posts' THEN 900
-    WHEN 'nightly_rollup' THEN 900 WHEN 'embed_entity' THEN 180 WHEN 'sc_poll' THEN 60
+    WHEN 'nightly_rollup' THEN 900 WHEN 'gpu_start' THEN 420 WHEN 'hydrate_track' THEN 300
+    WHEN 'deliver_generation' THEN 180 WHEN 'embed_entity' THEN 180 WHEN 'sc_poll' THEN 60
     WHEN 'ingest_track' THEN 120 WHEN 'make_plan' THEN 120 WHEN 'ocr_stats' THEN 120 ELSE 600 END $$;
--- stall_sec(text) is defined the same way from the table in §10.3.
+CREATE FUNCTION stall_sec(text) RETURNS int LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE $1 WHEN 'music_make' THEN 300 WHEN 'deconstruct_track' THEN 300
+    WHEN 'backup_dump' THEN 600 WHEN 'export_dataset' THEN 600 WHEN 'lesson_synthesis' THEN 600
+    WHEN 'monthly_hygiene' THEN 600 WHEN 'gpu_start' THEN 180 WHEN 'hydrate_track' THEN 120
+    WHEN 'video_prep' THEN 120 WHEN 'deliver_generation' THEN 90 WHEN 'embed_entity' THEN 90
+    WHEN 'stats_pull' THEN 180 WHEN 'score_posts' THEN 180 WHEN 'nightly_rollup' THEN 180
+    WHEN 'token_refresh' THEN 180 WHEN 'sound_status_check' THEN 180 WHEN 'cache_prune' THEN 180
+    ELSE 60 END $$;
 
 CREATE TABLE budget_overrides (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -641,6 +669,7 @@ CREATE UNIQUE INDEX songs_master_sha_uq ON songs (master_sha256) WHERE master_sh
 CREATE TABLE song_beatgrids (                 -- replaces the baseline's song_analysis JSONB blob
   song_id        uuid PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
   bpm            numeric(6,2) NOT NULL,
+  alt_bpm        numeric(6,2),                -- half/double-time alternate BPM when 2:1 mismatch detected (§8.2)
   beats_ms       int[] NOT NULL,
   downbeats_ms   int[] NOT NULL,
   beat_positions smallint[] NOT NULL,         -- 1..4 per beat, from allin1
@@ -649,11 +678,9 @@ CREATE TABLE song_beatgrids (                 -- replaces the baseline's song_an
   created_at     timestamptz NOT NULL DEFAULT now(),
   updated_at     timestamptz NOT NULL DEFAULT now()
 );
--- Sections, chords, lyrics stay in the 0002 child tables. Additions:
+-- Sections, chords, lyrics stay in the 0002 child tables (song_lyrics.words & language ALREADY exist in 0002). Additions:
 ALTER TABLE song_sections ADD COLUMN source text NOT NULL DEFAULT 'allin1'
       CHECK (source IN ('allin1','drop_heuristic','human'));
-ALTER TABLE song_lyrics   ADD COLUMN words jsonb,              -- [{"w":"last","s_ms":48210,"e_ms":48400,"conf":0.91}]
-                          ADD COLUMN language text;
 CREATE INDEX song_sections_song_idx ON song_sections (song_id, start_ms);
 CREATE INDEX song_chords_song_idx   ON song_chords (song_id, start_ms);
 
@@ -675,7 +702,8 @@ ALTER TABLE library_assets
   ALTER COLUMN song_id DROP NOT NULL,         -- standalone samples and presets have no song
   ADD COLUMN commercial_track commercial_track NOT NULL DEFAULT 'unknown',
   ADD COLUMN stem_type        text CHECK (stem_type IN ('vocals','instrumental','drums','bass','other','full')),
-  ADD COLUMN storage_uri      text,           -- sliced audio; NULL until sliced
+  ADD COLUMN storage_uri      text,           -- primary sliced audio; NULL until sliced
+  ADD COLUMN inst_storage_uri text,           -- companion _inst.flac for non-vocal full-mix slices (§8.2)
   ADD COLUMN bpm              numeric(6,2),
   ADD COLUMN camelot          text,
   ADD COLUMN bars             int,
@@ -697,7 +725,9 @@ CREATE TABLE media_objects (                  -- one row per uploaded file: uplo
   owner_table text NOT NULL,
   owner_id    uuid,
   uploaded_by text NOT NULL,
-  expires_at  timestamptz,                    -- NULL = keep
+  metadata    jsonb NOT NULL DEFAULT '{}'::jsonb, -- e.g. broll {"duration_ms":…,"action_ms":…}
+  last_used_at timestamptz,                       -- LRU selection for broll (§9.3)
+  expires_at  timestamptz,                        -- NULL = keep
   deleted_at  timestamptz,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
@@ -754,6 +784,8 @@ ALTER TABLE generations
   ADD COLUMN render_attempts smallint NOT NULL DEFAULT 0,
   ADD COLUMN actor_type actor_type NOT NULL DEFAULT 'agent',
   ADD COLUMN actor_id text NOT NULL DEFAULT 'qwen_dsh',
+  ADD COLUMN publish_gate_status text NOT NULL DEFAULT 'pending'
+      CHECK (publish_gate_status IN ('pending','deliver','held','overridden')),
   ADD COLUMN slack_channel_id text, ADD COLUMN slack_message_ts text;
 -- B8: nothing leaves the pod as 'unknown'
 ALTER TABLE generations ADD CONSTRAINT generations_commercial_set_chk
@@ -769,11 +801,15 @@ ALTER TABLE decision_log
 -- payload JSON contract: {"model","questions","answers","thresholds","candidates","chosen","rationale"}
 
 ALTER TABLE decision_outcomes
+  ADD COLUMN post_id uuid REFERENCES posts(id),
   ADD CONSTRAINT outcome_type_chk CHECK (outcome_type IN ('slack_grade','post_24h','post_72h','post_7d'));
-CREATE UNIQUE INDEX decision_outcomes_uq ON decision_outcomes (decision_log_id, outcome_type);
+-- Includes post_id so multi-platform posts (TikTok + IG + YT) never collide
+CREATE UNIQUE INDEX decision_outcomes_uq ON decision_outcomes
+  (decision_log_id, outcome_type, COALESCE(post_id, '00000000-0000-0000-0000-000000000000'::uuid));
 
 ALTER TABLE rules
   ADD COLUMN domain text,
+  ADD COLUMN previous_payload jsonb,           -- snapshot before last soft-rule patch for safe reversion (§11.5)
   ADD COLUMN updated_by_lesson_id uuid REFERENCES lessons(id),
   ADD CONSTRAINT rules_hard_immutable_chk CHECK (NOT (kind = 'hard' AND updated_by_lesson_id IS NOT NULL));
 -- rules.payload holds parameters; rules.check_fn names the validator function.
@@ -840,7 +876,8 @@ ALTER TABLE post_scores
   ADD COLUMN horizon text NOT NULL DEFAULT '72h' CHECK (horizon IN ('24h','72h','7d')),
   ADD COLUMN save_share_per_view numeric(8,5),
   ADD COLUMN baseline_median numeric(8,5), ADD COLUMN baseline_n int,
-  ADD COLUMN snapshot_id uuid REFERENCES post_stat_snapshots(id);
+  ADD COLUMN api_snapshot_id uuid REFERENCES post_stat_snapshots(id),
+  ADD COLUMN ocr_snapshot_id uuid REFERENCES post_stat_snapshots(id);
 CREATE UNIQUE INDEX post_scores_uq ON post_scores (post_id, horizon, formula_version);
 
 -- 0017: RAG
@@ -850,13 +887,22 @@ ALTER TABLE embedding_registry
   ADD COLUMN error text,
   ADD CONSTRAINT embreg_source_chk CHECK (source_table IN
     ('songs','library_assets','lessons','playbooks','genre_cards','owned_element_versions','generations'));
-ALTER TABLE embedding_registry DROP CONSTRAINT IF EXISTS embedding_registry_model_id_source_table_source_id_content_h_key;
+-- Drop old 4-column UNIQUE dynamically (avoids 63-byte Postgres truncation mismatch, DB-4)
+DO $$ DECLARE cname text; BEGIN
+  SELECT conname INTO cname FROM pg_constraint
+   WHERE conrelid = 'embedding_registry'::regclass AND contype = 'u' LIMIT 1;
+  IF cname IS NOT NULL THEN EXECUTE format('ALTER TABLE embedding_registry DROP CONSTRAINT %I', cname); END IF;
+END $$;
 CREATE UNIQUE INDEX embreg_uq ON embedding_registry (model_id, source_table, source_id, modality, chunk_index, content_hash);
 CREATE INDEX embreg_live_idx ON embedding_registry (source_table, source_id) WHERE status = 'ready';
 ALTER TABLE retrieval_documents
   ADD COLUMN chunk_index smallint NOT NULL DEFAULT 0,
   ADD COLUMN registry_id uuid REFERENCES embedding_registry(id) ON DELETE CASCADE;
-ALTER TABLE retrieval_documents DROP CONSTRAINT IF EXISTS retrieval_documents_source_table_source_id_key;
+DO $$ DECLARE cname text; BEGIN
+  SELECT conname INTO cname FROM pg_constraint
+   WHERE conrelid = 'retrieval_documents'::regclass AND contype = 'u' LIMIT 1;
+  IF cname IS NOT NULL THEN EXECUTE format('ALTER TABLE retrieval_documents DROP CONSTRAINT %I', cname); END IF;
+END $$;
 CREATE UNIQUE INDEX retrieval_documents_uq ON retrieval_documents (source_table, source_id, chunk_index);
 ALTER TABLE retrieval_documents ADD COLUMN search_tsv_simple tsvector
   GENERATED ALWAYS AS (to_tsvector('simple', coalesce(title,'') || ' ' || coalesce(body,''))) STORED;
@@ -866,7 +912,7 @@ DROP INDEX IF EXISTS embeddings_vector_idx;
 CREATE INDEX embeddings_vector_idx ON embeddings USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64);
 ```
 
-Constraint names in the `DROP CONSTRAINT IF EXISTS` lines are Postgres' default truncations; the migration author confirms them with `\d` before shipping. Vectors stay in `embeddings` and lexical text in `retrieval_documents`, as migration `0006` designed. The baseline's merged single table is not used. pgvector HNSW supports `vector` up to 2,000 dimensions; defaults are `m=16`, `ef_construction=64`, `hnsw.ef_search=40` ([pgvector README](https://github.com/pgvector/pgvector)).
+Dynamic `pg_constraint` drops eliminate 63-byte truncation bugs. Vectors stay in `embeddings` and lexical text in `retrieval_documents`, as migration `0006` designed. The baseline's merged single table is not used. pgvector HNSW supports `vector` up to 2,000 dimensions; defaults are `m=16`, `ef_construction=64`, `hnsw.ef_search=40` ([pgvector README](https://github.com/pgvector/pgvector)).
 
 ### 5.7 `0018_learning_grants_triggers.sql`
 
@@ -880,8 +926,11 @@ ALTER TABLE lessons
   ADD COLUMN distinct_weeks_confirmed int NOT NULL DEFAULT 0,
   ADD COLUMN last_confirmed_at timestamptz,
   ADD COLUMN proposed_by text;
+ALTER TABLE lesson_applications
+  ADD COLUMN confidence_applied_at timestamptz; -- watermark preventing double-counting in nightly_rollup (§11.5)
+-- experiments.hypothesis already exists in 0004 (DB-2)
 ALTER TABLE experiments
-  ADD COLUMN hypothesis text, ADD COLUMN control_variant_id uuid,
+  ADD COLUMN control_variant_id uuid REFERENCES experiment_variants(id),
   ADD COLUMN scope_genre_id uuid REFERENCES genres(id),
   ADD COLUMN lesson_id uuid REFERENCES lessons(id);
 ALTER TABLE experiment_variants ADD COLUMN plan_patch jsonb NOT NULL DEFAULT '{}'::jsonb;
@@ -902,33 +951,34 @@ CREATE TRIGGER collab_events_ao       BEFORE UPDATE OR DELETE OR TRUNCATE ON col
 
 There is no "whitelisted status column" exception; none of these tables has one (baseline wording removed). A correction is a new row.
 
-**Roles.** Created in the Neon console or CLI before `0013` runs (so passwords live in 1Password, not in SQL): `wfdj_app`, `wfdj_music`, `wfdj_readonly`, all `LOGIN`, `NOINHERIT`, no `CREATEDB`, no `CREATEROLE`. DDL is run only by the Neon project owner role (default name `neondb_owner`; the baseline's `neon_owner` is not a real role name). `0018` begins with `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, wfdj_app, wfdj_music, wfdj_readonly;` and then applies the matrix.
+**Roles.** Created in the Neon console or CLI before `0013` runs (so passwords live in 1Password, not in SQL): `wfdj_app`, `wfdj_music`, `wfdj_readonly`, all `LOGIN`, `NOINHERIT`, no `CREATEDB`, no `CREATEROLE`. DDL is run only by the Neon project owner role (default name `neondb_owner`; the baseline's `neon_owner` is not a real role name). `0018` begins with `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, wfdj_app, wfdj_music, wfdj_readonly;` and then applies the complete matrix below.
 
 **Grants matrix** (S = SELECT, I = INSERT, U = UPDATE, D = DELETE; column lists restrict U)
 
 | Tables | `wfdj_app` | `wfdj_music` (pod) | `wfdj_readonly` |
 | --- | --- | --- | --- |
 | Append-only six (`feedback_events`, `decision_log`, `post_stat_snapshots`, `provenance_events`, `learning_events`, `collab_events`) | S, I | `decision_log`, `provenance_events`: S, I. Others: none | S |
-| `jobs` | S, I, U | S; U(`status, claimed_by, claimed_at, attempts, lease_expires_at, heartbeat_at, progress_at, progress_note, deadline_at, result, error_message, fail_reason, finished_at, updated_at, gpu_session_id`) under RLS `run_on = 'runpod'` | S |
+| `service_heartbeats` | S, I, U | S, I, U (scoped via RLS `service = 'wfdj-pod-worker'`) | S |
+| `jobs` | S, I, U | S; U(`status, claimed_by, claimed_at, attempts, run_after, lease_expires_at, heartbeat_at, progress_at, progress_note, deadline_at, result, error_message, fail_reason, finished_at, updated_at, gpu_session_id`) under RLS `run_on = 'runpod'` | S |
 | `gpu_sessions` | S, I, U | S; U(`vllm_ready_at, reaper_ready_at, pod_heartbeat_at, last_activity_at, meta`) | S |
-| `songs` | S, I, U | S; U(`hydration_status, hydration_error, bpm, bpm_confidence, musical_key, camelot, key_confidence, duration_ms, loudness_lufs, updated_at`) | S |
+| `songs` | S, I, U | S; U(`hydration_status, hydration_error, bpm, bpm_confidence, musical_key, camelot, key_confidence, duration_ms, loudness_lufs, metadata, updated_at`) | S |
 | `song_beatgrids`, `song_stems`, `song_sections`, `song_chords`, `song_lyrics`, `song_melodies`, `hook_candidates` | S, I, U, D | S, I, U, D | S |
 | `song_highlights` | S, I, U | S | S |
-| `library_assets` | S, I, U | S; U(`storage_uri, snapped_start_ms, snapped_end_ms, bpm, camelot, bars, stem_type, audio_ready, updated_at`) | S |
+| `library_assets` | S, I, U | S; U(`storage_uri, inst_storage_uri, snapped_start_ms, snapped_end_ms, bpm, camelot, bars, stem_type, mix_setup, audio_ready, updated_at`) | S |
 | `media_objects` | S, I, U | S, I | S |
 | `planning_sessions` | S, I, U | S | S |
-| `generations` | S, I, U | S, I; U(all except `id, planning_session_id, job_id, created_at`) under RLS `job_id IN (jobs claimed by this role)` | S |
-| `clip_elements` | S, I, U, D | S, I | S |
+| `generations` | S, I, U | S; U(`status, template_rpp, project_uri, premaster_uri, master_club_uri, master_stream_uri, stems_export_uri, bpm, camelot, bars, drop_start_ms, caption_text, hook_text, qa_report, render_attempts, commercial_track, error_message, updated_at`) under RLS `EXISTS (SELECT 1 FROM jobs j WHERE j.id = generations.job_id AND j.run_on = 'runpod')` AND `status IN ('running','succeeded','qa_failed','failed')` | S |
+| `clip_elements` | S, I, U, D | S, I, U, D (for generations owned by active runpod job via RLS) | S |
 | `tool_gate_requests` | S, U | S, I | S |
 | `ops_incidents` | S, I, U | S, I | S |
 | `embedding_registry`, `embeddings`, `retrieval_documents`, `embedding_models` | S, I, U, D | none | S (not `embeddings`) |
-| `rules`, `genres`, `genre_cards`, `genre_bridges`, `lessons`, `playbooks`, `owned_elements`, `owned_element_versions`, `official_sounds`, `experiments`, `experiment_variants` | S, I, U | S | S |
+| `rules`, `genres`, `genre_cards`, `genre_bridges`, `lessons`, `playbooks`, `owned_elements`, `owned_element_versions`, `official_sounds`, `experiments`, `experiment_variants`, `experiment_assignments` | S, I, U | S | S |
 | `oauth_tokens`, `soundcloud_accounts` | S, I, U | none | **none** |
-| `slack_messages`, `slack_ingest_items`, `rubric_responses`, `rubric_grades` | S, I, U | none | S |
-| `budget_overrides`, `cost_daily`, `posts`, `post_scores`, `releases`, `decision_outcomes`, `lesson_*`, `learning_contradictions`, work-ledger tables, `dataset_exports`, `taste_snapshots`, stubs | S, I, U | none | S |
+| `source_events`, `soundcloud_playlist_tracks`, `slack_messages`, `slack_ingest_items`, `rubric_responses`, `rubric_grades` | S, I, U | none | S |
+| `budget_overrides`, `cost_daily`, `posts`, `post_scores`, `releases`, `decision_outcomes`, `lesson_*`, `learning_contradictions`, `learning_metrics_daily`, `open_questions`, `ship_calendar_entries`, work-ledger tables, `dataset_exports`, `taste_snapshots`, stubs | S, I, U | none | S |
 | `schema_migrations` | S | none | S |
 
-Row-level security is enabled on `jobs` and `generations` with policies for `wfdj_music` as stated; `wfdj_app` and the owner bypass with permissive policies. No role but the owner has `TRUNCATE`, `REFERENCES`, `TRIGGER` or DDL rights. `wfdj_music` cannot insert `jobs`, cannot touch embeddings, and cannot read tokens or Slack tables. Acceptance tests AC7 and AC11–AC14 (§15.2) assert each denial.
+Row-level security is enabled on `jobs`, `generations`, `clip_elements`, and `service_heartbeats` with policies for `wfdj_music` as stated; `wfdj_app` and the owner bypass with permissive policies. No role but the owner has `TRUNCATE`, `REFERENCES`, `TRIGGER` or DDL rights. `wfdj_music` cannot insert `jobs` or `generations`, cannot set `generations.status='approved'`, cannot touch embeddings, and cannot read tokens or Slack tables. Acceptance tests AC7 and AC11–AC14 (§15.2) assert each denial.
 
 ### 5.8 State machines and their writers
 
@@ -971,12 +1021,12 @@ Each transition names the only process allowed to write it. "→" lists are exha
 
 | From → To | Writer | Trigger |
 | --- | --- | --- |
-| `metadata_only` → `awaiting_deconstruct` | `wfdj-bot` | Lossless file validated and uploaded (§6.3); `deconstruct_track` job inserted |
+| `metadata_only` → `awaiting_deconstruct` | `wfdj-worker` (`hydrate_track`) | Lossless file validated and uploaded to R2 (§6.3); `deconstruct_track` job inserted |
 | `awaiting_deconstruct` → `deconstructing` | `wfdj-pod-worker` | Job claimed |
-| `deconstructing` → `hydrated` | `wfdj-pod-worker` | All stems uploaded, beat grid and sections written, slices cut. Then inserts nothing; the bot's poller (§6.5) queues audio embeddings |
+| `deconstructing` → `hydrated` | `wfdj-pod-worker` | All stems uploaded, beat grid and sections written, slices cut. Then inserts nothing; `wfdj-watchdog`'s 30 s sweep (§6.5) queues audio embeddings (checking `content_hash` so re-hydrations always re-embed) |
 | `deconstructing` → `awaiting_deconstruct` | `wfdj-watchdog` | Job returned to `pending` |
-| `deconstructing` → `failed` | `wfdj-pod-worker` or `wfdj-watchdog` | Job `failed` or `dead_letter`; `hydration_error` set; card thread gets the reason and a "Retry" button |
-| `failed` / `hydrated` → `awaiting_deconstruct` | `wfdj-bot` | "Retry" button or a replacement file |
+| `deconstructing` → `failed` | `wfdj-pod-worker` or `wfdj-watchdog` | Job `failed` or `dead_letter`; `hydration_error` set; `wfdj-watchdog` posts reason + "Retry" button in card thread |
+| `failed` / `hydrated` → `awaiting_deconstruct` | `wfdj-bot` / `wfdj-worker` | "Retry" button or a replacement file |
 
 **`generations.status`**
 
@@ -984,12 +1034,13 @@ Each transition names the only process allowed to write it. "→" lists are exha
 | --- | --- | --- |
 | (insert) → `queued` | `wfdj-worker` (`make_plan`) | Plan accepted; row created with `job_id` of the `music_make` job |
 | `queued` → `running` | `wfdj-pod-worker` | Job claimed |
-| `running` → `succeeded` | `wfdj-pod-worker` | QA passed, artifacts uploaded, `commercial_track` set, `clip_elements` written |
-| `running` → `qa_failed` | `wfdj-pod-worker` | Third render fails QA. Artifacts still uploaded for debugging with a 14-day expiry |
-| `running` → `failed` | `wfdj-pod-worker` or `wfdj-watchdog` | Any other failure; `error_message` set |
+| `running` → `succeeded` | `wfdj-pod-worker` | QA passed, artifacts uploaded, `commercial_track` set, `clip_elements` written from final project state. `wfdj-watchdog`'s 10 s `generation_finalize` sweep enqueues `video_prep` (`idempotency_key='video_prep:'||generation_id`) |
+| `running` → `qa_failed` | `wfdj-pod-worker` | Third render fails QA. Artifacts still uploaded for debugging with a 14-day expiry; `wfdj-watchdog` updates `#wfdj-gen` card with report |
+| `running` → `failed` | `wfdj-pod-worker` or `wfdj-watchdog` | Any other failure; `error_message` set; `wfdj-watchdog` updates `#wfdj-gen` card |
 | `running` → `queued` | `wfdj-watchdog` | Job returned to `pending` (drain, lease expiry) |
-| `succeeded` → `awaiting_grade` | `wfdj-worker` (`video_prep`) | Card posted to `#wfdj-gen` (with MP4, or held) |
-| `awaiting_grade` → `approved` / `rejected` | `wfdj-bot` | Grade per §3.4 |
+| `succeeded` → `awaiting_grade` | `wfdj-worker` (`video_prep`) | Card posted to `#wfdj-gen` (with compact preview MP4 + signed R2 link, or held) |
+| `awaiting_grade` → `approved` / `rejected` | `wfdj-bot` | Grade per §3.4 (`SELECT ... FOR UPDATE`); updates `media_objects.expires_at` |
+| `approved` ↔ `rejected` | `wfdj-bot` | Curator reversal per §3.4 (only if no `posts` row exists for `approved → rejected`) |
 | any pre-terminal → `cancelled` | `wfdj-bot` | `/ops cancel` |
 
 Only `approved` generations can have a `posts` row.
@@ -1007,8 +1058,8 @@ Each stage lists trigger, owner, inputs, outputs, and failure path. Job types, q
 | Path | Trigger | Steps |
 | --- | --- | --- |
 | A. SoundCloud playlist | `sc_poll` job every `SOUNDCLOUD_POLL_SECONDS` (180) | `GET /playlists/{SOUNDCLOUD_REVIEW_PLAYLIST_ID}` with the Artist Pro user token → for each track not in `soundcloud_playlist_tracks (playlist_id, track_id)`: insert that row, a `source_events` row, a `songs` row (`external_platform='soundcloud'`, `external_id=track_id`, `source_url=permalink_url`, `progression_status='captured'`), then an `ingest_track` job |
-| B. `/review add <url>` | Slash command | Bot validates the URL (SoundCloud, Beatport, Bandcamp, YouTube, Spotify hosts allowed; others rejected), dedupes on `songs.source_url`, inserts as above with `source_kind='review_add'`. If the URL is a SoundCloud track, the worker also appends it to the playlist (`PUT /playlists/{id}`, read-modify-write of the full `tracks` array because append semantics are undocumented) |
-| C. Paste or file in `#wfdj-ingest` | `message` event | Same as B with `source_kind='slack_paste'` or `'slack_file'` |
+| B. `/review add <url>` | Slash command | Bot validates and canonicalizes the URL (`soundcloud.com`, `on.soundcloud.com`, `beatport.com`, `bandcamp.com`, `youtube.com`, `youtu.be`, `open.spotify.com`; others rejected; strips tracking params), dedupes on `songs.source_url`, inserts as above with `source_kind='review_add'`. If the URL is a SoundCloud track, the worker also appends it to the playlist (`PUT /playlists/{id}`, serialized per-playlist lock; alerts if playlist nears SoundCloud's 500-track cap) |
+| C. Paste or file in `#wfdj-ingest` | `message` event | Same as B with `source_kind='slack_paste'` or `'slack_file'` (raw files also enqueue `hydrate_track`) |
 
 SoundCloud facts: app registration is self-service and requires an Artist Pro subscription; user actions need OAuth 2.1 with PKCE; access tokens last about 1 hour and refresh tokens are single-use ([SoundCloud register app](https://developers.soundcloud.com/docs/api/register-app), [API guide](https://developers.soundcloud.com/docs/api/guide)). The `token_refresh` job refreshes at 50% of lifetime and stores the new single-use refresh token in the same transaction. Whether `GET /playlists/{id}` returns a **private** playlist's tracks to its owner's token is **ASSUMPTION A-04**; fallback is to make `WFDJ Review` unlisted-public.
 
@@ -1043,16 +1094,16 @@ Reject: the song goes to `rejected`, assets are deactivated, and the grade row r
 
 ### 6.3 Lossless hydration
 
-When a song reaches `scored` with `reference_use IN ('cover_inspire','mix_fuel')`, the bot posts in the card thread: "Drop the purchased WAV, AIFF or FLAC here to enable stems." Songs marked `learn` or `skip_create` are never prompted and stay `metadata_only`.
+When a song reaches `scored` with `reference_use IN ('cover_inspire','mix_fuel')`, the bot posts in the card thread a **"Get lossless upload link"** button (which generates a 15-minute Cloudflare R2 presigned `PUT` URL to `media/masters/{song_id}/staging` so 50–100 MB WAV/AIFF/FLAC files never count against Slack Free's 5 GB workspace file cap) plus accepts a direct Slack thread file drop as a small-file fallback. Songs marked `learn` or `skip_create` are never prompted and stay `metadata_only`.
 
-On a `file_shared` event in a rubric thread from an authorized user:
+On upload completion (button "Uploaded to R2" or a `file_shared` event in a rubric thread from an authorized user):
 
-1. Bot acks in the thread and inserts nothing yet. The worker downloads `url_private` with the bot token (`files:read`) to `/var/cache/wfdj/slack-files/{file_id}`. It never follows a redirect to a non-Slack host with the token.
-2. Validate with `ffprobe`: container ∈ {wav, aiff, flac}; sample rate ≥ 44.1 kHz; bit depth ≥ 16; channels = 2; duration within ±3 s of `songs.duration_ms` when known (mismatch asks "This file is 3:41, the track is 3:12. Use it anyway?" with buttons); size ≤ `HYDRATION_MAX_BYTES` (default 400 MB; Slack's own cap is workspace-dependent and not relied on). MP3, AAC and other lossy files are refused with the reason.
+1. Bot acks in the thread and enqueues a **`hydrate_track`** job (`run_on='ttt-ci'`, `priority=60`). For Slack drops, `wfdj-worker` downloads `url_private` with the bot token (`files:read`) to `/var/cache/wfdj/slack-files/{file_id}` (never following redirects to non-Slack hosts with the token); for R2 presigned uploads, `wfdj-worker` streams from R2 staging.
+2. Validate with `ffprobe`: container ∈ {wav, aiff, flac}; sample rate ≥ 44.1 kHz; bit depth ≥ 16 **or** 32-bit float (`pcm_f32le` where `bits_per_sample` reports `0`/`N/A`); channels ∈ {1, 2} (allows mono vocal stems/recordings as well as stereo masters); duration within ±3 s of `songs.duration_ms` when known (mismatch asks "This file is 3:41, the track is 3:12. Use it anyway?" with buttons); size ≤ `HYDRATION_MAX_BYTES` (default 400 MB). MP3, AAC and other lossy files are refused with the reason.
 3. Compute SHA-256. If another song has the same hash, refuse and link it.
-4. Upload unchanged to the media store at `media/masters/{song_id}/{sha256[:12]}.{ext}`; insert `media_objects`; set `songs.master_uri`, `master_sha256`, `master_source` (asked by a three-button prompt), `hydration_status='awaiting_deconstruct'`.
+4. Store unchanged in Cloudflare R2 at `media/masters/{song_id}/{sha256[:12]}.{ext}`; insert `media_objects`; set `songs.master_uri`, `master_sha256`, `master_source` (asked via a 5-option select/button prompt covering all `0015` values: `beatport`, `bandcamp`, `dj_pool`, `own_recording`, `other`), `hydration_status='awaiting_deconstruct'`.
 5. Insert a `deconstruct_track` job (`run_on='runpod'`, `priority=100`, `idempotency_key=song_id||':'||sha256`). It waits in `pending`. Nothing boots.
-6. Delete the cache file.
+6. Delete the local cache / R2 staging file.
 
 The original file is stored as delivered. Resampling to the canonical 44.1 kHz / 24-bit happens on the pod, so the source is never altered. Uploading costs nothing; deconstruction costs GPU minutes on the next session (the baseline's "$0.00" claim applied only to the upload).
 
@@ -1068,13 +1119,13 @@ All embedding calls run in `wfdj-worker` (`embed_entity`, ttt-ci). The pod never
 | --- | --- | --- | --- |
 | Song | text | grade submitted | Typed fields: title/artist per OQ-05, `why_picked`, rubric scores as words, genre, BPM, Camelot (when known) |
 | Library asset | text | grade submitted; again when `audio_ready` flips (adds BPM, key, bars) | `label`, `note`, `why_picked`, `mix_setup` rendered as a sentence, e.g. "128 BPM 8A vocal hook, 8 bars, enter bar 9, HPF 120 Hz" |
-| Library asset | audio | watchdog poll finds `audio_ready=true` with no `ready` audio registry row | The slice, downmixed to mono 16-bit 22.05 kHz WAV, first ≤ 60 s |
+| Library asset | audio | watchdog 30 s sweep finds `audio_ready=true` whose current slice SHA-256 has no matching `ready` audio `content_hash` (so re-hydration always re-embeds) | The slice, downmixed to mono 16-bit 22.05 kHz WAV, first ≤ 60 s |
 | Lesson | text | status becomes `probation` or `proven` | `statement` + scope |
 | Playbook / manual chapter | text | deploy hook `sync-playbooks` | Markdown split on `##` headings, ≤ 1,800 tokens per chunk, `chunk_index` in file order |
 | Genre card | text | insert or update | Rendered card |
 | Owned element version | text + audio | created; stem attached | As for assets |
 
-Write order per chunk (one transaction): upsert `embedding_registry` (`status='pending'`, `content_hash = sha256(model_code || content)`); call Gemini; insert `embeddings`; upsert `retrieval_documents` (`registry_id`); set `status='ready'`; mark any older registry row for the same `(source, modality, chunk_index)` `status='superseded'` and delete its `embeddings` and `retrieval_documents` rows. An unchanged `content_hash` is a no-op. A weekly `monthly_hygiene` sub-task deletes registry rows whose source row no longer exists (`source_table`/`source_id` cannot be an FK because they are polymorphic).
+Write order per chunk (**never hold a Postgres transaction open across the Gemini HTTP call**): (TX1) upsert `embedding_registry` (`status='pending'`, `content_hash = sha256(model_code || content)`) — if an identical `ready` row exists, return no-op; (HTTP) call Gemini API; (TX2) insert `embeddings`, mark any older registry row for `(source, modality, chunk_index)` `status='superseded'` and delete its `embeddings`/`retrieval_documents` rows, upsert the new `retrieval_documents` (`registry_id`), and set `status='ready'`. A `monthly_hygiene` sub-task (1st of month 04:00 CT) deletes registry rows whose polymorphic source row no longer exists.
 
 Embedding model facts: `gemini-embedding-2` is GA; it embeds text, images, audio, video and PDF into one space; default 3,072 dimensions with MRL truncation to 1,536 via `outputDimensionality`; truncated vectors are already normalized; there is no `task_type` parameter, so task instructions go in the prompt; input limit 8,192 tokens; audio up to 180 s on the Gemini API (80 s on Vertex) ([Gemini embeddings](https://ai.google.dev/gemini-api/docs/embeddings)). The system uses the Gemini API with `GEMINI_API_KEY`, 60-s slices (inside both limits), and the query prefix `task: search result | query: `. Google documents audio as stronger on speech than on music, so audio similarity is one signal and never the only one: **ASSUMPTION A-05** (retrieval quality on music), tested by eval set E9. Failure: HTTP 429 or 5xx → job retry with backoff; four failures → `status='failed'`, dead letter, alert.
 
@@ -1084,13 +1135,13 @@ Embedding model facts: `gemini-embedding-2` is GA; it embeds text, images, audio
 
 1. **Guards (deterministic, before any model call).** Maintenance window (§10.5), budget cap (§10.5), brief length, at most `MAKE_MAX_PENDING` (3) unfinished makes. A failed guard updates the card with the reason and ends the job `succeeded` (it did its work).
 2. **Resolve gear.** `--gear 2` or `--owned` given → Gear 2. Else Gear 1.
-3. **Retrieve** (§7.2) assets, lessons and playbook chunks.
-4. **Rerank and answerability** (§7.3). If `answerable_prob < JEV_ANSWERABLE_MIN` (0.50) → card shows the top candidates and two buttons, "Make anyway" and "Cancel"; `planning_sessions.status='blocked_unanswerable'`; job ends. If Jev is unavailable → `jev_degraded=true`, RRF order is used, and the card asks "Jev is down. Run with unranked retrieval?" (`awaiting_confirm`). No GPU is touched until a human presses a button. This applies gap-audit B13 (fail closed on Jev outage) with an explicit human override. DEFAULT (OQ-10).
-5. **Select the owned element (Gear 1).** Candidates: `owned_element_versions` whose `official_sounds.status='live_on_tiktok'`, key- and tempo-compatible with the chosen vocal or drop (§8.3 rules run here in TypeScript on stored BPM and Camelot). None compatible → the plan proceeds with `owned_element: null` and the card says "No live owned sound fits. This clip will not feed Gear 2." An element whose sound is not live is never selected automatically; `--owned <id>` on a non-live element produces a held clip (§9.2).
+3. **Retrieve** (§7.2) assets, lessons and playbook chunks. If `--song <id>` or `--asset <id>` is supplied, pin those verified eligible assets into the candidate set before reranking (refusing ineligible/unhydrated ids with an actionable error).
+4. **Rerank and answerability** (§7.3). If `answerable_prob < JEV_ANSWERABLE_MIN` (0.50) → card shows the top candidates and two curator-only buttons, "Make anyway" and "Cancel"; `planning_sessions.status='blocked_unanswerable'`; job ends. If Jev is unavailable → `jev_degraded=true`, RRF order is used, and the card asks "Jev is down. Run with unranked retrieval?" (`awaiting_confirm`). Pressing either confirmation button enqueues a `make_plan` resume job (`payload.resume_planning_session_id`) so `wfdj-worker` completes Steps 5–9. No GPU is touched until a human presses a button. This applies gap-audit B13 (fail closed on Jev outage) with an explicit curator override. DEFAULT (OQ-10).
+5. **Select the owned element (Gear 1).** Candidates: `owned_element_versions` whose `official_sounds.status='live_on_tiktok'`. Elements with a `midi_uri` + `patch_spec` are re-renderable in any target key and only need tempo compatibility (§8.3); stem-only elements require both key and tempo compatibility in TypeScript. None compatible → the plan proceeds with `owned_element: null` and the card says "No live owned sound fits. This clip will not feed Gear 2." An element whose sound is not live is never selected automatically; `--owned <id>` on a non-live element produces a held clip (§9.2).
 6. **Experiment assignment** (§11.3).
 7. **Template and reference.** From the genre card of the brief's target genre: `template_rpp`, `reference_uri`. Default `OpenFormat_Mashup.rpp`.
-8. **Write** `planning_sessions` (`status='planned'`, `plan` jsonb, retrieved ids), `decision_log` rows (`rag_rerank`, `answerability`, `experiment_assign`, `theory_check`, `plan`), `lesson_applications` for each cited lesson, a `generations` row (`queued`), and a `music_make` job (`run_on='runpod'`, `priority=50`, `idempotency_key=planning_session_id`).
-9. **Ensure a GPU session** (§10.4) on behalf of the human actor.
+8. **Write** `planning_sessions` (`status='planned'`, `plan` jsonb, retrieved ids), `decision_log` rows (`rag_rerank`, `answerability`, `experiment_assign`, `theory_check`, `plan`), `lesson_applications` for each cited lesson, a `generations` row (`queued`), and a `music_make` job (`run_on='runpod'`, `priority=50`, `idempotency_key=planning_session_id`, carrying short-lived R2 presigned download/upload URLs minted on demand).
+9. **Ensure a GPU session** (§10.4) via `ensureGpuSession` on behalf of the human actor. If `ensureGpuSession` fails due to budget cap or nightly drain (non-retryable refusal), mark the newly created `music_make` job `cancelled` and `generations.status='cancelled'` so it does not consume `MAKE_MAX_PENDING` slots; on transient stock-out, keep `pending` and update the card with retry guidance.
 
 **Plan JSON contract** (what the pod receives; all ids resolve to rows the pod may read):
 
@@ -1141,7 +1192,7 @@ Pod scratch: `/studio` is a symlink to `/workspace/studio` on the network volume
 
 `ttt-ci` scratch: `/var/cache/wfdj/slack-files` TTL 7 days, `exports` 2 days, `http` 1 day, `video` 3 days; total budget 10 GB; if free disk on `/` drops below 15%, new downloads stop and `#wfdj-ops` is alerted (values from `ttt-ci-bootstrap.md`; the baseline's uniform 72 h is dropped).
 
-**Media-store choice.** DEFAULT (OQ-01): Google Workspace **Shared Drive**, which keeps the ADR "Google Drive" lock. A service account has no storage quota and cannot own files, so plain folders shared with a service account do not work ([Google shared drives](https://developers.google.com/workspace/drive/api/guides/about-shareddrives)). Two service accounts: `wfdj-control` (Content manager on the whole drive) and `wfdj-pod` (Contributor on `media/` only; `datasets/` and `backups/` live in a second shared drive `WorldFamousDJ-Private` the pod account is not a member of). All API calls pass `supportsAllDrives=true`. Links posted to Slack are restricted to members; the bot uploads the MP4 and WAV to Slack directly so nobody needs a Drive link. Every stored URI has the form `gdrive://{driveId}/{path}#{fileId}` (path for humans, file id for the API). Recommended alternative needing an ADR amendment: Cloudflare R2 (S3 API, zero egress, bucket-scoped tokens, presigned URLs so the pod needs no standing credential, lifecycle rules) ([R2 pricing](https://developers.cloudflare.com/r2/pricing/), [presigned URLs](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)). The code talks to a `MediaStore` interface (`put`, `get`, `head`, `delete`, `list`) with both drivers behind it.
+**Media-store choice.** **DECIDED (OQ-01, Amendment #1 approved 2026-12-01): Cloudflare R2** (S3-compatible API, zero egress fees, ~$0.015/GB-month ≈ $3/mo for 200 GB). Switching from Google Workspace Business Starter solves three structural problems: Business Starter lacks Shared Drives and caps storage at 30 GB; R2's short-lived presigned URLs remove standing media credentials (`GDRIVE_POD_SA_JSON`) from RunPod pod metadata; and R2 presigned uploads bypass Slack Free's 5 GB workspace file cap. Two buckets: `wfdj-media` (masters, stems, slices, generations, b-roll, screenshots, references) and `wfdj-private` (datasets, nightly `age`-encrypted DB dumps — control plane only). Every stored URI has the form `r2://{bucket}/{key}`. The codebase talks to a `MediaStore` interface (`put`, `get`, `head`, `delete`, `list`, `presignPut`, `presignGet`) with R2 as the primary driver (and optional `gdrive` adapter retained for portability). Grading a generation `approved` clears `media_objects.expires_at`; grading `rejected` sets `expires_at = now() + interval '14 days'`.
 
 ---
 
@@ -1170,46 +1221,76 @@ Steps for the assets corpus:
 SET LOCAL hnsw.ef_search = 100;
 SET LOCAL hnsw.iterative_scan = relaxed_order;          -- pgvector >= 0.8: keeps filtered recall
 WITH eligible AS (
-  SELECT la.id
+  SELECT 'library_assets'::text AS source_table, la.id
   FROM library_assets la
   LEFT JOIN songs s ON s.id = la.song_id
   WHERE la.active
     AND la.audio_ready
-    AND (s.id IS NULL OR (s.progression_status IN ('in_library','created_from') AND s.deleted_at IS NULL))
+    AND (s.id IS NULL OR (s.progression_status IN ('in_library','created_from') AND s.deleted_at IS NULL AND COALESCE((s.metadata->>'do_not_use')::boolean, false) = false))
     AND ($3 = 1 OR la.commercial_track = 'commercial_clear')      -- Gear 2: owned or cleared only
-    AND ($4::text[] IS NULL OR la.camelot IS NULL OR la.camelot = ANY($4))
+    AND ($4::text[] IS NULL
+         OR la.kind IN ('drum','fx')                               -- unpitched assets exempt from Camelot filter
+         OR (la.camelot IS NOT NULL AND COALESCE(s.key_confidence, 1.0) >= 0.15 AND la.camelot = ANY($4)))
+  UNION ALL
+  SELECT 'owned_element_versions'::text AS source_table, oev.id
+  FROM owned_element_versions oev
+  JOIN owned_elements oe ON oe.id = oev.owned_element_id
+  WHERE oev.commercial_track = 'commercial_clear'
+    AND oev.originality_attested_by IS NOT NULL
+    AND (oev.midi_uri IS NOT NULL OR $4::text[] IS NULL OR oe.camelot = ANY($4))
 ),
-vec AS (
-  SELECT r.source_id, r.modality, e.embedding <=> $1 AS dist
-  FROM embeddings e
-  JOIN embedding_registry r ON r.id = e.registry_id
-  JOIN eligible el ON el.id = r.source_id
-  WHERE r.source_table = 'library_assets' AND r.status = 'ready'
-    AND r.model_id = (SELECT id FROM embedding_models WHERE code = 'gemini-embedding-2-1536')
-  ORDER BY e.embedding <=> $1
-  LIMIT $5 * 2
+-- Separate LIMIT $5 subqueries per modality so smaller text-to-text cosine distances never starve cross-modal audio matches
+vec_text AS (
+  SELECT source_table, source_id, ROW_NUMBER() OVER (ORDER BY dist) AS rnk FROM (
+    SELECT DISTINCT ON (r.source_table, r.source_id) r.source_table, r.source_id, e.embedding <=> $1 AS dist
+    FROM embeddings e
+    JOIN embedding_registry r ON r.id = e.registry_id
+    JOIN eligible el ON el.source_table = r.source_table AND el.id = r.source_id
+    WHERE r.modality = 'text' AND r.status = 'ready'
+      AND r.model_id = (SELECT id FROM embedding_models WHERE code = 'gemini-embedding-2-1536')
+    ORDER BY r.source_table, r.source_id, e.embedding <=> $1
+  ) t ORDER BY dist LIMIT $5
 ),
-vec_text  AS (SELECT source_id, ROW_NUMBER() OVER (ORDER BY dist) AS rnk FROM vec WHERE modality = 'text'),
-vec_audio AS (SELECT source_id, ROW_NUMBER() OVER (ORDER BY dist) AS rnk FROM vec WHERE modality = 'audio'),
+vec_audio AS (
+  SELECT source_table, source_id, ROW_NUMBER() OVER (ORDER BY dist) AS rnk FROM (
+    SELECT DISTINCT ON (r.source_table, r.source_id) r.source_table, r.source_id, e.embedding <=> $1 AS dist
+    FROM embeddings e
+    JOIN embedding_registry r ON r.id = e.registry_id
+    JOIN eligible el ON el.source_table = r.source_table AND el.id = r.source_id
+    WHERE r.modality = 'audio' AND r.status = 'ready'
+      AND r.model_id = (SELECT id FROM embedding_models WHERE code = 'gemini-embedding-2-1536')
+    ORDER BY r.source_table, r.source_id, e.embedding <=> $1
+  ) a ORDER BY dist LIMIT $5
+),
 lex AS (
-  SELECT d.source_id,
-         ROW_NUMBER() OVER (ORDER BY ts_rank_cd(d.search_tsv_simple, q) DESC) AS rnk
-  FROM retrieval_documents d
-  JOIN eligible el ON el.id = d.source_id,
-       websearch_to_tsquery('simple', $2) q
-  WHERE d.source_table = 'library_assets' AND d.search_tsv_simple @@ q
-  ORDER BY ts_rank_cd(d.search_tsv_simple, q) DESC
-  LIMIT $5
+  SELECT source_table, source_id, ROW_NUMBER() OVER (ORDER BY score DESC) AS rnk FROM (
+    SELECT DISTINCT ON (d.source_table, d.source_id) d.source_table, d.source_id,
+           ts_rank_cd(d.search_tsv_simple, q) AS score
+    FROM retrieval_documents d
+    JOIN eligible el ON el.source_table = d.source_table AND el.id = d.source_id,
+         websearch_to_tsquery('simple', $2) q
+    WHERE d.search_tsv_simple @@ q
+    ORDER BY d.source_table, d.source_id, ts_rank_cd(d.search_tsv_simple, q) DESC
+  ) l ORDER BY score DESC LIMIT $5
 )
-SELECT id,
+SELECT u.source_table, u.source_id AS id,
        COALESCE(1.0/(60+vt.rnk),0) + COALESCE(1.0/(60+va.rnk),0) + COALESCE(1.0/(60+lx.rnk),0) AS rrf
-FROM (SELECT source_id AS id FROM vec_text UNION SELECT source_id FROM vec_audio UNION SELECT source_id FROM lex) u
-LEFT JOIN vec_text  vt ON vt.source_id = u.id
-LEFT JOIN vec_audio va ON va.source_id = u.id
-LEFT JOIN lex       lx ON lx.source_id = u.id
+FROM (
+  SELECT source_table, source_id FROM vec_text
+  UNION SELECT source_table, source_id FROM vec_audio
+  UNION SELECT source_table, source_id FROM lex
+) u
+LEFT JOIN vec_text  vt ON vt.source_table = u.source_table AND vt.source_id = u.source_id
+LEFT JOIN vec_audio va ON va.source_table = u.source_table AND va.source_id = u.source_id
+LEFT JOIN lex       lx ON lx.source_table = u.source_table AND lx.source_id = u.source_id
 ORDER BY rrf DESC
 LIMIT $5;
 ```
+
+**Knowledge corpus retrieval** runs a companion hybrid query (text vector + `search_tsv` English FTS, `K=12`) over:
+- `lessons` where `status IN ('probation','proven') AND deleted_at IS NULL AND (scope_genre_id IS NULL OR scope_genre_id = $genre_id)` — keep top 8 (≤ 300 chars each).
+- `playbooks` where `deleted_at IS NULL` — keep top chunks matching the workflow + brief within the 6,000-token playbook budget.
+- `genre_cards` matching the brief's target lane — always included directly by `genre_id` (not solely via ANN).
 
 Notes:
 
@@ -1232,8 +1313,8 @@ Notes:
 
 | ID | Where | State | Questions | Use of answer | Outage behaviour |
 | --- | --- | --- | --- | --- | --- |
-| J1 rerank | `make_plan` | Brief; target BPM and key | One `score` per candidate: "How well does this asset serve the brief?" with the asset's 400-char text | Sort by score; keep top 8 with score ≥ 0.35 | Use RRF order, top 8; `jev_degraded=true`; human confirm required (§6.6) |
-| J2 answerability | `make_plan`, same HTTP call as J1 | Brief + the kept candidates' texts | One `noul`: "Can a clip that satisfies the brief be built from only these assets?" | `p(yes) < 0.50` → block with human override | Treated as not answerable → human confirm required |
+| J1 rerank | `make_plan` (call 1) | Brief; target BPM and key | One `score` per candidate: "How well does this asset serve the brief?" with the asset's 400-char text | Sort by score; keep top 8 with score ≥ 0.35 | Use RRF order, top 8; `jev_degraded=true`; curator confirm required (§6.6) |
+| J2 answerability | `make_plan` (call 2, sequential after J1 filters to top 8, because questions in one call cannot see each other's answers) | Brief + the ≤ 8 kept candidates' texts | One `noul`: "Can a clip that satisfies the brief be built from only these assets?" | `p(yes) < 0.50` → block with curator override | Treated as not answerable → curator confirm required |
 | J4 experiment fit | `make_plan` | Brief + active experiments (code, hypothesis) | One `choice` over experiment codes plus `none` | Picks which experiment, if any, this make may be assigned to. Assignment itself is randomized (§11.3) | `none` |
 | J8 tool gate | `wfdj-worker`, on a `tool_gate_requests` row | Verb, args summary, project diff (track count, item count, unsaved changes, last 5 verbs), job gear | One `choice`: `allow / deny / ask` | `allow` if p ≥ 0.80; `deny` if p(deny) ≥ 0.50; otherwise `ask` (Slack buttons to the curator, 10-minute expiry → `denied`) | `denied`, `decided_by='outage'` |
 
@@ -1262,16 +1343,16 @@ Image `wfdj-pro6000-qwen-dsh` (RunPod template of the same name), Ubuntu 24.04, 
 | Model | `Qwen/Qwen3.8-27B-FP8`, Apache-2.0, native context 262,144 | Exists on Hugging Face with an official FP8 build ([model card](https://hf.co/Qwen/Qwen3.8-27B-FP8)) |
 | vLLM | ≥ 0.17.0. `vllm serve Qwen/Qwen3.8-27B-FP8 --host 127.0.0.1 --port 8000 --api-key $VLLM_API_KEY --max-model-len 262144 --enable-auto-tool-choice --tool-call-parser qwen3_coder --reasoning-parser qwen3 --speculative-config '{"method":"mtp","num_speculative_tokens":3}' --kv-cache-dtype fp8 --gpu-memory-utilization 0.80` | Flags from the official recipe ([vLLM recipe](https://recipes.vllm.ai/Qwen/Qwen3.8-27B)). "MTP" is the model's multi-token-prediction head used as a speculative-decoding drafter. `qwen3_coder` versus `qwen3_xml` must be confirmed with `vllm serve --help` on the pinned build: **ASSUMPTION A-08** |
 | VRAM plan | vLLM takes 80% of 96 GB (≈ 77 GB). The remaining ≈ 19 GB is for analysis models, loaded one at a time and unloaded after each job | No official VRAM figure exists for 262K context on one 96 GB card. **ASSUMPTION A-09** with fallback: lower `--max-model-len` to 131072, or run deconstruct before vLLM loads |
-| Throughput | Target **≥ 100 tokens/s** single-stream with MTP (ADR rationale for the GPU choice) | Acceptance test in §15.2; measured by the pod-worker at session start and written to `gpu_sessions.meta.tok_per_sec` |
-| dsh | `@deepseek-ai/dsh`, pinned version, profile **WFDJ Music**: Custom OpenAI-compatible provider → `http://127.0.0.1:8000/v1` with `VLLM_API_KEY`; one MCP server, the proxy socket | MIT, developer preview with breaking changes warned ([repo](https://github.com/deepseek-ai/deepseek-harness)). Pin and vendor the tarball |
-| REAPER | Linux x86_64, pinned 7.x, at `/opt/REAPER`, resource dir `/home/studio/.config/REAPER`, licence file from the network volume | One licence may be installed on several machines but run on one at a time ([REAPER purchase](https://www.reaper.fm/purchase.php)); the single-active session rule satisfies this. EULA wording on server use not read: **ASSUMPTION A-10** |
-| Display and audio | `Xvfb :99 -screen 0 1280x720x24`; REAPER audio device "Dummy audio", 44,100 Hz, block 1024 | Xvfb requirement, the dummy device and the absence of blocking dialogs are untested here: **ASSUMPTION A-11**. Launch flags `-nosplash -ignoreerrors -cfgfile /home/studio/.config/REAPER/reaper.ini` are documented ([REAPER CLI](https://github.com/ReaTeam/Doc/blob/master/REAPER-CLI.md)) |
-| Synth | Surge XT, **VST3** (LV2 is not built by default), GPL-3.0 | [Surge repo](https://github.com/surge-synthesizer/surge). Factory patch count is not relied on; the indexer counts what is installed |
+| Throughput | Target **≥ 100 tokens/s** single-stream with MTP (ADR rationale for the GPU choice) | Acceptance test in §15.2; measured at session start with a warmup + ≥ 128-token decode test (not 16 tokens) and written to `gpu_sessions.meta.tok_per_sec` |
+| dsh | `@deepseek-ai/dsh`, pinned version, profile **WFDJ Music**: Custom OpenAI-compatible provider → `http://127.0.0.1:8000/v1` with `VLLM_API_KEY`; one MCP server, the proxy socket; **all native shell/bash/fs tools disabled** | MIT, developer preview with breaking changes warned ([repo](https://github.com/deepseek-ai/deepseek-harness)). Pin and vendor the tarball |
+| REAPER | Linux x86_64, pinned 7.x, at `/opt/REAPER`, resource dir `/home/reaperd/.config/REAPER` (runs as UID `reaperd`), licence file from the network volume (`0440 root:reaperd`) | One licence may be installed on several machines but run on one at a time ([REAPER purchase](https://www.reaper.fm/purchase.php)); the single-active session rule satisfies this. EULA wording on server use not read: **ASSUMPTION A-10** |
+| Display and audio | `Xvfb :99 -screen 0 1280x720x24` (UID `reaperd`); REAPER audio device "Dummy audio", 44,100 Hz, block 1024 | Xvfb requirement, the dummy device and the absence of blocking dialogs are untested here: **ASSUMPTION A-11**. Launch flags `-nosplash -ignoreerrors -cfgfile /home/reaperd/.config/REAPER/reaper.ini` are documented ([REAPER CLI](https://github.com/ReaTeam/Doc/blob/master/REAPER-CLI.md)) |
+| Synths (bass music) | **Surge XT** VST3 (GPL-3.0) + **Vital** Linux VST3 (evaluated in `SP-REAPER` for dubstep/riddim wavetable & FM growls) with curated macro-mapped bass-house/dubstep patches | [Surge repo](https://github.com/surge-synthesizer/surge). Preset `.fxp`/`.vital` state-chunk or `.RPL` loading verified in `SP-REAPER` (§8.4) |
 | Sampler | `sfizz` VST3 built from `sfztools/sfizz-ui` at a pinned commit, BSD-2-Clause | The library repo `sfztools/sfizz` was archived on 2026-06-21. Risk accepted for MVP; fallback is ReaSamplOmatic5000 multisamples |
-| Stock FX | ReaEQ, ReaComp, ReaLimit, ReaSamplOmatic5000, JS meters | Availability of ReaLimit's true-peak mode on Linux is part of A-11 |
+| Stock & Bass FX | ReaEQ, ReaComp, ReaLimit, ReaSamplOmatic5000, JS meters + **LSP Plugins** (Multiband Compressor for OTT-style bass compression + True-Peak Limiter) + **Airwindows** Linux VST3/LV2 soft-clippers/saturation + custom JSFX | Evaluated in `SP-REAPER` (A-11); essential for competitive bass-house/dubstep/riddim density and loudness |
 | Time-stretch | REAPER's bundled élastique 3 Pro with formant preservation | The exact menu label is read from the installed build and stored in the template; the baseline's three different version strings are dropped |
-| Analysis | `python-audio-separator` (MIT) with `model_bs_roformer_ep_317_sdr_12.9755.ckpt`; Demucs `htdemucs_ft` (MIT); `allin1` (MIT); BTC (MIT); WhisperX (BSD-2) with `large-v3-turbo`; `librosa` | Weights for the RoFormer checkpoint carry no stated licence; Demucs upstream is archived; `allin1` needs `madmom` from git and a hand-installed NATTEN. Build once, pin wheels, keep in the image |
-| Mastering | `matchering` 2.x (GPL-3.0) as a Python library; `ffmpeg` ≥ 7 for measurement | Running a GPL tool does not put its licence on the audio it outputs |
+| Analysis | `python-audio-separator` (MIT) with `model_bs_roformer_ep_317_sdr_12.9755.ckpt`; Demucs `htdemucs_ft` (MIT); `allin1` (MIT); BTC (MIT); WhisperX (BSD-2) with `large-v3-turbo`; `librosa`. Each runs in an **isolated subprocess** so CUDA VRAM is 100% reclaimed beside vLLM | Weights for the RoFormer checkpoint carry no stated licence; Demucs upstream is archived; `allin1` needs `madmom` from git and a hand-installed NATTEN. Checkpoints and wheels live on `/workspace` to keep the Docker image lean (A-21) |
+| Mastering & Guard | `matchering` 2.x (GPL-3.0) as a Python library; `ffmpeg` ≥ 7 for measurement; **`runpodctl`** CLI binary (used by root `wfdj-pod-guard`, §10.5) | Running a GPL tool does not put its licence on the audio it outputs |
 
 Removed from the pod: `cli-anything-reaper` and `dsh-reaper-mcp`. Neither could be found as a published package (CLI-Anything exists but has no REAPER harness). Real REAPER MCP servers do exist under other names. **DECIDED (OQ-21, 2026-12-01): wrap an existing open-source REAPER MCP server** as the execution backend behind `wfdj-reaper-proxy`, rather than writing every DAW function from scratch. The proxy, its verb contract (WR1–WR3), the path jail, the asset-id mapping, undo wrapping and the Jev gate stay ours. The upstream server is never registered with dsh and is never on `studio`'s `PATH` (§4). Selection and wrapping rules are in §8.4 "Upstream backend". This departs from ADR row "start from community `dsh-reaper-mcp`", which does not exist as described (F-044).
 
@@ -1283,12 +1364,12 @@ Order per song, all at 44.1 kHz / 24-bit, working dir `/studio/scratch/dx/{song_
 2. **Vocals / instrumental.** BS-RoFormer → `vocals`, `instrumental`.
 3. **Drums / bass / other.** `htdemucs_ft` on the original → `drums`, `bass`, `other` (its `vocals` output is discarded).
 4. **Beats, downbeats, sections.** `allin1` on the WAV (not MP3; the README warns of 20–40 ms decoder offsets) → `bpm`, `beats`, `downbeats`, `beat_positions`, `segments`. Its labels are exactly `start, end, intro, outro, break, bridge, inst, solo, verse, chorus` ([allin1](https://github.com/mir-aidj/all-in-one)). **There is no `drop` label.**
-5. **Drop heuristic.** For each segment boundary at a downbeat where the next label ∈ {`chorus`, `inst`} and the previous ∈ {`break`, `bridge`, `verse`, `intro`}: compute mean RMS of the mix and of the `bass` stem for the 4 bars before and after. If mix RMS rises ≥ 4 dB **and** bass-stem RMS rises ≥ 6 dB, insert a `song_sections` row `label='drop'`, `source='drop_heuristic'`, covering the following segment. Human highlights labelled `drop` are inserted with `source='human'` and take precedence on overlap. Thresholds live in `rules` (`soft.drop_detect`).
-6. **Tempo sanity.** If `bpm` is outside the genre card's range by a factor near 2 or 0.5, store both and set `bpm_confidence=0.5`; planning treats the song as both tempos (the 2:1 bridge).
-7. **Key.** `wfdj-keydetect`: `librosa` CQT chroma of `instrumental` (drums removed by HPSS), correlated against 24 Krumhansl-style profiles, plus EDM-weighted profiles for electronic genres → `musical_key`, `camelot`, `key_confidence` (best minus second-best correlation, scaled 0–1). `music21` is not used for audio; it works on symbolic data. If `key_confidence < 0.15`, the song is flagged "key uncertain" on its card and Camelot filtering treats its key as unknown (compatible with nothing until a human sets it with the "Set key" button).
+5. **Drop heuristic (bass-music tuned).** For each segment boundary at a downbeat where the next label ∈ {`chorus`, `inst`} and the previous ∈ {`break`, `bridge`, `verse`, `intro`}: compute sub-bass (<120 Hz) RMS, full-mix RMS, and kick-stem onset density over the 4 bars before and after (normalizing half-time 70↔140 BPM windows so dubstep measures 4 true half-time bars). Insert `song_sections` `label='drop'`, `source='drop_heuristic'` when **(a)** mix RMS rises ≥ 4 dB AND bass-stem RMS rises ≥ 6 dB, **or (b)** sub-bass (<120 Hz) RMS rises ≥ 8 dB AND kick onset density increases (catches loud-build fakeouts and riddim drops). Human highlights labelled `drop` take precedence on overlap. Thresholds live in `rules` (`soft.drop_detect`).
+6. **Tempo sanity.** If `bpm` is outside the genre card's range by a factor near 2 or 0.5, store primary BPM in `song_beatgrids.bpm`, alternate in `song_beatgrids.alt_bpm`, and set `bpm_confidence=0.5`; planning treats the song as both tempos (the 2:1 bridge).
+7. **Key.** `wfdj-keydetect`: `librosa.estimate_tuning` followed by tuning-corrected CQT chroma of `instrumental` (drums removed by HPSS), correlated against 24 Krumhansl-style profiles, plus EDM-weighted profiles for electronic genres → `musical_key`, `camelot`, `key_confidence` (best minus second-best correlation, scaled 0–1). `music21` is not used for audio; it works on symbolic data. If `key_confidence < 0.15`, the song is flagged "key uncertain" on its card and Camelot filtering treats its pitched assets as incompatible with everything until a human sets the key with the "Set key" button (§7.2).
 8. **Chords.** BTC large-vocabulary on a `bass + other` mixdown (it was trained on full mixes; drums and vocals removed, bass kept for roots) → `song_chords`. The first and most frequent chord roots are compared with the detected key; disagreement lowers `key_confidence` by 0.1.
-9. **Lyrics.** WhisperX on `vocals` with language auto-detect → `song_lyrics.full_text`, `words` with per-word `conf`. Alignment models are trained on speech; sung melisma drifts. Word timings are advisory: any cut the agent makes on a lyric boundary is snapped to the nearest beat. The baseline's "exact millisecond" claim is removed.
-10. **Slices.** For each `library_assets` row of the song: snap `start_ms` to the nearest downbeat at or before it and `end_ms` to the nearest downbeat at or after it; if no downbeat lies within 1 bar, snap to the nearest beat and set `mix_setup.snap='beat'`. Human values are kept; snapped values go to `snapped_*`. Choose the stem by `kind` (`vocal`, `vocal_chop` → `vocals`; `bass` → `bass`; `drum` → `drums`; `drop`, `sound`, `hook`, `mix_move`, `other` → full mix **and** `instrumental`, two files, the second at `…_inst.flac`). Cut with 10 ms fades, write FLAC, compute `bars`, copy `bpm` and `camelot`.
+9. **Lyrics.** WhisperX on `vocals` with language auto-detect → `song_lyrics.full_text`, `words` with per-word `conf`. Alignment models are trained on speech; sung melisma drifts. Word timings are advisory for audio cuts (snapped to the nearest beat) and feed kinetic captions in `video_prep` (§9.3).
+10. **Slices.** For each `library_assets` row of the song: snap `start_ms` to the nearest downbeat at or before it and `end_ms` to the nearest downbeat at or after it; if no downbeat lies within 1 bar, snap to the nearest beat and set `mix_setup.snap='beat'`. Human values are kept; snapped values go to `snapped_*`. Choose the stem by `kind` (`vocal`, `vocal_chop` → `vocals`; `bass` → `bass` + companion `inst_storage_uri` from `bass+other` mixdown because `htdemucs_ft` splits distorted bass harmonics into `other`; `drum` → `drums`; `drop`, `sound`, `hook`, `mix_move`, `other` → full mix in `storage_uri` **and** `instrumental` in `inst_storage_uri`). Cut with 2–5 ms pre-transient fades (preserving bar-1 kick punch), write FLAC, compute `bars`, copy `bpm` and `camelot`. Adding a highlight on an already-hydrated song enqueues a fast slice-only pass (reuses existing R2 stems without re-running separation).
 11. **Upload and write.** Stems and slices to the media store; `media_objects`; upsert `song_stems` (unique on `(song_id, stem_type)`), `song_beatgrids` (PK upsert); delete-and-reinsert the song's `allin1`/heuristic sections, chords, lyrics; update assets (`audio_ready=true`); update `songs`; `hydration_status='hydrated'`.
 
 Idempotency: every write is an upsert keyed on natural keys, so a retried job overwrites and never duplicates. Progress heartbeat after each numbered step (`progress_note='dx:5/11'`). Max runtime 900 s per song. Expected time is 1–3 minutes per song; the baseline's "15–25 s" had no benchmark: **ASSUMPTION A-12**. Failure of steps 7–9 alone does not fail the job: the song becomes `hydrated` with the missing analysis flagged in `songs.metadata.analysis_gaps`, because stems and beat grid are enough to make a clip.
@@ -1306,17 +1387,17 @@ Definitions used below. Camelot code = number N ∈ 1..12 and letter A (minor) o
 | `hard.camelot_compat` | hard | After any pitch shift is applied, two pitched elements that sound together must be: same code; or N±1 with the same letter; or same N with different letter. | — |
 | `soft.pitch_shift_semitones` | soft | A borrowed vocal or melodic stem may be transposed by at most ±2 semitones to reach compatibility; hard ceiling ±3 (`hard.pitch_shift_ceiling`). Owned elements are re-rendered from MIDI in the target key and are never audio-shifted more than ±1. Drums are never pitch-shifted. | `max=2` |
 | `soft.energy_lift` | soft | At a drop boundary only, the whole arrangement may modulate up by +1 or +2 semitones (Camelot +7 or +2 on the number, same letter). Elements after the boundary must again satisfy `hard.camelot_compat` with each other. This replaces the baseline's "energy boost" rule, which confused wheel steps with semitones. | `allowed=[1,2]` |
-| `hard.tempo_ratio` | hard | Target BPM `Bt` and stem BPM `Bs` must satisfy, for some ratio r ∈ {1, 2, 1/2, 3/2, 2/3, 4/3, 3/4}: `abs(Bt / (r·Bs) − 1) ≤ max_stretch`. The set equals `genre_bridges.tempo_ratio` (the baseline's two sets disagreed). | — |
+| `hard.tempo_ratio` | hard | Target BPM `Bt` and stem BPM `Bs` must satisfy, for some ratio r ∈ {1, 2, 1/2, 3/2, 2/3, 4/3, 3/4}: `abs(Bt / (r·Bs) − 1) ≤ max_stretch`. Non-power-of-2 ratios (`3/2`, `2/3`, `4/3`, `3/4`) emit a plan flag requiring rhythmic beat/phrase chopping rather than straight polyrhythmic stretch. | — |
 | `soft.max_stretch_pct` | soft | `max_stretch` for the rule above. Hard ceiling 15% (`hard.stretch_ceiling`). | `12` |
 | `hard.phrase_boundary` | hard | Section starts, drop entries and vocal entries land on a bar line whose index from the section start is a multiple of 4. Bar lines are the project grid; imported audio is aligned so its downbeats sit on project bar lines within ±15 ms after stretching. | `tolerance_ms=15` |
-| `hard.single_bass` | hard | In any window longer than 2 bars, at most one un-muted source may carry bass-band energy. **`Sub_Bass` and `Mid_Bass` on `BASS_BUS` count as one source** (one MIDI line, two layers). A borrowed `bass` stem or a full-mix slice counts as a source unless it has an HPF ≥ 150 Hz at ≥ 24 dB/oct. During a crossover of ≤ 2 bars the outgoing source must have that HPF engaged. Checked on project state (track mutes, item spans, FX params), then verified on audio by QA (§8.8). | `window_bars=2, hpf_hz=150` |
+| `hard.single_bass` | hard | In any window longer than 2 bars, at most one un-muted source may carry bass-band energy. **`Sub_Bass`, `Mid_Bass`, `Mid_Bass_2`, and `Mid_Bass_3` on `BASS_BUS` count as one source** (one bass bus, mid layers HPF'd at 120 Hz). A borrowed `bass` stem or a full-mix slice counts as a source unless it has an HPF ≥ 150 Hz at ≥ 24 dB/oct. During a crossover of ≤ 2 bars the outgoing source must have that HPF engaged. Checked on project state (track mutes, item spans, FX params), then verified on audio by QA (§8.8). | `window_bars=2, hpf_hz=150` |
 | `hard.single_lead_vocal` | hard | At most one lead-vocal source at a time in windows longer than 2 bars. Sources: track `Lead_Vocal_Stem` and any full-mix slice that contains vocals. `Vocal_Chop_Owned` is a rhythmic element, not a lead vocal, and may coexist. | `window_bars=2` |
-| `hard.midi_scale` | hard | Every MIDI note's pitch class is in the project key's scale, except notes ≤ 1/8 bar long that are approached and left by step (passing tones). On the sub track: one note at a time, and no note below E1. Two simultaneous notes below E2 (82.4 Hz) must be an octave apart or more. | — |
+| `hard.midi_scale` | hard | Every MIDI note's pitch class is in the project key's **genre-configured scale** (`natural_minor`, `phrygian`, `harmonic_minor`, `dorian`, `minor_pentatonic`, or `major` per genre card — Phrygian b2 is standard in bass house/dubstep/riddim), except passing tones ≤ 1/8 bar approached and left by step. On `Sub_Bass`: monophonic (allowing ≤ 1/16-bar legato glide overlap for portamento/808 slides) and **no note below C#1/D1 (36.7 Hz)**. Two simultaneous notes below E2 (82.4 Hz) must be an octave apart or more. | `sub_min_midi=25` |
 | `hard.mono_sub` | hard | Master chain keeps the sub band mono. Verified on audio by QA. | `hz=120` |
 | `hard.owned_element_originality` | hard | An `owned_element_versions` row can be used in a plan only if `commercial_track='commercial_clear'` and `originality_attested_by` is set (the curator attests it contains no third-party recording and is not a bare sample-pack loop). | — |
 | `hard.gear2_clear_only` | hard | In a Gear 2 make, every `clip_elements` row must have `commercial_track='commercial_clear'`. Enforced when the pod-worker resolves asset ids: a non-clear asset is not downloaded, and the job fails `gear2_unclear_asset`. | — |
 | `soft.owned_solo_window` | soft | Gear 1 with an owned element: the element plays with every borrowed track muted for ≥ `bars` bars and ≥ `min_sec` seconds. | `bars=2, min_sec=3.0` |
-| `soft.lufs_club_social` | soft | Club/social master integrated loudness target and tolerance. | `target=-8.8, tol=1.0` |
+| `soft.lufs_club_social` | soft | Per-lane club/social master integrated loudness target and tolerance (stored per lane in `rules` / `genre_cards`). | `BassHouse_126: -7.5±1.0`, `Dubstep_140: -6.5±1.0`, `TechHouse_126: -8.8±1.0` |
 | `hard.true_peak` | hard | Every delivered master ≤ −1.0 dBTP target; QA fails above −0.8. | — |
 | `soft.drop_detect` | soft | §8.2 step 5 thresholds. | `mix_db=4, bass_db=6` |
 
@@ -1354,19 +1435,20 @@ Wrapping: `wfdj-reaper-proxy` speaks MCP (stdio) to the vendored server as a cli
 | `project` | `status`, `describe`, `open --template <name>`, `save`, `set-tempo`, `set-key` | open, save, set-* | — |
 | `project` | `clear`, `revert` | yes | **gate** |
 | `track` | `list`, `describe`, `rename`, `set-volume`, `set-pan`, `mute`, `solo`, `set-send` | all but list/describe | — |
-| `track` | `create` (max 8 beyond the template), `delete` | yes | `delete`: **gate** |
-| `item` | `list`, `place --asset <id> --track <name> --bar <n> [--stretch-to-bpm] [--pitch <st>]`, `move`, `trim`, `split`, `fade`, `mute`, `delete` | all but list | `delete_all`: **gate** |
+| `track` | `create` (max 8 beyond the template), `delete`, `freeze` | yes | `delete`: **gate** |
+| `item` | `list`, `place --asset <id> --track <name> --bar <n> [--stretch-to-bpm] [--pitch <st>]`, `move`, `trim`, `split`, `fade`, `set-gain`, `reverse`, `duplicate`, `loop`, `bounce`, `mute`, `delete` | all but list | `delete_all`: **gate** |
 | `midi` | `write --track <name> --bar <n> --notes <json>`, `clear --track --bars` | yes | — |
-| `fx` | `list`, `params`, `set-param`, `bypass`, `load-preset --plugin "Surge XT" --preset <path>`, `add --from-allowlist <name>` | set, bypass, load, add | — |
+| `fx` | `list`, `params`, `set-param`, `bypass`, `load-preset --plugin "Surge XT|Vital|sfizz" --preset <path>` (via state-chunk / `.RPL` verified in `SP-REAPER`), `add --from-allowlist <name>` | set, bypass, load, add | — |
 | `env` | `write --track <name> --param <name> --points <json>` | yes | — |
-| `render` | `premaster --bars a:b`, `stems --bars a:b` (Gear 2) | writes files | `overwrite` of an existing render: **gate** |
+| `meter` | `measure --bars a:b` (fast peak / LUFS / sub-energy readout for gain-staging to −6 dBFS without spending a render attempt) | no | — |
+| `render` | `premaster --bars a:b` (always forces `RENDER_TAILFLAG=0` and renders QA bus stems + solo `Lead_Vocal_Stem`), `stems --bars a:b` (Gear 2) | writes files | `overwrite` of an existing render: **gate** |
 | `session` | `undo`, `redo`, `heartbeat`, `checkpoint` | undo, redo | — |
 | `theory` | `check` (dry-run of §8.3 on the current project) | no | — |
 | `record` | `start` | — | **gate** (always denied in MVP) |
 
-`--asset <id>` takes a `library_asset_id` or `owned_element_version_id` from the plan. The proxy maps it to the local file the pod-worker downloaded; the agent never passes a path for audio. Assets not in the plan are refused (`asset_not_in_plan`). FX that can be added come from a named allowlist in the template (`ReaEQ`, `ReaComp`, `ReaDelay`, `ReaVerbate`, `JS: WFDJ_Transition_Washout`, `Surge XT`, `sfizz`). Each successful `item.place` writes a `clip_elements` row through the pod-worker.
+`--asset <id>` takes a `library_asset_id` or `owned_element_version_id` from the plan. The proxy maps it to the local file the pod-worker downloaded; the agent never passes a path for audio. Assets not in the plan are refused (`asset_not_in_plan`). FX that can be added come from a named allowlist (`ReaEQ`, `ReaComp`, `ReaDelay`, `ReaVerbate`, `ReaLimit`, `JS: WFDJ_Transition_Washout`, `LSP Multiband Compressor`, `LSP Limiter`, `Airwindows Clipper`, `Surge XT`, `Vital`, `sfizz`). To prevent stale/orphan rows after `item.delete`, `session.undo`, or retries, `clip_elements` rows are derived and written atomically once from the final project state at `render.premaster` (deleting any prior attempt's rows for that `generation_id`).
 
-**Gate flow.** Proxy inserts `tool_gate_requests` (`pending`) and polls it every 500 ms. `wfdj-worker` on `ttt-ci` polls pending rows every 1 s, calls Jev J8, and writes `allowed`, `denied`, or `asked`. On `asked` the bot posts Approve / Deny buttons to `#wfdj-ops` for the curator. The proxy waits up to 30 s for `allowed`/`denied` when the status is `pending`, and up to 10 minutes when `asked`; on expiry the row becomes `expired` and the verb is rejected (exit 1 `gate_denied`). The agent is told not to retry a denied call. In MVP workflows no gated verb is needed for a normal make, so a gate request is itself a signal worth an `info` incident.
+**Gate flow.** Proxy inserts `tool_gate_requests` (`pending`) and polls it every 500 ms. `wfdj-worker` on `ttt-ci` polls pending rows every 1 s **in an independent async loop** (never blocked by `video_prep` or `backup_dump`), calls Jev J8, and writes `allowed`, `denied`, or `asked`. On `asked` the bot posts Approve / Deny buttons to `#wfdj-ops` for the curator. While waiting up to 10 minutes for a human decision, `wfdj-pod-worker` keeps bumping `jobs.progress_at` (`progress_note='awaiting_tool_gate'`) so the stall watchdog does not kill the job mid-wait. The proxy waits up to 30 s for `allowed`/`denied` when `pending`, and up to 10 minutes when `asked`; on expiry the row becomes `expired` and the verb is rejected (exit 1 `gate_denied`). The agent is told not to retry a denied call. In MVP workflows no gated verb is needed for a normal make, so a gate request is itself a signal worth an `info` incident.
 
 ### 8.5 Templates, instruments and custom JSFX
 
@@ -1375,20 +1457,20 @@ Four `.rpp` templates in `/studio/templates` (on the network volume, versioned i
 | Template | Lanes | Notes |
 | --- | --- | --- |
 | `BassHouse_126` | L1 rap × bass house | Four-on-the-floor; `Mid_Bass` carries the distorted, filtered bass-house stab/wobble; rap vocal stem time-stretched to 126. |
-| `Dubstep_140` | L2 rap × dubstep/riddim, L3 pop × dubstep | Half-time drums (snare on beat 3). `BASS_BUS` gets extra `Mid_Bass_2`/`Mid_Bass_3` growl/riddim layers (Surge XT, resampled). All mid-bass layers stay above the 120 Hz HPF, and exactly one `Sub_Bass` sounds at a time, so the single-bass law (§8.3) holds. A `riddim` plan flag selects sparser, repetitive mid-bass patterns. |
-| `TechHouse_126` | L4 country × tech house | As before. |
+| `Dubstep_140` | L2 rap × dubstep/riddim, L3 pop × dubstep | Half-time drums (snare on beat 3). **Both `Kick` AND `Clap_Snare` send to sidechain channels 3/4** of `BASS_BUS` and `SYNTH_INST_BUS` (heavier ducking 8–12 dB, release ~65 ms). `BASS_BUS` gets extra `Mid_Bass_2`/`Mid_Bass_3` growl/riddim layers (Surge XT / Vital + LSP Multiband OTT macro + soft-clipper, resampled via `track.freeze`/`item.bounce`). All mid-bass layers stay above the 120 Hz HPF, and `Sub_Bass` carries a 120 Hz LPF so triangle harmonics never clash with `Mid_Bass`. Half-time phrasing: 16 half-time bars at 140 BPM = 27.4 s. |
+| `TechHouse_126` | L4 country × tech house | Four-on-the-floor; clean rolling sub + groove percussion. |
 | `OpenFormat_Mashup` | Anything outside L1–L4 | Fallback only; not tuned. |
 
 Source songs are time-stretched to the template tempo (élastique Pro, formants preserved). Rap and pop sources often sit at 70–75 BPM, which reach the 140–150 band at r = 2 (half-time feel); all stretching obeys `hard.tempo_ratio`. The baseline's `FestivalEDM_128`, `CountryEDM_130` and `MelodicBass_140` templates are dropped (OQ-08 decision).
 
-**To check before MVP:** riddim and dubstep masters are commonly louder than −8.8 LUFS. Validate the `soft.lufs_club_social` target per lane during SC1 and give `Dubstep_140` its own target if the A/B calls for it.
+Per-lane loudness targets (`soft.lufs_club_social`) are configured in `genre_cards` from Day 1 (`BassHouse_126` −7.5 ± 1.0, `Dubstep_140` −6.5 ± 1.0, `TechHouse_126` −8.8 ± 1.0) and tuned further via A/B in SC1.
 
 Track and bus layout (identical names in every template, so manual chapters and rules address tracks by name):
 
 | Bus | Tracks | Bus processing |
 | --- | --- | --- |
-| `DRUMS_BUS` | `Kick` (sends to channels 3/4 of `BASS_BUS` and `SYNTH_INST_BUS` as sidechain key), `Clap_Snare`, `Hats_Tops`, `Fills_Builds` | — |
-| `BASS_BUS` | `Sub_Bass` (Surge XT sine/triangle, mono), `Mid_Bass` (Surge XT, ReaEQ HPF 120 Hz) | ReaComp keyed from 3/4: ratio 4:1, attack 2 ms, release 90 ms, about 4.5 dB reduction |
+| `DRUMS_BUS` | `Kick` (sends to channels 3/4 of `BASS_BUS` and `SYNTH_INST_BUS` as sidechain key; in `Dubstep_140`, **`Clap_Snare` also sends to 3/4**), `Clap_Snare`, `Hats_Tops`, `Fills_Builds` | Light bus clipper (optional macro) |
+| `BASS_BUS` | `Sub_Bass` (Surge XT sine/triangle, mono, **120 Hz LPF**), `Mid_Bass` (+ `Mid_Bass_2`/`Mid_Bass_3` in `Dubstep_140`: Surge XT / Vital, ReaEQ HPF 120 Hz, LSP Multiband OTT macro, soft-clipper) | ReaComp keyed from 3/4: ratio 4:1, attack 2 ms, release 90 ms (~4.5 dB house; ~8–12 dB / 65 ms dubstep) |
 | `SYNTH_INST_BUS` | `Chords_Pad`, `Lead_Hook` (owned-element slot), `Acoustic_SFZ` (sfizz) | ReaComp keyed from 3/4, about 3 dB |
 | `VOX_BUS` | `Lead_Vocal_Stem` (élastique Pro, formants preserved; ReaEQ HPF 100 Hz; ReaComp 3:1), `Vocal_Chop_Owned` | — |
 | `BORROWED_BUS` | `Borrowed_Full` (full-mix or instrumental slices; ReaEQ HPF 150 Hz at 24 dB/oct, **enabled by default** so a slice never adds a second bass) | — |
@@ -1405,41 +1487,44 @@ The single cut-off conflict in the baseline (100, 110, 120, 150, 180 Hz used int
 
 **Instruments and samples.** Surge XT factory patches are indexed once into `library_assets` (`kind='preset'`, `preset_ref`, `commercial_track='commercial_clear'`, tags from the patch category) by the script `pod/tools/index_surge.py`, which records the count it found. Sound produced by a GPL synth is not GPL. `/studio/samples` holds one-shots and loops with a manifest `samples/LICENCES.csv` (file, pack, licence, source URL, date); a file without a manifest row is not indexed. Samples may be used inside a full production; an owned element or Official Sound may not consist of a bare sample (`hard.owned_element_originality`). DEFAULT (OQ-15): start with self-made and CC0 material only.
 
-### 8.6 Workflows
+### 8.6 Workflows & quantitative audio-critic loop
 
-**Workflow A — Gear 1 clip with an owned element** (playbook `reaper.mashup_drop`). Example at 128 BPM, 16 bars = 30.0 s.
+**Workflow A — Gear 1 clip with an owned element** (playbook `reaper.mashup_drop`). Example at 126 BPM, 16 bars = 30.5 s (or 140 BPM half-time, 16 bars = 27.4 s).
 
 1. `project open --template <plan.target.template_rpp>`, `set-tempo`, `set-key`, `project describe`.
 2. Bars 1–8, tension: `item place` the vocal on `Lead_Vocal_Stem` at bar 1 with `--stretch-to-bpm` (and `--pitch` if the plan says so). Pad or filtered instrumental under it. `env write` the washout on `SYNTH_INST_BUS` 0.2 → 0.85 over bars 7–8. Riser and snare build from the sample vault.
-3. Bars 9–10, reveal: every track on `VOX_BUS` except `Vocal_Chop_Owned`, and every track on `BORROWED_BUS`, muted by item mute for these bars. The owned element plays alone on `Lead_Hook` (2 bars = 3.75 s at 128 BPM). The pod-worker records `clip_elements.solo_owned_ms` and `start_ms`/`end_ms` from the project state after render.
-4. Bars 11–16, drop: impact, full drums, bass (MIDI on `Sub_Bass` + `Mid_Bass`, in key), owned element on `Lead_Hook`, chorus vocal line back in.
-5. `theory check`, then `render premaster --bars 1:16`.
+3. Bars 9–10, reveal: every track on `VOX_BUS` except `Vocal_Chop_Owned`, and every track on `BORROWED_BUS`, muted by item mute for these bars. The owned element plays alone on `Lead_Hook` (2 bars = 3.81 s at 126 BPM; 3.43 s at 140 BPM). The pod-worker records `generations.drop_start_ms` (bar 11 onset), `clip_elements.solo_owned_ms`, and `start_ms`/`end_ms` from final project state at `render.premaster`.
+4. Bars 11–16, drop: impact, full drums, bass (MIDI on `Sub_Bass` + `Mid_Bass`/`Mid_Bass_2`, in key/scale), owned element on `Lead_Hook`, chorus vocal line back in.
+5. `meter measure` to confirm premaster headroom (~−6 dBFS), `theory check`, then `render premaster --bars 1:16`.
+6. **Quantitative Audio-Critic Turn (closes the "deaf agent" loop).** Because Qwen3.8-27B cannot hear audio, `wfdj-audio-qa` computes a compact **musical feature report** on the first draft premaster (per-section LUFS curve, buildup-to-drop sub-bass jump in dB, vocal-vs-drop 1–4 kHz masking ratio, stereo width below 150 Hz, rhythmic onset alignment to grid, and per-active-track RMS) and feeds it back to `dsh` for up to 1–2 targeted revision turns (within the 3-render budget) before final mastering.
 
-**Workflow B — Gear 2 original** (playbook `reaper.gear2_arrangement`). Trigger: curator runs `/music make --gear 2 --owned <id>` (after a pop alert or by choice; the system never starts a Gear 2 make on its own). All sources `commercial_clear`. Arrangement: intro 8, groove 16, build 8, drop 16, break 8, build 8, drop 16, outro 8 = **88 bars** (at 128 BPM, 2 min 45 s). Outputs: premaster, both masters, and `stems.zip` (one WAV per bus) for Bryson's finishing night. MVP scope is this fixed form; free-form multi-section arrangement is SC5.
+**Workflow B — Gear 2 original** (playbook `reaper.gear2_arrangement`). Trigger: curator runs `/music make --gear 2 --owned <id>` (after a pop alert or by choice; the system never starts a Gear 2 make on its own). All sources `commercial_clear`. Uses `item.duplicate` / `item.loop` to stay comfortably within the 120 tool-call budget. Arrangement: intro 8, groove 16, build 8, drop 16, break 8, build 8, drop 16, outro 8 = **88 bars** (at 126 BPM, 2 min 48 s; at 140 BPM half-time, 2 min 31 s). Outputs: premaster, both masters, and `stems.zip` (one WAV per bus) for Bryson's finishing night. MVP scope is this fixed form; free-form multi-section arrangement is SC5.
 
-**Workflow C — Official sound edit** (playbook `reaper.sound_edit`). From an owned element: 32–48 bars (62–90 s), hook at bar 1, no borrowed audio. Outputs a streaming master. Bryson uploads it to the distributor by hand (§9.1).
+**Workflow C — Official sound edit** (playbook `reaper.sound_edit`). Trigger: curator runs `/music make --gear 2 --owned <id> --sound-edit`. From an owned element: 32–48 bars (62–90 s), hook at bar 1, no borrowed audio. Outputs a streaming master. Bryson uploads it to DistroKid (**TikTok / Instagram / Meta only**) by hand (§9.1).
 
 ### 8.7 Mastering
 
-1. **Tone match.** `matchering` with the genre reference: `mg.process(target=premaster, reference=ref, results=[mg.Result(out, subtype="PCM_24", use_limiter=False, normalize=False)])`. Matchering matches RMS, frequency response, peak and stereo width to the reference; it has **no loudness-target parameter** and its own limiter is sample-peak, so the limiter is turned off and loudness is set in the next step ([Matchering](https://github.com/sergree/matchering)). Constraints: stereo input, ≤ 15 minutes, internal rate 44.1 kHz. The reference is analysed, never mixed into the output. References are commercial tracks Bryson bought, stored under `media/references/`, tagged `research_only`, one per genre card (`genre_cards.reference_uri`); a missing reference skips this step and logs `mastering_no_reference`.
-2. **Loudness and true-peak limiting.** REAPER offline render of `/studio/templates/Master_Finalize.rpp` (imports the matched file) using render normalization: `RENDER_NORMALIZE` set to LUFS-I with a true-peak brickwall, target from `soft.lufs_club_social` (−8.8 LUFS-I) with ceiling −1.0 dBTP, written as `club.wav`; second pass at −14.0 LUFS-I, −1.0 dBTP, written as `stream.wav` ([ReaScript render settings](https://www.reaper.fm/sdk/reascript/reascripthelp.html)). FFmpeg `loudnorm` is not used to raise level: it falls back to dynamic mode when the target cannot be met under the peak ceiling and it is not a mastering limiter ([FFmpeg filters](https://ffmpeg.org/ffmpeg-filters.html)).
-3. **Why these numbers.** Spotify normalizes to −14 LUFS and asks for true peak below −1 dBTP ([Spotify](https://support.spotify.com/us/artists/article/loudness-normalization/)). Neither TikTok nor Instagram publishes a loudness target; −8.8 is a planning estimate in the range of commercial club masters, held as a soft rule and tested by ear and by the A/B in SC1. The baseline's "competitive density for TikTok, Reels and CDJs" claim is removed.
+1. **Tone match.** `matchering` with the genre reference: `mg.process(target=premaster, reference=ref, results=[mg.Result(out, subtype="PCM_24", use_limiter=False, normalize=False)])`. Matchering matches RMS, frequency response, peak and stereo width to the reference; it has **no loudness-target parameter** and its own limiter is sample-peak, so the limiter is turned off and loudness is set in the next step ([Matchering](https://github.com/sergree/matchering)). Constraints: stereo input, ≤ 15 minutes, internal rate 44.1 kHz. The reference is analysed for spectral/RMS curves only and never mixed into the output. References are stored in **R2 `media/references/`** (never baked into the Docker image) and downloaded at job start; a missing reference skips this step and logs `mastering_no_reference`.
+2. **Soft-clipping, loudness and true-peak limiting.** REAPER offline render of `/studio/templates/Master_Finalize.rpp` (`RENDER_TAILFLAG=0` forced) with a tuned mastering chain: **soft-clipper** (Airwindows / JSFX shaves transient peaks 2–4 dB cleanly so bass-house/dubstep masters achieve competitive density without limiter pumping) → **LSP Limiter / ReaLimit** (true-peak brickwall, −1.0 dBTP ceiling) → REAPER `RENDER_NORMALIZE` LUFS-I to the lane's `soft.lufs_club_social` target (`BassHouse_126` −7.5, `Dubstep_140` −6.5, `TechHouse_126` −8.8 LUFS-I) written as `club.wav`; second pass (clipper bypassed) at −14.0 LUFS-I, −1.0 dBTP written as `stream.wav`. FFmpeg `loudnorm` is not used to raise level.
+3. **Why these numbers.** Spotify normalizes to −14 LUFS and asks for true peak below −1 dBTP ([Spotify](https://support.spotify.com/us/artists/article/loudness-normalization/)). Bass house and dubstep/riddim club & TikTok masters require higher density than standard −8.8 LUFS house; per-lane targets live in `genre_cards` / `rules` and are validated by ear (A-18) and A/B tested in SC1.
 
 ### 8.8 Audio QA (`wfdj-audio-qa`)
 
-Deterministic. Runs on `club.wav` and `stream.wav`. Measurement by `ffmpeg -af ebur128=peak=true` (BS.1770; current revision BS.1770-5) plus `numpy`/`scipy`. Any failed **hard** check fails the render.
+Deterministic. Runs on `club.wav`, `stream.wav`, and per-bus premaster stems. Measurement by `ffmpeg -af ebur128=peak=true` (BS.1770-5) plus `numpy`/`scipy`. Any failed **hard** check fails the render.
 
 | Check | Applies to | Hard? | Pass condition |
 | --- | --- | --- | --- |
-| Integrated loudness | club | hard | within target ± tolerance (−9.8 … −7.8 LUFS). One band; the baseline had two conflicting bands |
+| Integrated loudness | club | hard | within the lane's `soft.lufs_club_social` target ± tolerance (`±1.0 LU`) |
 | Integrated loudness | stream | hard | −14.0 ± 0.5 LUFS |
 | True peak | both | hard | ≤ −0.8 dBTP |
-| Clipping | both | hard | no run of ≥ 3 samples at full scale |
-| Internal silence | both | hard | no span > 1.5 s below −50 dBFS RMS (50 ms window) between the first and last transient |
-| Duration | both | hard | within ±1 beat of `bars × 4 × 60 / bpm` |
-| Mono sub | both | hard | After a 4th-order low-pass at 120 Hz: level of (L+R)/2 is within 1.5 dB of the mean of L and R levels. A mono-fold level test replaces the baseline's correlation threshold, which did not guarantee anything |
-| Single bass (audio) | club | hard | During windows where the project state says only `BASS_BUS` is active, no other bus's solo render exceeds −30 dBFS RMS below 150 Hz. Uses per-bus stem renders made at premaster time |
-| Owned solo window | club, Gear 1 with owned element | **soft** | From per-bus stems: within the planned window, `VOX_BUS` (minus owned chop) and `BORROWED_BUS` stems are each below −60 dBFS RMS in every 100 ms frame, for ≥ 3.0 s. A miss is reported on the card ("solo window 2.1 s"), not a failure |
+| Clipping | both | hard | no run of ≥ 3 consecutive samples at digital full scale (0 dBFS) |
+| Crest factor / PSR | club | **soft** (hard floor) | Short-term Peak-to-Short-term-Loudness Ratio (PSR) ≥ 4.0 dB (hard fail < 3.0 dB — catches crushed/pumping limiter distortion) |
+| Active track non-silence | premaster stems | hard | Every non-muted track containing planned MIDI/audio items has RMS > −45 dBFS (catches silent/broken VST3 loads) |
+| Internal silence | both | hard | no span > **2.0 s** below −50 dBFS RMS (50 ms window) between the first and last transient (allows intentional 1-bar pre-drop pauses at 126–140 BPM) |
+| Duration | both | hard | within ±1 beat of `bars × 4 × 60 / bpm` (`RENDER_TAILFLAG=0` enforced) |
+| Mono sub | both | hard | After a 4th-order low-pass at 120 Hz: level of (L+R)/2 is within 1.5 dB of the mean of L and R levels |
+| Single bass (audio) | club | hard | During windows where project state says only `BASS_BUS` is active, **excluding `DRUMS_BUS`** (kick lives at 45–100 Hz!), no other bus's solo stem (`SYNTH_INST_BUS`, `VOX_BUS`, `BORROWED_BUS`, Sends) exceeds −30 dBFS RMS below 150 Hz |
+| Owned solo window | club, Gear 1 with owned element | **soft** | From per-track/bus premaster stems: within the planned window, **`Lead_Vocal_Stem`** (soloed independently of `Vocal_Chop_Owned`) and **`BORROWED_BUS`** are each below −60 dBFS RMS in every 100 ms frame, for ≥ 3.0 s. A miss is reported on the card ("solo window 2.1 s"), not a failure |
 | Commercial track | all | hard | `generations.commercial_track` computed as: Gear 2 and all elements clear → `commercial_clear`; any element `research_only` or `unknown` → `research_only`. Never `unknown` |
 
 `qa_report` JSON: `{"passed":bool,"master":{"club":{"lufs_i":…,"true_peak_dbtp":…,"max_silence_sec":…,"mono_sub_delta_db":…,"duration_sec":…},"stream":{…}},"single_bass_violations":[…],"owned_solo":{"planned_ms":[…],"measured_sec":…,"ok":bool},"failures":["code",…],"versions":{…}}`.
@@ -1462,7 +1547,7 @@ Source of truth is `docs/agent-manual/*.md` in git. The deploy hook `sync-playbo
 | `06-fx-and-mix.md` | `reaper.fx_mix` | FX allowlist; `load-preset` and preset tags; Surge XT and sfizz usage; washout macro automation recipe; sidechain values are fixed in the template; gain staging to −6 dBFS premaster peak; vocal chain; when to use each send |
 | `07-render-and-loudness.md` | `reaper.render_loudness` | `render premaster` and `render stems`; what mastering does after (agent does not master); each QA check and the fix for each failure code; 3-render budget; `qa_report` fields |
 | `08-failure-recovery.md` | `reaper.recovery` | One row per failure: bridge down; REAPER crash (reload last save); render error; rule-violation loop; gate denied; gate timeout; asset missing; vLLM error or context overflow (pod-worker restarts dsh with a compacted state once); MTP or OOM (pod-worker restarts vLLM without `--speculative-config`, GS5); Neon unreachable (pod-worker retries 5 × with backoff, then fails the job; artifacts stay in scratch for resume); upload failure; drain signal (`session checkpoint`, stop); budget exhausted |
-| `09-wfdj-workflows.md` | `reaper.mashup_drop`, `reaper.gear2_arrangement`, `reaper.sound_edit` | Workflows A, B, C of §8.6 step by step with bar maps for 126, 128, 130 and 140 BPM |
+| `09-wfdj-workflows.md` | `reaper.mashup_drop`, `reaper.gear2_arrangement`, `reaper.sound_edit` | Workflows A, B, C of §8.6 step by step with bar maps for **126, 140, and 150 BPM** (including half-time bar semantics and `1/8T`/`1/16T` triplet grid notation for dubstep/riddim) |
 
 ### 8.10 Golden paths (acceptance for the DAW surface)
 
@@ -1491,14 +1576,14 @@ An Official Sound is a short original release that exists on TikTok as a selecta
 | --- | --- | --- |
 | (insert) → `draft` | `/sound add <owned_element_version_id>` | `sound_edit_uri` (from Workflow C or uploaded by Bryson), `duration_ms`; creates a `releases` row (`kind='sound_edit'`, `status='draft'`) |
 | `draft` → `submitted_to_distro` | `/sound submitted <id> <distributor> [isrc]` after Bryson uploads at the distributor | `distributor`, `submitted_at`; release → `distributed` |
-| `submitted_to_distro` → `live_on_tiktok` | `/sound live <id> <tiktok_sound_url>` after Bryson finds the sound in TikTok | URL must match `https://www.tiktok.com/music/…` or `https://vm.tiktok.com/…`; sets `live_confirmed_at`, `live_confirmed_by`; release → `live`. The bot then re-evaluates every held generation that carries this element |
+| `submitted_to_distro` → `live_on_tiktok` | `/sound live <id> <tiktok_sound_url>` after Bryson finds the sound in TikTok | URL must match `https://www.tiktok.com/music/…` or `https://vm.tiktok.com/…`; sets `live_confirmed_at`, `live_confirmed_by`; release → `live`. Bot enqueues `deliver_generation` for every generation with `publish_gate_status='held'` carrying this element |
 | `submitted_to_distro` → `rejected` | `/sound rejected <id> <reason>` | `status_note`; opens a `work_items` row |
-| `live_on_tiktok` → `taken_down` | `/sound takedown <id> <reason>`, or the daily check finds the URL returns 404 twice, 24 h apart (writer: `wfdj-worker`, `sound_status_check`) | Clips carrying it are held again; `#wfdj-ops` alert |
+| `live_on_tiktok` → `taken_down` | `/sound takedown <id> <reason>` (curator confirmed). Daily `sound_status_check` URL check raises a `#wfdj-ops` alert on 2 consecutive 404s rather than auto-mutating (TikTok datacenter bot-blocking produces false 403/404s) | Clips carrying it are held again; `#wfdj-ops` alert |
 | any → `retired` | `/sound retire <id>` | Excluded from planning |
 
-`sound_status_check` (daily 09:00 CT): for each `submitted_to_distro` older than `SOUND_INGEST_WARN_DAYS` (10), post a reminder in `#wfdj-brain`; count live sounds and apply the buffer rule G2-4; HEAD-check live URLs.
+`sound_status_check` (daily 09:00 CT): for each `submitted_to_distro` older than `SOUND_INGEST_WARN_DAYS` (10), post a reminder in `#wfdj-brain`; count live sounds and apply the buffer rule G2-4; HEAD-check live URLs (alert-only).
 
-Timing: DistroKid lists TikTok delivery at 1–2 days and TuneCore about 5 (support-page excerpts; see audit research log). Third-party comparisons report 1–3 weeks for DistroKid ([Dynamoi](https://dynamoi.com/learn/tiktok-music-promotion/soundon-vs-distrokid-for-tiktok)), so the planning buffer is 10 days. The first sound edits record the actual submit-to-`live_on_tiktok` lag in `official_sounds`, and the buffer gets re-tuned from that. **DECIDED distributor: DistroKid** (OQ-06, 2026-12-01). One ISRC may have several official sound versions (FUGA); this system uses one per element version.
+Timing & DistroKid catalog hygiene: DistroKid lists TikTok delivery at 1–2 days while third-party reports cite 1–3 weeks ([Dynamoi](https://dynamoi.com/learn/tiktok-music-promotion/soundon-vs-distrokid-for-tiktok)), so the 10-day planning buffer stays and the first live sound edits measure actual lag. **DECIDED distributor: DistroKid** (OQ-06, 2026-12-01). Upload Workflow C 62–90 s sound edits with **TikTok / Instagram / Meta-only store selection** so rough sound hooks do not clutter Bryson's Spotify/Apple Music artist discography or trigger snippet QC rejections. Note: DistroKid does **not** offer FUGA-style manual sound re-mapping between a 62 s Sound Edit ISRC and a later 2:45 Gear 2 full-single ISRC; treat the Sound Edit's TikTok page as a profile/bio discovery funnel for the full single (and revisit a FUGA-tier distributor once a sound clears 1,000+ fan videos).
 
 Distributor rules that bind the content: no uncleared samples or remixes ([DistroKid agreement](https://distrokid.com/agreement/)); AI involvement is disclosed truthfully at upload. Owned elements are made with synths, the user's own recordings and licensed samples inside a full production, not with generative-audio models, so the "trained on licensed data" restrictions some distributors apply to generative AI do not arise (§14.3).
 
@@ -1512,7 +1597,7 @@ Evaluated by `video_prep` and re-evaluated when a sound's status changes:
 | --- | --- |
 | No `role='owned'` element | **Deliver.** Card note: "No owned sound in this clip." |
 | Every owned element version has an `official_sounds` row with `status='live_on_tiktok'` | **Deliver**, with the sound URL and the posting SOP |
-| Any owned element version lacks a live sound | **Hold.** Card shows "HOLD — Official Sound not live (status: …)". No MP4, no WAV. A curator-only "Override and deliver" button asks for a typed reason, stored in `decision_log` (`publish_gate`) and later in `posts.gate_override_reason` |
+| Any owned element version lacks a live sound (Gear 1 clip) | **Hold** (`publish_gate_status='held'`). Card shows "HOLD — Official Sound not live (status: …)". No MP4, no WAV. A curator-only "Override and deliver" button asks for a typed reason, stored in `decision_log` (`publish_gate`) and `posts.gate_override_reason`, and enqueues `deliver_generation` on `wfdj-worker`. (Gear 2 finishing assets `project.rpp`/`stems.zip` are always delivered to Bryson via signed R2 link so finishing work is never deadlocked.) |
 
 The gate applies to TikTok. Instagram and YouTube have no equivalent attribution mechanism, so the same file is released for them at the same time as for TikTok, never earlier.
 
@@ -1520,18 +1605,18 @@ The gate applies to TikTok. Instagram and YouTube have no equivalent attribution
 
 **`video_prep`** (ttt-ci, FFmpeg, runs in `wfdj.slice` with `CPUQuota=250%` so encodes cannot starve the bot):
 
-1. Inputs: `club.wav`; `generations.drop_start_ms`, `hook_text`, `caption_text` (written by the pod-worker from the plan and lyrics: hook text is the lyric line nearest before the drop, ≤ 40 chars, or the brief's first 40 chars); one b-roll clip.
-2. **B-roll selection.** Humans drop vertical clips into `#wfdj-gen` with the word `broll`, or into the Drive folder `media/broll/`. Each becomes a `media_objects` row (`kind='broll'`) with `metadata` (duration, `action_ms` if the uploader typed `action 0:07`). The job picks the least-recently-used clip at least as long as the audio; none available → a branded still (`pod/assets/still.png`) with the waveform (`showwaves`). The baseline's "align video peak action to the drop" is implemented only when `action_ms` is present: the clip is offset so `action_ms` lands on `drop_start_ms` ± 1 frame.
-3. Filtergraph: scale and centre-crop to 1080×1920, 30 fps, `drawtext` hook text (bold, outlined) inside a central box `x 90..930, y 300..1300`. TikTok publishes no fixed pixel safe zone, only templates that vary by layout ([TikTok ad specs](https://ads.tiktok.com/help/article/tiktok-auction-in-feed-ads?lang=en)); the box is a conservative estimate held in config, not a platform fact. Encode `libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart`, `aac -b:a 256k`, audio from `club.wav` untouched in level.
-4. Upload `clip.mp4`; set `generations.video_uri`; evaluate the gate; post the **generation card** to `#wfdj-gen`.
+1. Inputs: `club.wav`; `generations.drop_start_ms`, `hook_text`, `caption_text` (written by the pod-worker from the plan and lyrics: hook text is the lyric line nearest before the drop, ≤ 40 chars, or the brief's first 40 chars); WhisperX word timings (when vocal stem used); one b-roll clip.
+2. **B-roll selection.** Humans upload vertical clips via an R2 presigned upload button in `#wfdj-gen` (`broll`) or Slack drop. Each becomes a `media_objects` row (`kind='broll'`) with `metadata` (`duration_ms`, optional `action_ms`) and `last_used_at`. The job picks the least-recently-used clip (`ORDER BY last_used_at ASC NULLS FIRST`) at least as long as the audio, updates `last_used_at`, and applies subtle visual variation (crop pan / optional horizontal mirror / grade jitter) to mitigate TikTok "reused content" throttling; none available → a branded still (`pod/assets/still.png`) with `showwaves`. When `action_ms` is present, clamp seek offset safely to `[0, broll_dur - audio_dur]` so `action_ms < drop_start_ms` never yields a negative seek.
+3. Filtergraph: scale and centre-crop to 1080×1920, 30 fps. Render hook text safely via **`drawtext=textfile=<temp>:expansion=none`** with a pinned system font (`fonts-dejavu-core` / bundled `.ttf`, never interpolating untrusted text inline) inside `VIDEO_SAFE_ZONE_BOX` (`x 90..930, y 300..1300`), and overlay word-level **WhisperX kinetic captions via `libass`** (`.ass` subtitle file) when lyric word timings exist. Encode two variants: full `clip.mp4` (`libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart`, `aac -b:a 256k`, stored in R2) and a compact Slack preview (`clip_preview.mp4`, ~5–8 MB, 720p) so Slack Free's 5 GB workspace file cap is never exhausted.
+4. Upload `clip.mp4` to R2; set `generations.video_uri` and `publish_gate_status`; post the **generation card** to `#wfdj-gen`.
 
-**Generation card.** Title, brief, BPM/key, QA summary, solo-window result, borrowed sources, owned element and sound status, experiment tag. Files (uploaded to Slack with `files.getUploadURLExternal` + `files.completeUploadExternal`; `files.upload` is retired): `clip.mp4`, `club.wav`. Buttons: "Grade", "Mark posted", "Add stats screenshot", and for the curator "Override and deliver" when held. Caption text is in a code block for copy-paste. Card state is stored on `generations.slack_*` and updated with `chat.update`.
+**Generation card.** Title, brief, BPM/key, QA summary, solo-window result, borrowed sources, owned element and sound status, experiment tag. When `deliver` (or `overridden`), `wfdj-worker` uploads only the compact `clip_preview.mp4` to Slack (`files.getUploadURLExternal` + `files.completeUploadExternal`) and attaches **short-lived R2 presigned download links** for full-quality `clip.mp4`, `club.wav` (and `stems.zip` / `project.rpp` on Gear 2). Buttons: "Grade", "Mark posted", "Refresh download links", "Add stats screenshot", "Report mute/removal", and for the curator "Override and deliver" when held. Caption text is in a code block for copy-paste. Card state is stored on `generations.slack_*` and updated with `chat.update`.
 
-**Posting SOP shown on the card (TikTok).** (1) Save the MP4 to the phone. (2) New post → upload. (3) Tap "Add sound" → open the Official Sound link on the card → "Use this sound". (4) In volume, set original sound 100% and added sound 0–10% (A-01). (5) Paste the caption. (6) Apply the AI-generated label if the clip contains AI-generated vocals or realistic synthetic audio (§14.3). (7) Publish. (8) Back in Slack, press "Mark posted".
+**Posting SOP shown on the card (TikTok).** (1) Download full `clip.mp4` from the R2 link to the phone. (2) New post → upload. (3) Tap "Add sound" → open the Official Sound link on the card → "Use this sound". (4) In volume, set original sound 100% and added sound 1–5% (verified in A-01). (5) Paste the caption. (6) Apply the AI-generated label if the clip contains AI-generated vocals or realistic synthetic audio (§14.3). (7) Publish. (8) Back in Slack, press "Mark posted".
 
 **"Mark posted" modal** (only on `approved` generations): platform, post URL, "Did you select the Official Sound?" (yes/no), posted time (default now). Bot inserts `posts` (`external_id` parsed from the URL, `url`, `published_at`, `generation_id`, `official_sound_id`, `clip_element_id`, `is_exploration` copied from the planning session, `sound_selected`, `posted_by`, `slack_thread_ts`, `follower_count_at_post` from the latest Display API user info), a `ship_calendar_entries` row, and a `provenance_events` row. Unique `(platform, external_id)` prevents doubles. A nightly reconcile (below) also finds TikTok videos on the account that have no `posts` row and asks in `#wfdj-stats` "Which generation is this?" with a select menu, so a forgotten "Mark posted" does not lose the post.
 
-`posts.status`: `posted` → `removed` or `muted` (writer: `wfdj-worker` when the Display API no longer returns the video for two consecutive nights, or a human via the card's "Report removal" button) → feeds the strike counter (§14.1). `deleted` when the human deleted it.
+`posts.status`: `posted` → `removed` or `muted` (writer: human via the card's "Report mute/removal" button; when the Display API drops a video for two consecutive nights, `wfdj-worker` alerts `#wfdj-ops` asking Bryson to confirm `removed` vs `deleted` so human deletions never trigger false compliance strikes). Because the TikTok Display API does **not** report muted audio, `score_posts` also posts a silent-mute anomaly warning in `#wfdj-stats` if a post has `views ≥ 200` with `0` shares/likes/comments at T+24 h.
 
 **[Scale] API publishing (SC7).** Verified constraints: TikTok Content Posting API posts from unaudited apps are private-only, there is no sound parameter for video posts, and inbox upload leaves the user to finish in-app ([TikTok content posting](https://developers.tiktok.com/doc/content-posting-api-get-started)); so TikTok stays manual, optionally with inbox upload to skip the phone download. Instagram Reels: professional account, `instagram_content_publish`, container → publish flow, 100 API posts per 24 h ([Instagram content publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing)). YouTube: `videos.insert` has its own bucket of 100 calls per day at 1 unit each, and uploads from unverified projects are no longer forced private, so `privacyStatus` must be set explicitly ([YouTube revision history](https://developers.google.com/youtube/v3/revision_history)). Mixcloud: upload host is `https://upload-api.mixcloud.com/`; short mashups are not allowed as Mixcloud tracks, only DJ mixes over 15 minutes within its artist-repetition rules ([Mixcloud developers](https://www.mixcloud.com/developers/)); 60-minute mixes are SC8.
 
@@ -1539,14 +1624,14 @@ The gate applies to TikTok. Instagram and YouTube have no equivalent attribution
 
 | Source | What | How | Cadence |
 | --- | --- | --- | --- |
-| TikTok Display API | `view_count`, `like_count`, `comment_count`, `share_count` per video; follower count | `stats_pull` job. OAuth as Bryson's account, scopes `user.info.basic`, `user.info.stats`, `video.list`. Tokens in `oauth_tokens`; lifetimes are read from `expires_in` and `refresh_expires_in` on every response, never hard-coded (the docs currently state 2 hours and 180 days). Rate limit 600 requests/min ([video object](https://developers.tiktok.com/doc/tiktok-api-v2-video-object), [rate limits](https://developers.tiktok.com/doc/tiktok-api-v2-rate-limit)) | Nightly 02:30 CT, plus at T+24 h, T+72 h, T+7 d for each post (scheduled when the post is registered, `run_after`) |
-| Screenshot OCR | **Saves** per post (TikTok Studio), **video count** per Official Sound (sound page) | Human presses "Add stats screenshot" on the generation card (post scope) or drops an image in `#wfdj-stats` with a sound selected from a menu (sound scope). `ocr_stats` job sends the image to Gemini (`GEMINI_OCR_MODEL`) with a JSON schema: `{views,likes,comments,shares,saves,sound_videos,captured_at_text,confidence}`. Stored in `post_stat_snapshots` with `capture_method='slack_vision_ocr'`, `evidence_uri`, `ocr_confidence` | On demand; the bot reminds in `#wfdj-stats` at T+72 h for each post missing saves |
+| TikTok Display API | `view_count`, `like_count`, `comment_count`, `share_count` per video; follower count | `stats_pull` job (uses `/v2/video/query/` for scheduled post pulls and `/v2/video/list/` for nightly reconcile). OAuth as Bryson's account, scopes `user.info.basic`, `user.info.stats`, `video.list`. Tokens in `oauth_tokens`; lifetimes read from `expires_in` and `refresh_expires_in` on every response. Rate limit 600 requests/min ([video object](https://developers.tiktok.com/doc/tiktok-api-v2-video-object), [rate limits](https://developers.tiktok.com/doc/tiktok-api-v2-rate-limit)) | Nightly 02:30 CT, plus at T+24 h, T+72 h, T+7 d for each post (scheduled when registered, `run_after`) |
+| Screenshot OCR | **Saves** per post (TikTok Studio), **video count** per Official Sound (sound page) | Human presses "Add stats screenshot" on the generation card (post scope) or drops an image in `#wfdj-stats` with a sound selected from a menu (sound scope). `ocr_stats` job sends the image to Gemini (`GEMINI_OCR_MODEL`) with a JSON schema: `{views,likes,comments,shares,saves,sound_videos,captured_at_text,confidence}`. Stored in `post_stat_snapshots` with `capture_method='slack_vision_ocr'`, `evidence_uri`, `ocr_confidence` | On demand; bot reminds in `#wfdj-stats` at T+72 h for posts missing saves **and** twice-weekly (Tue/Fri) for active Official Sound video-count screenshots so `sound_velocity_ok` has data |
 | Manual modal | Any number | Button "Enter stats manually" | Fallback |
 | Chartmetric / Soundcharts | Sound post counts, Spotify listeners | **[Scale]** SC9 | Daily |
 
 The Display API exposes no saves and no sound-level counts. That is why OCR exists. **ASSUMPTION A-13:** the Display API is usable for the account's own videos by an app in the developer's sandbox or after review; if not, all TikTok numbers come from OCR.
 
-**OCR validation.** Reject and ask for manual entry when: `confidence < 0.80`; any number is lower than the previous snapshot for the same post (counts do not fall); `views` differs from the latest Display API value by more than 25% after accounting for elapsed time (API value must be ≤ OCR value × 1.25 and ≥ OCR × 0.5). The bot always replies with the parsed numbers and an "Edit" button.
+**OCR validation.** Reject and ask for manual entry when: `confidence < 0.80`; `views` is lower than the previous snapshot by more than TikTok's `K`/`M` display rounding tolerance (up to 5% on abbreviated values; likes/saves/comments allow up to 5% downward drift from unlikes/bot purges); or `views` differs from the latest Display API value by more than 25% after accounting for elapsed time and `K`/`M` rounding. The bot always replies with the parsed numbers and an "Edit" button.
 
 **Sequence at night.** 02:30 `stats_pull` → on success inserts `score_posts` → on success inserts `nightly_rollup`. Each is a job, so a failure stops the chain, retries with backoff, and alerts; nothing runs on stale inputs. All times avoid 01:00–03:00 only where DST matters (§10.5); these jobs are scheduled by the watchdog from UTC-computed instants.
 
@@ -1562,15 +1647,15 @@ Same "Mark posted" modal with `platform`. Instagram insights (`views`, `reach`, 
 
 Hostinger `srv2077148`, Tailscale name `ttt-ci` (alias `ci-runner`), `tag:wfdj-control`, 4 vCPU, about 15 GB RAM, Ubuntu LTS, dedicated to WFDJ after the old TTT/CI stacks are removed (CP1).
 
-Installed: Node 20 LTS, git, `postgresql-client`, `ffmpeg`, curl, jq, tmux, Tailscale, `op` (1Password CLI ≥ 2.41), chrony, ufw, logrotate, Claude Code and Codex CLIs. `ffmpeg` and `op` extend the ADR package list because video prep and headless secret rendering need them. Not installed: Docker, Postgres server, Redis, Nginx, Qdrant, CUDA, REAPER.
+Installed: Node 20 LTS, git, `postgresql-client`, `ffmpeg` (with `libass`), `fonts-dejavu-core`, `age`, curl, jq, tmux, Tailscale, `op` (1Password CLI ≥ 2.41), chrony, ufw, logrotate, Claude Code and Codex CLIs. `ffmpeg`, `age`, and `op` extend the ADR package list because video prep, encrypted dumps and headless secret rendering need them. Not installed: Docker, Postgres server, Redis, Nginx, Qdrant, CUDA, REAPER.
 
-Users: `wfdj` (nologin service), `bryson`, `grayson`, `root`. Groups: `wfdj` (member: `wfdj` only), `wfdj-deploy` (`bryson`), `wfdj-media` (`wfdj`). Paths: `/opt/wfdj/app` (releases under `/opt/wfdj/releases/{git_sha}`, `app` is a symlink), `/etc/wfdj/`, `/var/lib/wfdj/media`, `/var/cache/wfdj/{slack-files,exports,http,video}`, `/var/log/wfdj`.
+Users: **`wfdj-bot`, `wfdj-worker`, `wfdj-watchdog`** (three separate nologin service UIDs — Amendment #7 approved 2026-12-01), `bryson`, `grayson`, `root`. Groups: `wfdj-deploy` (`bryson`), `wfdj-media` (`wfdj-bot`, `wfdj-worker`, `wfdj-watchdog`). Paths: `/opt/wfdj/app` (releases under `/opt/wfdj/releases/{git_sha}`, `app` is a symlink), `/usr/local/sbin/wfdj-render-env` (`0755 root:root`), `/etc/wfdj/`, `/var/lib/wfdj/media`, `/var/cache/wfdj/{slack-files,exports,http,video}`, `/var/log/wfdj`.
 
 Resource isolation: `wfdj.slice` with `CPUWeight=400`, `MemoryLow=3G`, `MemoryHigh=5G`, `MemoryMax=6G`. Drop-ins `/etc/systemd/system/user-{uid}.slice.d/limits.conf` for `bryson` and `grayson`: `MemoryHigh=3G`, `MemoryMax=4G`, `CPUWeight=100` each. `MemoryLow` protects, `MemoryHigh` throttles, `MemoryMax` kills ([systemd resource control](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html)). With these caps an agent build is throttled or killed inside its own slice before the service slice is touched; the baseline's "can never OOM" is replaced by this bounded statement.
 
 ### 10.2 Services
 
-Three units, `User=wfdj`, `Slice=wfdj.slice`, `Restart=always`, `RestartSec=5`, `StartLimitIntervalSec=300`, `StartLimitBurst=5`, `OnFailure=wfdj-alert@%n.service` (a oneshot that posts to `#wfdj-ops` by webhook and is the only thing that still speaks when all three units are down), hardening flags from §4.3, `ExecStart=/usr/bin/node /opt/wfdj/app/dist/{bot,worker,watchdog}/main.js`. `package.json` gains `start:bot`, `start:worker`, `start:watchdog`; `tsx watch` is for development only. Config is parsed once at start with zod; a missing required variable for that service is a fatal error with the variable's name (no silent stub mode in production; `WFDJ_STUB=1` enables stubs for local dev).
+Three units, running under dedicated `User=wfdj-bot`, `User=wfdj-worker`, `User=wfdj-watchdog` (`Group=wfdj-media`), `Slice=wfdj.slice`, `Restart=always`, `RestartSec=5`, `StartLimitIntervalSec=300`, `StartLimitBurst=5`, `TimeoutStopSec=60` (graceful `SIGTERM` handler drains in-flight jobs or cleanly releases leases before exit), `OnFailure=wfdj-alert@%n.service` (a oneshot using `/etc/wfdj/alert.env` that posts to `#wfdj-ops` by webhook), hardening flags from §4.3, `ExecStart=/usr/bin/node /opt/wfdj/app/dist/{bot,worker,watchdog}/main.js`. `package.json` gains `start:bot`, `start:worker`, `start:watchdog`; `tsx watch` is for development only. Config is parsed once at start with zod; a missing required variable for that service is a fatal error with the variable's name (no silent stub mode in production; `WFDJ_STUB=1` enables stubs for local dev).
 
 Scheduling: there is one scheduler, the watchdog. It holds the table below in code and inserts jobs with an `idempotency_key` of `{job_type}:{scheduled_instant}` so a restart never doubles a run. No cron and no systemd timers (systemd does not document DST gap behaviour).
 
@@ -1606,9 +1691,9 @@ WHERE j.id = (
 RETURNING *;
 ```
 
-`max_runtime_sec(text)` is an immutable SQL function created in `0014` from the table below. Poll interval `WORKER_POLL_MS` = 2000 on both hosts (the `.env.example` value 5000 is superseded). One job at a time per worker process, enforced by an in-flight flag (the current `setInterval` code can overlap, F-073). The pod-worker claims only while its session is `on` or `draining` (in `draining` it claims nothing new).
+`max_runtime_sec(text)` and `stall_sec(text)` are immutable SQL functions created in `0014` from the table below. Poll interval `WORKER_POLL_MS` = 2000 on both hosts (the `.env.example` value 5000 is superseded). **`wfdj-worker` uses lane-bounded concurrency** (Amendment #10): **2 interactive slots** (`gpu_start`, `make_plan`, `ingest_track`, `hydrate_track`, `deliver_generation`, `ocr_stats`, `embed_entity`, `sc_poll`, `token_refresh`, `sound_status_check`) + **1 batch/heavy slot** (`video_prep`, `backup_dump`, `export_dataset`, `stats_pull`, `score_posts`, `nightly_rollup`, `lesson_synthesis`, `monthly_hygiene`, `cache_prune`) + an **independent non-blocking 1 s `tool_gate_requests` loop**, so long encodes or dumps never starve interactive commands or tool gates. `wfdj-pod-worker` runs 1 job at a time and claims only while its session is `on` (in `draining` it claims nothing new).
 
-**Heartbeat and progress.** Every 30 s the worker sets `heartbeat_at = now()`, `lease_expires_at = now() + WORKER_LEASE_TTL_SEC (900)`. Separately, each handler calls `progress(note)` at defined points; that sets `progress_at`. A heartbeat proves the process is alive. Progress proves the job is moving.
+**Heartbeat and progress.** Every 30 s the worker sets `heartbeat_at = now()`, `lease_expires_at = now() + WORKER_LEASE_TTL_SEC (120)` (4 missed heartbeats detect a dead worker in 2 minutes rather than 15). Separately, each handler calls `progress(note)` at defined points; that sets `progress_at`. A heartbeat proves the process is alive. Progress proves the job is moving.
 
 **Watchdog sweep (every 30 s), in this order:**
 
@@ -1618,20 +1703,24 @@ RETURNING *;
 
 In each case: if `attempts < max_attempts` → `pending`, `run_after = now() + backoff`, `fail_reason` set to `lease_expired`, `stalled` or `deadline`; else → `dead_letter` plus an `ops_incidents` row. The update is guarded by `WHERE id=$1 AND status IN ('claimed','running') AND claimed_at=$2`, and a worker's terminal update is guarded by `WHERE id=$1 AND claimed_by=$2 AND status='running'`, so a job swept just before its worker finishes is not also marked `succeeded`; the late worker discards its result. Combined with idempotency keys on outputs (`generations.job_id` unique, `song_stems` unique, media paths derived from ids), a re-run overwrites and never duplicates.
 
-| `job_type` | `run_on` | Priority | Max runtime (s) | Stall (s) | Max attempts | Notes |
-| --- | --- | --- | --- | --- | --- | --- |
-| `sc_poll` | ttt-ci | 200 | 60 | 60 | 1 | Next schedule retries |
-| `ingest_track` | ttt-ci | 100 | 120 | 60 | 4 | |
-| `embed_entity` | ttt-ci | 120 | 180 | 90 | 4 | |
-| `make_plan` | ttt-ci | 20 | 120 | 60 | 2 | |
-| `video_prep` | ttt-ci | 40 | 900 | 120 | 3 | |
-| `ocr_stats` | ttt-ci | 60 | 120 | 60 | 3 | |
-| `stats_pull`, `score_posts`, `nightly_rollup` | ttt-ci | 150 | 900 | 180 | 3 | |
-| `token_refresh`, `sound_status_check`, `cache_prune` | ttt-ci | 150 | 600 | 180 | 2 | |
-| `backup_dump`, `export_dataset` | ttt-ci | 180 | 3600 | 600 | 2 | |
-| `lesson_synthesis`, `monthly_hygiene` | ttt-ci | 180 | 1800 | 600 | 2 | |
-| `deconstruct_track` | runpod | 100 | 900 | 300 | 3 | |
-| `music_make` | runpod | 50 | 2400 | 300 | 2 | A second attempt resumes from the last `project.save` if scratch survives |
+| `job_type` | `run_on` | Lane | Priority | Max runtime (s) | Stall (s) | Max attempts | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `gpu_start` | ttt-ci | interactive | 10 | 420 | 180 | 1 | Invokes `ensureGpuSession` from `/music start` |
+| `make_plan` | ttt-ci | interactive | 20 | 120 | 60 | 2 | |
+| `deliver_generation` | ttt-ci | interactive | 30 | 180 | 90 | 3 | Delivers preview + R2 links on `/sound live` or curator override |
+| `video_prep` | ttt-ci | batch | 40 | 900 | 120 | 3 | Enqueued by watchdog `generation_finalize` sweep |
+| `hydrate_track` | ttt-ci | interactive | 60 | 300 | 120 | 3 | Validates & stores lossless upload to R2 |
+| `ocr_stats` | ttt-ci | interactive | 60 | 120 | 60 | 3 | |
+| `ingest_track` | ttt-ci | interactive | 100 | 120 | 60 | 4 | |
+| `embed_entity` | ttt-ci | interactive | 120 | 180 | 90 | 4 | |
+| `stats_pull`, `score_posts`, `nightly_rollup` | ttt-ci | batch | 150 | 900 | 180 | 3 | |
+| `token_refresh`, `sound_status_check` | ttt-ci | interactive | 150 | 600 | 180 | 2 | |
+| `cache_prune` | ttt-ci | batch | 150 | 600 | 180 | 2 | |
+| `backup_dump`, `export_dataset` | ttt-ci | batch | 180 | 3600 | 600 | 2 | `backup_dump` uses `DATABASE_URL_APP_DIRECT` + `--enable-row-security` |
+| `lesson_synthesis`, `monthly_hygiene` | ttt-ci | batch | 180 | 1800 | 600 | 2 | |
+| `sc_poll` | ttt-ci | interactive | 200 | 60 | 60 | 1 | Next schedule retries |
+| `deconstruct_track` | runpod | pod | 100 | 900 | 300 | 3 | |
+| `music_make` | runpod | pod | 50 | 2400 | 300 | 2 | A second attempt resumes from the last `project.save` if scratch survives |
 
 Dead letters: listed by `/ops dead` in `#wfdj-ops`; `/ops requeue <id>` and `/ops cancel <id>` are curator-only. An alert fires on every dead letter and when more than 5 jobs dead-letter within an hour (one grouped message).
 
@@ -1645,14 +1734,14 @@ Consequences: **every stop is a terminate**; every start is a create from templa
 
 | From → To | Writer | Trigger and action |
 | --- | --- | --- |
-| (insert) → `starting` | `wfdj-worker` in `ensureGpuSession(actor, origin)` | Insert with `started_by_*`, `origin_command`, `hard_cap_at`, `nightly_boundary_at`, `pod_name = 'wfdj-studio-' || left(id::text, 8)`. A unique violation (`23505`) means a session exists: return it; the card says "Studio is already {status}". This function is the **only** caller of RunPod create and is reachable only from the `/music start` handler and step 9 of `make_plan` |
-| `starting` (create) | `wfdj-worker` | `POST /pods` with `name=pod_name`, template, GPU id, `cloud=SECURE`, the network volume at `/workspace`, empty `ports`, env (pod secrets, `WFDJ_SESSION_ID`, `VLLM_API_KEY`). Then tag the pod `wfdj=studio`, `session={id}`. Write `pod_id`, `pod_created_at`. HTTP timeout 30 s. **Create is made idempotent by name:** before any retry, list pods and adopt one already named `pod_name` |
-| stock-out | `wfdj-worker` | On a 400/409 placement error: retry after 30 s, 60 s, 120 s (`RUNPOD_STOCK_RETRY_MAX=3`, schedule from gap item GS1), each retry cycling through `RUNPOD_GPU_FALLBACKS` (default: the Workstation Edition of the same GPU). Then → `failed`, `stop_reason='stockout'`; card: "No RTX PRO 6000 capacity in {dc}. Try again later." Queued `music_make` jobs stay `pending` and are picked up by the next session; the card for each says so. No queue-until-available request is used (unbounded wait) |
-| `starting` → `failed` | `wfdj-watchdog` | `pod_id IS NULL` and `now() − started_at > 180 s` (create never completed): mark `failed`, `stop_reason='provision_timeout'`, then list pods and terminate any named `pod_name`. This frees the single-active lock (stale-row fix) |
-| `starting` → `failed` | `wfdj-watchdog` | The watchdog polls `GET /pods/{id}` every 10 s while `starting` and writes `pod_running_at` when it first sees `RUNNING`. Pod not `RUNNING` within `RUNPOD_PROVISION_TIMEOUT_SEC` (180) of create, **or** `vllm_ready_at` or `reaper_ready_at` still NULL `RUNPOD_HEALTH_TIMEOUT_SEC` (300) after `pod_running_at`. Terminate, verify, `stop_reason='health_fail'`. Worst case from command to failure: 180 + 300 s. Card offers "Retry" |
-| `starting` → `on` | `wfdj-watchdog` | Sees both ready timestamps (written by the pod-worker: vLLM `GET /v1/models` returns 200 locally and a 16-token completion succeeds; REAPER bridge round trip succeeds) |
-| `on` → `draining` | `wfdj-watchdog` | `now() ≥ nightly_boundary_at − 15 min`. Pod-worker claims nothing new. A running `music_make` gets a drain signal (file `/studio/scratch/DRAIN`); it checkpoints (`project.save`, upload project as `partial`), and the job returns to `pending` with `fail_reason='drain'` and `attempts` decremented |
-| `on` / `draining` → `stopping` | `wfdj-bot` (`/music stop` writes `stop_requested_at`; the watchdog acts on it) or `wfdj-watchdog` (idle, hard cap, nightly boundary, budget cap) | Sets `stop_reason`. If a job is running on a manual stop, the card asks "A make is running. Stop anyway?"; on yes the job is returned to `pending` |
+| (insert) → `starting` | `wfdj-worker` in `ensureGpuSession(actor, origin)` | Insert with `started_by_*`, `origin_command`, `hard_cap_at`, `nightly_boundary_at`, `pod_name = 'wfdj-studio-' || left(id::text, 8)`. A unique violation (`23505`) means a session exists: return it; the card says "Studio is already {status}". This function is the **only** caller of RunPod create and is reachable only from the `gpu_start` job (`/music start`) and step 9 of `make_plan` |
+| `starting` (create) | `wfdj-worker` | Before every `POST /pods`, atomically verify `SELECT status FROM gpu_sessions WHERE id=$1` is still `'starting'` (prevents creating a pod for a timed-out session). Send `name=pod_name`, template, GPU id, `cloud=SECURE`, network volume at `/workspace`, empty `ports`, env (`DATABASE_URL_MUSIC`, `WFDJ_SESSION_ID`, `VLLM_API_KEY`, `NIGHTLY_BOUNDARY_AT`, minted single-use `TAILSCALE_AUTHKEY_STUDIO` — no standing R2 secret!). Tag `wfdj=studio`, `session={id}`. Write `pod_id`, `pod_created_at`, and the actual GPU's `hourly_rate_usd` guarded by `WHERE status='starting'`. HTTP timeout 30 s. **Create is made idempotent by name:** before any retry, list pods and adopt one already named `pod_name` |
+| stock-out | `wfdj-worker` | On a 400/409 placement error: retry after 30 s, 60 s, 120 s (`RUNPOD_STOCK_RETRY_MAX=3`, total 210 s < `RUNPOD_PROVISION_TIMEOUT_SEC=420`), each retry cycling through `RUNPOD_GPU_FALLBACKS` (default: Workstation Edition, looking up its rate in `RUNPOD_FALLBACK_HOURLY_RATES_USD`). Then → `failed`, `stop_reason='stockout'`; card: "No RTX PRO 6000 capacity in {dc}. Try again later." Queued `music_make` jobs stay `pending` and are picked up by the next session |
+| `starting` → `failed` | `wfdj-watchdog` | `pod_id IS NULL` and `now() − started_at > RUNPOD_PROVISION_TIMEOUT_SEC` (420 s — safely above the 210 s stock-out retry schedule + HTTP timeouts): mark `failed`, `stop_reason='provision_timeout'`, then list pods and terminate any named `pod_name` |
+| `starting` → `failed` | `wfdj-watchdog` | The watchdog polls `GET /pods/{id}` every 10 s while `starting` and writes `pod_running_at` when it first sees `RUNNING`. Pod not `RUNNING` within `RUNPOD_PROVISION_TIMEOUT_SEC` (420) of create, **or** `vllm_ready_at` or `reaper_ready_at` still NULL `RUNPOD_HEALTH_TIMEOUT_SEC` (300) after `pod_running_at`. Terminate, verify, `stop_reason='health_fail'`. Card offers "Retry" |
+| `starting` → `on` | `wfdj-watchdog` | Sees both ready timestamps (written by the pod-worker: vLLM `GET /v1/models` returns 200 locally and a warmup + ≥ 128-token decode succeeds with tok/s recorded; REAPER bridge round trip succeeds) |
+| `on` → `draining` | `wfdj-watchdog` | `now() ≥ nightly_boundary_at − 15 min` (or budget cap reached, with a 15-min max drain timeout). Pod-worker claims nothing new. Any running `music_make` or `deconstruct_track` gets a drain signal (`/studio/scratch/DRAIN`); `music_make` checkpoints (`project.save`, upload partial) and returns to `pending` with `fail_reason='drain'` and `attempts` decremented. As soon as no pod job is running, watchdog immediately transitions `draining → stopping` (never burns idle GPU waiting for the boundary) |
+| `on` / `draining` → `stopping` | `wfdj-bot` (`/music stop` writes `stop_requested_at`; the watchdog acts on it) or `wfdj-watchdog` (idle, hard cap, nightly boundary, budget cap, empty drain) | Sets `stop_reason`. If a job is running on a manual stop, the card asks "A make is running. Stop anyway?"; on yes the pod checkpoints via `/studio/scratch/DRAIN` (up to 30 s) and the job returns to `pending` with `attempts` decremented |
 | `stopping` → `off` | `wfdj-watchdog` | `POST /pods/{id}/action {"action":"terminate"}`; then `GET /pods/{id}` until 404 or terminated, polling every 5 s for up to 120 s; set `stopped_at`, `stop_verified_at`, `estimated_cost_usd = hourly_rate_usd × (stopped_at − pod_created_at)`. If not verified in 120 s: stay `stopping`, raise a `critical` incident every 5 minutes, keep retrying. The lock stays held until verification, so a new pod cannot start beside a zombie |
 | any active → `failed` | `wfdj-watchdog` | RunPod reports the pod `EXITED`, missing, or `pod_heartbeat_at` older than 120 s while `on`: terminate, verify, `stop_reason='error'`; running jobs return to `pending` |
 
@@ -1666,8 +1755,8 @@ Consequences: **every stop is a terminate**; every start is a create from templa
 | --- | --- | --- | --- |
 | 1. Watchdog rules | `ttt-ci` | Idle deadline; `hard_cap_at` (4 h from start, `RUNPOD_HARD_CAP_MINUTES=240`); nightly boundary; health failure | — |
 | 2. Orphan reconciler | `ttt-ci` watchdog, at boot and every 60 s | Any RunPod pod whose name starts with `wfdj-studio-` or carries tag `wfdj=studio` and that does not match a session in `starting`, `on`, `draining` or `stopping` by `pod_id` or `pod_name`, **and** whose creation time is more than 5 minutes ago. Terminate, verify, `ops_incidents` severity `error`, `stop_reason='orphan_reconcile'` on a matching non-active session row if one exists | A crash between RunPod create and the database write (the pod is adopted by name on the next `ensureGpuSession`, or reaped after the grace period). Pods without the prefix or tag (manual debugging, `wfdj-seed-`) are never touched |
-| 3. Dollar caps | `ttt-ci`, in `ensureGpuSession` and in the watchdog | Before start: today's GPU spend (sum over sessions, America/Chicago day) ≥ `BUDGET_DAILY_USD` (25) or month-to-date ≥ `BUDGET_MONTHLY_USD` (300) → refuse with the numbers. While on: crossing a cap → `draining` then stop with `stop_reason='budget_cap'`. Alerts at 80%. `/budget override` (curator) adds a time-boxed allowance. DEFAULT amounts (OQ-02) | — |
-| 4. Pod guard | Pod, `wfdj-pod-guard`, root | Any of: pod uptime ≥ 4 h 10 min; no successful write of `pod_heartbeat_at` to Neon for 15 minutes (control plane or database unreachable is treated as "nobody is watching"); local time past the nightly boundary + 10 min. Action: `runpodctl remove pod $RUNPOD_POD_ID` using the pod-scoped credential RunPod injects; if that fails, `runpodctl stop pod`, then kill PID 1 | `ttt-ci` being down, the watchdog being dead, Neon being down. **ASSUMPTION A-14:** a pod can terminate itself with its injected pod-scoped credential and that credential cannot touch other resources |
+| 3. Dollar caps | `ttt-ci`, in `ensureGpuSession` and in the watchdog | Spend = completed sessions' `estimated_cost_usd` **plus** live accrued cost (`hourly_rate_usd × (now() − pod_created_at)`) of any active session with `pod_created_at IS NOT NULL`. Before start: today's GPU spend ≥ `BUDGET_DAILY_USD` (25) or month-to-date ≥ `BUDGET_MONTHLY_USD` (300) → refuse with numbers. While on: crossing a cap → `draining` (max 15 min) then stop with `stop_reason='budget_cap'`. Alerts at 80%. `/budget override` (curator) adds a time-boxed allowance. DEFAULT amounts (OQ-02) | — |
+| 4. Pod guard | Pod, `wfdj-pod-guard`, root | Any of: pod uptime ≥ 4 h 10 min; no fresh timestamp written to `/run/wfdj/last_neon_heartbeat` by `wfdj-pod-worker` for 15 minutes (control plane or database unreachable = "nobody is watching"); UTC time past `NIGHTLY_BOUNDARY_AT` + 10 min. Action: `runpodctl remove pod $RUNPOD_POD_ID` using the stashed pod-scoped credential in `/run/wfdj/guard.env` (A-14) | `ttt-ci` being down, the watchdog being dead, Neon being down. **ASSUMPTION A-14:** a pod can terminate itself with its injected pod-scoped credential and that credential cannot touch other resources |
 | 5. Prepaid ceiling | RunPod account | The account is prepaid with auto-recharge **off** and a balance kept at or below `RUNPOD_BALANCE_TARGET_USD` (60). At zero balance RunPod stops or terminates pods. This is the absolute limit on loss: about 22 GPU-hours | Everything above failing at once. DEFAULT (OQ-03) |
 
 Plus one detector: the watchdog pings `HEALTHCHECK_PING_URL` every 60 s, and it includes "a session is active" in the ping body so the alert says whether money is at risk. **DECIDED (OQ-04, 2026-12-01): alerts go to Slack.** Slack cannot notice silence by itself, and a bot on `ttt-ci` cannot report that `ttt-ci` is dead. So an external heartbeat monitor watches the pings, and after 5 missed pings it posts to a dedicated channel, `#wfdj-alerts`, through its built-in Slack integration. The default monitor is healthchecks.io on the free tier. That channel sends Bryson Slack mobile push notifications set to "all messages", so the alert reaches him even when nothing on our side is running. Email is kept as a second channel. SMS is optional.
@@ -1682,10 +1771,11 @@ Plus one detector: the watchdog pings `HEALTHCHECK_PING_URL` every 60 s, and it 
 
 | Path | Content | Lifecycle |
 | --- | --- | --- |
-| `/workspace/hf` | Qwen FP8 weights, analysis checkpoints (`HF_HOME`) | Seeded by runbook; updated only by runbook |
-| `/workspace/studio/templates`, `samples`, `references`, `manuals` | Synced from the image at session start if the image's `versions.lock` hash differs | Read-only to `studio` |
-| `/workspace/studio/projects`, `renders`, `scratch` | Working files | Pruned at session start (§6.8) |
-| `/workspace/licences/reaper-license.rk` | REAPER licence | `0440 root:studio` |
+| `/workspace/hf` | Qwen FP8 weights, analysis checkpoints, pinned ML wheels (`HF_HOME`) | Seeded by runbook; updated only by runbook (keeps Docker image lean, A-21) |
+| `/workspace/cache/{vllm,inductor}` | Persistent `VLLM_CACHE_ROOT` & `TORCHINDUCTOR_CACHE_DIR` | Eliminates repeated Triton/CUDA-graph cold compilation on boot |
+| `/workspace/studio/templates`, `samples`, `manuals` | Synced atomically from the image at session start if `versions.lock` hash differs (mastering references live in R2 `media/references/`, never baked into the image) | Owned `root:reaperd`, read-only to `studio` |
+| `/workspace/studio/projects`, `renders`, `scratch`, `logs` | Working files + `supervisord` per-session crash logs (`/workspace/studio/logs/{session_id}/`) | Pruned at session start (§6.8; logs 7-day TTL) |
+| `/workspace/licences/reaper-license.rk` | REAPER licence | `0440 root:reaperd` |
 
 A volume cannot move between data centres. If the data centre is out of stock for more than a day, the runbook `ops/move-volume.md` creates a new volume elsewhere and re-seeds it (about 40 GB download). There is no automatic cross-region failover.
 
@@ -1694,9 +1784,9 @@ A volume cannot move between data centres. If the data centre is out of stock fo
 - **Ack budget.** Slack requires an ack within 3 s; `trigger_id` for modals also expires in 3 s ([Slack interaction handling](https://docs.slack.dev/interactivity/handling-user-interaction)). Internal target: ack ≤ 1,500 ms at p99, measured and alerted (§12.1). The handler acks first, then does one indexed authorization check and one insert; every network call to RunPod, Gemini, Jev or the media store happens in a job.
 - **Cards, not `response_url`.** `response_url` is limited to 5 uses in 30 minutes, so long-running work posts a message with `chat.postMessage` and edits it with `chat.update` (Tier 3, about 50 per minute). Card updates are coalesced to at most one every 3 s per card.
 - **Socket Mode.** App-level token with `connections:write`; no public Request URL; the bot does **not** open an HTTP port (the `app.start(PORT)` call in `src/slack/bot.ts` is removed). On disconnect Bolt reconnects; the bot upserts its row in `service_heartbeats` (§5.4) every 30 s with the socket state, and the watchdog alerts through the webhook if the socket has been down for more than 2 minutes (GS4).
-- **Scopes (bot token).** `commands`, `chat:write`, `channels:history`, `groups:history` (if any `#wfdj-*` channel is private), `channels:join`, `files:read`, `files:write`, `reactions:write`, `app_mentions:read`, `users:read`. The bot joins only the six configured channels and ignores events from any other.
+- **Scopes (bot token).** `commands`, `chat:write`, `channels:history`, `groups:history` (if any `#wfdj-*` channel is private), `channels:join`, `files:read`, `files:write`, `reactions:write`, `app_mentions:read`, `users:read`. The bot joins only the six configured channels (plus Bryson creates `#wfdj-alerts` as the external dead-man webhook channel) and ignores events from any other.
 - **Slack down.** Jobs continue. Card updates fail soft and are retried by the next status change. Billing guards do not depend on Slack. `/music stop` being unavailable is covered by idle, cap and nightly rules. Alerts fall back to the dead-man monitor's email channel (its Slack post also fails when Slack is down).
-- **Free-plan limits** (90-day history) do not affect state, because nothing reads history; all state is in Neon.
+- **Free-plan limits** (90-day message history + **5 GB workspace file cap**): state lives in Neon, hydration uses R2 presigned uploads (not 100 MB Slack drops), and `#wfdj-gen` uploads only compact preview MP4s (~5–8 MB) with signed R2 download links for full WAV/MP4/stems.
 
 ---
 
@@ -1727,18 +1817,18 @@ Computed by `score_posts` for each post at horizons 24 h, 72 h and 7 d. All form
 - `E_s = shares / max(views, 1)` when saves are missing (`formula_version='v1_shares_only'`).
 - Each formula has its own baseline. They are never compared with each other.
 
-**Baseline.** For a post P on platform X and formula F: the median of E over the most recent 30 posts on X with a 72 h score under F, published before P, excluding posts with `status IN ('removed','muted')`. Exploration posts are included (they are real posts). `baseline_n` is stored. `vs_baseline_ratio = E / baseline_median`. `efficiency_percentile` is P's rank within the same set.
+**Baseline.** For a post P on platform X and formula F: the median of E over the most recent 30 posts on X with a 72 h score under F, published before P, excluding posts with `status IN ('removed','muted')`. Exploration posts are included (they are real posts). `baseline_n` is stored (along with `api_snapshot_id` and `ocr_snapshot_id` on `post_scores`). To prevent division-by-zero on small accounts where `baseline_median = 0`, compute `vs_baseline_ratio = CASE WHEN baseline_median > 0 THEN E / baseline_median ELSE NULL END` (a `NULL` ratio skips efficiency pop and yields `r_post = 0`). `efficiency_percentile` is P's rank within the same set.
 
 **Cold-start floor.** If `baseline_n < 15`, `is_pop_candidate` is never set automatically and the weekly lesson job proposes nothing from post data. Humans can still flag a pop with `/pop <post>`.
 
-**Pop trigger** (evaluated at the 72 h horizon; sets `post_scores.is_pop_candidate=true`, writes `decision_log` type `pop_trigger`, posts a card in `#wfdj-stats`):
+**Pop trigger** (evaluated at **both 72 h and 7 d horizons**, plus on any new sound-scope OCR snapshot, so slow-burn Day 5–14 virality is never missed; sets `post_scores.is_pop_candidate=true`, writes `decision_log` type `pop_trigger`, posts a card in `#wfdj-stats`):
 
 ```
-pop = baseline_n ≥ 15  AND  views_72h ≥ 1000  AND
+pop = baseline_n ≥ 15  AND  views ≥ 1000  AND
       (  vs_baseline_ratio ≥ 2.5                                   -- efficiency pop
       OR sound_velocity_ok )                                       -- fan-video pop
 sound_velocity_ok = owned sound attached AND two sound-scope snapshots ≥ 24 h apart exist in the last 96 h AND
-      (videos_latest − videos_prev) / days_between ≥ max(25, 3 × mean daily growth over the prior 7 days)
+      (videos_latest − videos_prev) / days_between ≥ max(25, 3 × COALESCE(mean daily growth over the prior 7 days, 0))
 ```
 
 Formula choice for the efficiency test: `v1_saves_share` if the post has saves at 72 h and at least 80% of its baseline posts do; otherwise `v1_shares_only`. Raw views alone never trigger. The pop card has two curator buttons: "Start Gear 2 sprint" (creates a `goals` row with horizon `week`, a `work_items` checklist: Workflow B make, finishing night, artwork, distributor upload, release date; target 7–14 days from the press) and "Not a pop". The baseline's "comments demanding the song" signal is not automated (the Display API returns counts, not text); it is what `/pop` is for. The 1–2 week clock in §1.2 starts at the button press.
@@ -1749,11 +1839,11 @@ Formula choice for the efficiency test: `v1_saves_share` if the post has saves a
 
 ### 11.3 Experiments and assignment [MVP]
 
-An experiment is a hypothesis with 2–4 variants, one of which is the control. Example: "country vocal over tech-house drop (control) versus over melodic-bass drop". Each variant carries a `plan_patch` (JSON merged into the plan: template, genre bridge, solo-window bars, drop length, and so on). Experiments are created by the curator approving a proposal from the weekly synthesis or by `/work add experiment …`; at most 3 are `active` at once.
+An experiment is a hypothesis with 2–4 variants, one of which is the control. Example: "rap vocal over `BassHouse_126` drop (control) versus over `Dubstep_140` half-time drop". Each variant carries a `plan_patch` (JSON merged into the plan: template, genre bridge, solo-window bars, drop length, and so on). Experiments are created by the curator approving a proposal from the weekly synthesis or by `/work add experiment …`; at most 3 are `active` at once.
 
 Assignment happens in `make_plan`, after retrieval:
 
-1. Eligible experiments = `active`, scope matches the plan's genre (or scope is NULL), and the brief did not pin the variable under test. Jev J4 picks one or `none` among the eligible (it judges fit to the brief, nothing else). Outage → the oldest eligible.
+1. Eligible experiments = `active`, scope matches the plan's genre (or scope is NULL), and the brief did not pin the variable under test. Jev J4 picks one or `none` among the eligible (it judges fit to the brief, nothing else). Outage → **`none`** (consistent with §7.3; avoids applying ill-fitting patches).
 2. `u = uint32(sha256(planning_session_id)[0:4]) / 2^32`. **Explore if `u < EXPLORE_RATE`** (0.175, inside the ADR's 15–20%) and an experiment was picked. Otherwise exploit: no experiment, plan uses proven and probation lessons as retrieved.
 3. If exploring: variant = the arm with the fewest assignments so far; ties broken by the next 4 bytes of the hash. Insert `experiment_assignments (subject_type='planning_session')`; set `planning_sessions.is_exploration=true`, `experiment_id`, `variant_id`; the flag is copied to `posts.is_exploration`.
 
@@ -1761,12 +1851,12 @@ Randomization comes from a hash, not from a model, so assignment cannot correlat
 
 ### 11.4 Outcomes and reward [MVP]
 
-Every `decision_log` row of type `plan` gets `decision_outcomes` rows as evidence arrives (unique per `(decision_log_id, outcome_type)`, upserted):
+Every `decision_log` row of type `plan` gets `decision_outcomes` rows as evidence arrives (unique per `(decision_log_id, outcome_type, COALESCE(post_id, nil_uuid))`, upserted so multi-platform posts never collide):
 
 | `outcome_type` | When | `score` ∈ [−1, 1] | `success` |
 | --- | --- | --- | --- |
 | `slack_grade` | Each generation grade | `r_grade = Σ w·(overall − 3)/2 / Σ w` over the latest grade per actor, w = 1.0 curator, 0.5 collaborator | curator decision = accept (or collaborator's if no curator grade) |
-| `post_24h`, `post_72h`, `post_7d` | `score_posts` | `r_post = clamp(log2(vs_baseline_ratio), −2, 2) / 2` | `vs_baseline_ratio ≥ 1.0` |
+| `post_24h`, `post_72h`, `post_7d` | `score_posts` | `r_post = −1.0` if `E = 0`; `0.0` if `baseline_median = 0`; else `clamp(log2(vs_baseline_ratio), −2, 2) / 2` | `vs_baseline_ratio ≥ 1.0` |
 
 Combined reward used by reports and by lesson evidence: `R = 0.4·r_grade + 0.6·r_post_72h` when a 72 h post score exists, else `R = r_grade`. Upstream decisions (rerank, experiment assignment) inherit the plan's outcome through `planning_session_id`. `lesson_applications.outcome_success` and `outcome_linked_at` are set from `R > 0` when the 72 h outcome lands (or from the grade if the generation is rejected and never posted).
 
@@ -1783,32 +1873,33 @@ A lesson is a short, testable statement with a scope, for example "On country-vo
 | (insert) → `candidate` | `wfdj-worker` (`lesson_synthesis`) | Proposed with ≥ 1 `lesson_evidence` row. `confidence = 0.30` |
 | `candidate` → `probation` | `wfdj-bot` | Curator presses Approve in `#wfdj-brain`. `approved_by`, `approved_at`, `confidence = 0.50`. Embedded and retrievable from now on. If the lesson names a soft rule change, the patch is **not** applied yet |
 | `candidate` → `rejected` | `wfdj-bot` | Curator presses Reject |
-| `probation` → `proven` | `wfdj-worker` (`nightly_rollup`) | Proof law below holds. `confidence = 0.80`. A `rule_patch`, if any, is applied to the soft rule (`rules.payload`, `updated_by_lesson_id`) |
+| `probation` → `proven` | `wfdj-worker` (`nightly_rollup`) | Proof law below holds. `confidence = 0.80`. A validated `rule_patch` (soft rule only, within hard ceilings), if any, saves the current `rules.payload` into `rules.previous_payload` and applies the patch (`updated_by_lesson_id`) |
 | `probation` / `proven` → `challenged` | `wfdj-worker` | A `learning_contradictions` row is opened (new evidence with opposite sign meeting the same N as the proof law's per-variant minimum), or decay takes a `proven` lesson below 0.50 |
-| `challenged` → `proven` / `retired` | `wfdj-worker` after the challenge experiment completes; or curator button | Re-test passes → `proven` (0.80); fails → `retired`, soft-rule patch reverted |
+| `challenged` → `proven` / `retired` | `wfdj-worker` after the challenge experiment completes; or curator button | Re-test passes → `proven` (0.80); fails → `retired`, soft-rule patch reverted from `rules.previous_payload` |
 | `probation` → `retired` | `wfdj-worker` | Decay below 0.20, or 90 days without reaching `proven` |
 | any → `retired` | `wfdj-bot` | Curator "Retire" |
 
-**Proof law** (`approved` → `proven` in the baseline's words). A lesson is proven only from its linked experiment:
+**Proof law** (`approved` → `proven` in the baseline's words). Evaluated **once** after conditions 1–2 are first satisfied (and then at most weekly on Sunday rather than peeking every night, with Holm–Bonferroni correction across > 1 treatment arms). A lesson is proven only from its linked experiment:
 
-1. Every variant has ≥ `min_n_per_variant` (8) posts with a 72 h score.
+1. Every variant has ≥ `min_n_per_variant` (8) posts with a 72 h score under a consistent efficiency formula (`v1_saves_share` if ≥ 80% of experiment posts have saves, else `v1_shares_only`).
 2. Those posts span ≥ 2 ISO weeks, with ≥ 3 posts per variant in each of two different weeks.
 3. Effect: median `E` of the winning variant ÷ median `E` of the control ≥ 1.25.
 4. Consistency: the winner's median beats the control's in each of the two weeks separately.
-5. One-sided Mann–Whitney U test, winner > control, p < 0.10.
+5. Non-regression on survivorship/taste: the winning variant's human accept rate and mean `r_grade` are not more than 15 percentage points / 0.25 below control (prevents a bad variant with 80% human rejections from winning on lucky survivors).
+6. One-sided Mann–Whitney U test, winner > control, Holm–Bonferroni adjusted p < 0.10.
 
-Posts made under the experiment are labelled exploration and **do** count as that experiment's evidence. "Exploration is excluded from lesson proof until N is met" means no conclusion is drawn before condition 1 holds. Observational evidence from non-experiment posts can create a `candidate` and support `probation`; it can never make a lesson `proven`. This resolves the baseline's rule that excluded from proof the only arm that tests anything. The thresholds 1.25 and 0.10 are lenient on purpose and are planning estimates; with three experiments running, expect about one false positive in ten proven lessons, which monthly challenge tests are there to catch.
+Posts made under the experiment are labelled exploration and **do** count as that experiment's evidence. "Exploration is excluded from lesson proof until N is met" means no conclusion is drawn before condition 1 holds. Observational evidence from non-experiment posts can create a `candidate` and support `probation`; it can never make a lesson `proven`. This resolves the baseline's rule that excluded from proof the only arm that tests anything. The thresholds 1.25 and 0.10 are lenient on purpose and are planning estimates.
 
 **Throughput.** Two variants × 8 posts = 16 posts per experiment. At 15–25 posts a week with 17.5% exploration, about 3–4 posts a week are experimental, so **one experiment takes 4–6 weeks**. The brain proves a handful of lessons a quarter from experiments. Grades are the faster signal and drive `candidate` and `probation` lessons within days. Do not plan on more.
 
 **Decay and confirmation** (`monthly_hygiene`, 1st of month 04:00 CT):
 
 - For each `probation` or `proven` lesson with `last_confirmed_at` older than 30 days (or NULL and `approved_at` older than 30 days): `confidence ← confidence × 0.90`. Then apply the threshold transitions in the table.
-- Confirmation (in `nightly_rollup`): each new `lesson_applications` row with `outcome_success = true` → `confidence ← min(0.95, confidence + 0.10 × (1 − confidence))`, `last_confirmed_at = now()`, `supporting_post_count += 1`, `distinct_weeks_confirmed` recomputed. `outcome_success = false` → `confidence ← confidence × 0.95`.
+- Confirmation (in `nightly_rollup`): for each `lesson_applications` row with `outcome_success IS NOT NULL AND confidence_applied_at IS NULL` (watermark prevents double-counting!), update confidence (`outcome_success = true` → `confidence ← min(0.95, confidence + 0.10 × (1 − confidence))`, `last_confirmed_at = now()`, `supporting_post_count += 1`, `distinct_weeks_confirmed` recomputed; `outcome_success = false` → `confidence ← confidence × 0.95`) and stamp `confidence_applied_at = now()`.
 - Contradiction pass: for each lesson, if the last 8 applications have ≥ 6 failures, open a `learning_contradictions` row and move to `challenged`.
 - For each `challenged` lesson without a running experiment, create a draft challenge experiment and a `work_items` row for the curator to activate it. Challenge experiments use the same exploration budget.
 
-**Weekly synthesis** (`lesson_synthesis`, Sunday 18:00 CT). The worker builds an evidence pack with SQL (per-variant medians, grade means by tag, top and bottom posts, open contradictions), calls an ops LLM through Neon AI Gateway chat (`LESSON_MODEL`; fallback `ANTHROPIC_API_KEY` direct) with a JSON schema for ≤ 5 proposals `{statement, scope_genre, evidence_refs[], suggested_experiment?, rule_code?, rule_patch?}`, validates that every `evidence_refs` id exists, inserts `candidate` lessons with `lesson_evidence`, and posts each to `#wfdj-brain` with Approve / Reject. It also posts the Sunday scoreboard (§1.6 metrics, exploration share, spend, buffer of live sounds). The job reads through `wfdj_app`; no human MCP profile is involved. An LLM failure posts the scoreboard without proposals.
+**Weekly synthesis** (`lesson_synthesis`, Sunday 18:00 CT). The worker builds an evidence pack with SQL (per-variant medians, grade means by tag, top and bottom posts, open contradictions), calls an ops LLM through Neon AI Gateway chat (`LESSON_MODEL`; fallback `ANTHROPIC_API_KEY` direct) with a JSON schema for ≤ 5 proposals `{statement, scope_genre, evidence_refs[], suggested_experiment?, rule_code?, rule_patch?}`, validates that every `evidence_refs` id exists and that any `rule_code` targets a `soft` rule whose `rule_patch` conforms to the rule's Zod schema and stays within hard ceilings, inserts `candidate` lessons with `lesson_evidence`, and posts each to `#wfdj-brain` with Approve / Reject. It also posts the Sunday scoreboard (§1.6 metrics, exploration share, spend, buffer of live sounds). The job reads through `wfdj_app`; no human MCP profile is involved. An LLM failure posts the scoreboard without proposals.
 
 **Genre cards.** `nightly_rollup` recomputes, per genre, BPM range (5th–95th percentile), key histogram and section-length medians from hydrated songs, and writes a new `genre_cards` version with `source='empirical'`, `sample_size`, and `confidence = min(0.9, 0.35 + 0.011 × sample_size)` once `sample_size ≥ 50`; below 50 the seed card stays current.
 
@@ -1851,22 +1942,22 @@ Metrics are rows, not a metrics stack: `service_heartbeats`, `gpu_sessions`, `jo
 | Post removed or muted | `posts.status` change | error | `#wfdj-ops` + `#wfdj-brain` |
 | Sound ingest slow | `submitted_to_distro` > 10 days | info | `#wfdj-brain` |
 
-Incident relay: every writer inserts `ops_incidents` with a `dedupe_key`; the watchdog polls unrelayed rows every 5 s, posts them (collapsing rows with the same `dedupe_key` within 10 minutes into one message with a count), and stamps `relayed_to_slack_at`. Pod errors therefore reach Slack in about 5–10 s without the pod holding a Slack token. `critical` incidents also DM Bryson.
+Incident relay & liveness: every writer inserts `ops_incidents` with a `dedupe_key`; the watchdog polls unrelayed rows every 5 s, posts them (collapsing rows with the same `dedupe_key` within 10 minutes into one message with a count), and stamps `relayed_to_slack_at`. Pod errors therefore reach Slack in about 5–10 s without the pod holding a Slack token. `critical` incidents also DM Bryson (`SLACK_USER_BRYSON` in `watchdog.env`). Watchdog also monitors stale `service_heartbeats` (`now() - at > 90 s` for `wfdj-bot` or `wfdj-worker` fires an alert even if `StartLimitBurst` stopped restarts) and falls back directly to `SLACK_ALERT_WEBHOOK_URL` if Neon queries fail for > 2 minutes. `wfdj-bot` exports an in-memory 1 h ack-latency ring buffer in `service_heartbeats['wfdj-bot'].detail.ack_p99_1h_ms`.
 
-### 12.2 Deploy and rollback [MVP]
+### 12.2 Deploy, rollback and MVP CI [MVP]
 
-Deploy script `ops/deploy.sh` (run as `bryson`, uses sudo for the last steps): `git fetch` → checkout the tag into `/opt/wfdj/releases/{sha}` → `npm ci && npm run build && npm test` → run migrations (direct connection) → `sudo render-env.sh` → flip the `/opt/wfdj/app` symlink → `systemctl restart wfdj-bot wfdj-worker wfdj-watchdog` → wait for three fresh `service_heartbeats` within 60 s → post the version in `#wfdj-ops`. If heartbeats do not appear: flip the symlink back, restart, alert (GS3). Migrations are forward-only and additive, so the previous code runs against the newer schema; a migration that cannot meet that rule ships in two releases. The last 5 releases are kept. Deploys are refused while a GPU session is active unless `--force`.
+Deploy script `ops/deploy.sh` (run as `bryson` with an exclusive lockfile, uses pinned `sudoers` only for `/usr/local/sbin/wfdj-render-env` and `systemctl restart wfdj-*`): `git fetch` → checkout the tag into `/opt/wfdj/releases/{sha}` → `npm ci && npm run build && npm test` → run migrations (direct connection) → `sudo /usr/local/sbin/wfdj-render-env` → flip the `/opt/wfdj/app` symlink → `systemctl restart wfdj-bot wfdj-worker wfdj-watchdog` (each unit drains cleanly on `SIGTERM` within 60 s) → wait for three fresh `service_heartbeats` within 60 s → post the version in `#wfdj-ops`. If heartbeats do not appear: flip the symlink back, restart, alert (GS3), prune failed release dir. Migrations are forward-only and additive, so the previous code runs against the newer schema; a migration that cannot meet that rule ships in two releases. The last 5 releases are kept. Deploys are refused while a GPU session is active unless `--force`.
 
-Pod image: built and pushed by `pod/build.sh` with the git sha as tag; the RunPod template is updated to the new tag by API; the next session uses it. Rollback = point the template at the previous tag.
+Pod image: built on Bryson's dev machine or GitHub Actions via `pod/build.sh`, pushed to **GHCR** (`ghcr.io/<T8>/wfdj-pro6000-qwen-dsh:<git_sha>`) with the git sha as tag; the RunPod template is updated to the new tag by API; the next session uses it. Rollback = point the template at the previous tag.
 
-CI **[Scale]**: GitHub Actions running typecheck, unit tests, migration dry-run against a Neon branch, and the E9 retrieval eval.
+**Minimal CI [MVP] (Amendment #11 approved 2026-12-01):** GitHub Actions runs on every push/PR: `npm run typecheck`, `vitest` unit/stub tests, Postgres 16 + `pgvector` container running `0001`–`0018` + AC7/AC11–AC14 role/RLS/append-only SQL tests, Python `pytest`/`ruff`, cross-language `contracts/` JSON Schema + `DAW7` TS/Python theory parity checks, and the **F-016 security test** verifying zero banned Lua/shell/path tools remain in `pod/vendor/`. (Neon branch dry-run & full E9 retrieval eval join in SC12.)
 
 ### 12.3 Backup and disaster recovery [MVP]
 
 | Asset | Protection | RPO | RTO | Drill |
 | --- | --- | --- | --- | --- |
-| Neon database | Neon instant restore: history retention set to 7 days (Launch plan maximum; default is 1 day and must be raised) ([Neon plans](https://neon.com/docs/introduction/plans)). Plus `backup_dump` nightly: `pg_dump --format=custom` of the whole database, encrypted with `age` to Bryson's public key, uploaded to `backups/{date}/` in the private shared drive; 35 daily and 12 monthly kept | 24 h worst case (dump); minutes within the 7-day window | 1 h | Quarterly: restore the latest dump into a Neon branch, run row-count and checksum queries against the append-only tables, record the result as a `work_items` row |
-| Media store | Shared Drive (Google-managed durability; Drive trash 30 days). Purchased masters can be re-downloaded from the vendor. Approved generations and owned elements are also kept on Bryson's own machine by a weekly Drive sync | 0 for Drive failures short of account loss | hours | Yearly: restore one generation folder from the local copy |
+| Neon database | Neon instant restore: history retention set to 7 days (Launch plan maximum; default is 1 day and must be raised) ([Neon plans](https://neon.com/docs/introduction/plans)). Plus `backup_dump` nightly: `pg_dump --format=custom --enable-row-security` over **`DATABASE_URL_APP_DIRECT`** (bypasses PgBouncer and handles RLS tables cleanly), encrypted with `age -r $BACKUP_AGE_PUBLIC_KEY` to Bryson's public key, uploaded to `r2://wfdj-private/backups/{date}/`; 35 daily and 12 monthly kept | 24 h worst case (dump); minutes within the 7-day window | 1 h | Quarterly: restore the latest dump into a Neon branch, run row-count and checksum queries against the append-only tables, record the result as a `work_items` row |
+| Media store | Cloudflare R2 (`wfdj-media` + `wfdj-private`, 11-nines durability, lifecycle rules). Purchased masters can be re-downloaded from the vendor. Approved generations and owned elements are synced weekly to Bryson's own machine via `rclone` | 0 for R2 failures short of account loss | hours | Yearly: restore one generation folder from the local copy |
 | Secrets | 1Password is the source; nothing on `ttt-ci` is unique | 0 | 30 min | Part of the rebuild drill |
 | Code and templates | GitHub; pod templates and JSFX in the repo | 0 | — | — |
 | `ttt-ci` | Rebuild from `ops/bootstrap.sh` + 1Password + GitHub. No state lives only on the host: cache is disposable and `/var/lib/wfdj/media` is staging that is uploaded within the same job | 0 | 2 h | Twice a year: rebuild on a throwaway VPS, deploy, run the smoke suite |
@@ -1900,21 +1991,24 @@ Planning estimates at published prices on 2026-12-01. `cost_daily` records actua
 
 | Item | Basis | Monthly estimate |
 | --- | --- | --- |
-| GPU | $2.69/h × 1.5 h/day × 30 | $121 (hard cap $300, OQ-02) |
+| GPU | $2.69/h × 2.0–3.0 h/day (realistic incl. tuning/retries) × 30 | $160–245 (hard cap $300, OQ-02) |
 | Network volume | 250 GB × $0.07 | $17.50 |
 | Neon | Launch plan, small always-on compute, 7-day history, < 5 GB | $20–40 |
 | Gemini embeddings | Text $0.20 and audio $6.50 per 1M tokens. About 1,000 audio slices × 60 s ≈ $10; text negligible | $10–15 |
 | Gemini OCR | About 120 screenshots | < $2 |
 | Jev via Gateway | About $0.04 per 1M input tokens; about 150 calls × 20K tokens/day | < $5 |
 | Ops LLM (weekly synthesis) | 4–5 runs | < $5 |
-| Google Workspace | One Business Starter seat for the Shared Drive | $7–9 |
+| Media store (Cloudflare R2) | ~200 GB stored, zero egress (Amendment #1 approved) | $3–5 |
+| 1Password (Service Account / Env) | Required for headless secret rendering | $3–20 |
 | Hostinger VPS | Existing | existing |
-| Dead-man monitoring | Free tier | $0 |
-| Slack | Free plan is sufficient (state is in Neon) | $0 |
-| Distributor | DistroKid yearly plan | $2–4 |
-| SoundCloud Artist Pro | Required for API app registration | per current plan price |
+| Dead-man monitoring | Free tier (healthchecks.io → `#wfdj-alerts`) | $0 |
+| Slack | Free plan (5 GB cap protected by R2 presigned uploads + compact previews) | $0 |
+| Distributor (DistroKid) | Musician Plus + Social Media Pack add-ons | $4–13 |
+| SoundCloud Artist Pro | Required for API app registration | $12–16 |
+| Music purchasing ("hydration") | Beatport/Bandcamp lossless tracks (~30–60 tracks/mo steady state) | $50–150 |
 | REAPER | One-time $60 (discounted licence applies below $20,000/year revenue) | one-time |
-| **MVP total** | | **about $190–240 per month** plus SoundCloud |
+| Entertainment lawyer (OQ-13) | Pre-Gear 2 review (one-time) | $500–2,000 one-time |
+| **MVP total (all-in realistic)** | Infra ~$240–360 + music purchases $50–150 | **about $280–450 per month** |
 | [Scale] Chartmetric API | Separate API subscription from $350/month ([Chartmetric API plans](https://chartmetric.com/plans/api)); Soundcharts is a lower-cost alternative | $250–350 |
 
 Cost per Gear 1 clip at about 12 minutes of GPU per make including boot share: about $0.55. Booting costs about 5 minutes ($0.22) each session, so batching makes into one session matters more than any other optimization. Community Cloud at $1.69/h is not used: network volumes are Secure Cloud only.
@@ -1931,14 +2025,15 @@ This section states constraints the system enforces. It is not legal advice. DEF
 - Platforms may remove or mute such posts and ban repeat infringers. TikTok publishes no strike count ([TikTok copyright policy](https://www.tiktok.com/legal/page/global/copyright-policy/en)). YouTube strikes expire after 90 days and three mean termination ([YouTube](https://support.google.com/youtube/answer/2814000)).
 - TikTok Business accounts are limited to the Commercial Music Library ([TikTok](https://ads.tiktok.com/help/article?aid=10005905)). Gear 1 therefore requires a personal or creator account. DEFAULT (OQ-11).
 - System rules: Gear 1 outputs are always `research_only`; they are never sent to a distributor (the `/sound add` and release handlers refuse any generation or element that is not `commercial_clear`); never uploaded to Mixcloud as tracks; never used in paid ads; clip length ≤ 45 s.
-- **Strike governor.** `posts.status` changes to `removed` or `muted` are counted per platform. 2 in a rolling 90 days → the bot pauses delivery of Gear 1 clips for that platform (gate result "Hold: strike review") until the curator runs `/ops strikes clear <platform>` with a note. 1 → warning. DEFAULT thresholds (OQ-14).
+- **Strike governor & artist/label denylist.** `posts.status` changes to `removed` or `muted` are counted per platform. 2 in a rolling 90 days → the bot pauses delivery of Gear 1 clips for that platform (gate result "Hold: strike review") until the curator runs `/ops strikes clear <platform>` with a note. 1 → warning. Maintain a curator-editable `rules` denylist (`soft.rightsholder_denylist`) of high-enforcement artists/labels excluded from `make_plan` so a batch of clips from one aggressive rightsholder cannot trigger simultaneous strikes. DEFAULT thresholds (OQ-14).
 - Takedown SOP on the removal card: do not repost the same audio; do not file a counter-notice without legal advice; mark the borrowed song `metadata.do_not_use=true` (planning excludes it).
-- Purchased files are bought for DJ use. Buying a download does not grant the right to separate stems, make derivative works or post them. The system records `master_source` so provenance is clear; it does not make the use licensed.
+- Purchased files are bought for DJ use. Buying a download does not grant the right to separate stems, make derivative works or post them. Sending copyrighted audio slices to Gemini API (even on the paid tier, A-15) is included in the OQ-13 legal review alongside A-17. The system records `master_source` so provenance is clear; it does not make the use licensed.
 
 ### 14.2 Gear 2 (owned material)
 
-- Everything in a release is `commercial_clear`: MIDI and synthesis from Surge XT (the GPL covers the software, not its output), `sfizz` with instruments whose licence allows commercial use, the user's own recordings, and samples used inside a production under their pack licence. Bare sample loops cannot be the owned element (`hard.owned_element_originality`).
-- Tools tagged `research_only` never contribute audio to a release: Essentia models (CC BY-NC), CLAP checkpoints (no licence), the RoFormer checkpoint (no stated licence; it is an analysis tool that produces stems of borrowed songs, which are already `research_only`), RMVPE (unclear), mastering references.
+- Everything in a release is `commercial_clear`: MIDI and synthesis from Surge XT / Vital (GPL covers the software, not its audio output), `sfizz` with commercial-clear instruments, LSP/Airwindows FX, the user's own recordings, and samples used inside a production under their pack licence. Bare sample loops cannot be the owned element (`hard.owned_element_originality`).
+- **Viral-vocal replacement playbook:** If a Gear 1 mashup pops primarily because of a borrowed vocal + Bryson's bass drop, the Gear 2 sprint checklist explicitly includes keeping the original bass drop/hook while recording or commissioning an original vocal topline (or clearing the interpolation) rather than releasing borrowed audio.
+- Tools tagged `research_only` never contribute audio to a release: Essentia models (CC BY-NC), CLAP checkpoints (no licence), the RoFormer checkpoint (no stated licence; it is an analysis tool that produces stems of borrowed songs, which are already `research_only`), RMVPE (unclear). Commercial mastering references used by `matchering` extract only spectral/RMS transfer curves (no audio samples mixed); confirm comfort with entertainment counsel (OQ-13).
 - `T9` (personal versus Helium Solutions) decides the `releases.billing_entity` and who signs distributor agreements. OQ-16.
 - Composition registration (PRO, MLC) for originals is a manual task on the Gear 2 sprint checklist.
 
@@ -1985,11 +2080,11 @@ Component backlogs with their done-when criteria:
 | ID | Component | Done when |
 | --- | --- | --- |
 | CP1 | Host wipe and baseline | Old stacks gone; packages of §10.1 installed; chrony synced |
-| CP2 | Users, paths, slices | Users, groups, directories, `wfdj.slice` and user-slice limits active; `bryson` not in group `wfdj` |
-| CP3 | Secrets rendering | `render-env.sh` writes three `0600 root:root` files from 1Password with a service account; `sudo -u grayson cat /etc/wfdj/*.env` fails (AC2) |
-| CP4 | systemd trio | Units enabled with hardening and `OnFailure`; survive reboot; missing required env is a fatal, named error |
+| CP2 | Users, paths, slices | Separate service UIDs (`wfdj-bot`, `wfdj-worker`, `wfdj-watchdog`), directories, static `/usr/local/sbin/wfdj-render-env`, `wfdj.slice` and user-slice limits active; `bryson` not in any service group |
+| CP3 | Secrets rendering | `/usr/local/sbin/wfdj-render-env` writes four `0600 root:root` files (`bot/worker/watchdog/alert.env`) from 1Password with a service account; `sudo -u grayson cat /etc/wfdj/*.env` fails (AC2) |
+| CP4 | systemd trio | Units enabled with separate UIDs, hardening, `TimeoutStopSec=60` `SIGTERM` drain, and `OnFailure`; survive reboot; missing required env is a fatal, named error |
 | CP5 | Cache hygiene | `cache_prune` enforces TTLs and the 10 GB budget; low-disk stop works |
-| CP6 | Media store | Upload and download of a 300 MB file through `MediaStore` with both service accounts; pod account cannot read `datasets/` |
+| CP6 | Media store | Upload, download, and presigned `PUT`/`GET` of a 300 MB file through R2 `MediaStore` (`wfdj-media` + `wfdj-private`); pod receives short-lived presigned URLs only and has zero standing R2 keys |
 | CP7 | Deploy and rollback | `deploy.sh` flips a release and rolls back automatically when heartbeats are missing |
 | CP8 | Alerts and relay | Every alert in §12.1 fires in a test; pod incident reaches Slack in ≤ 15 s |
 | CP9 | Rotation rehearsal | Slack and RunPod keys rotated by the §12.4 procedure with no lost jobs |
@@ -2019,44 +2114,44 @@ Component backlogs with their done-when criteria:
 | RP1 | v2 client | Create, get, list, terminate, tag; scoped key; adopt-by-name on retry |
 | RP2 | Single-active lock and state machine | Concurrent `/music start` yields one pod; every transition of §10.4 has a test with a RunPod stub |
 | RP3 | Reconciler | Kills a stray `wfdj-studio-*` pod after the grace period; spares mid-create, seed and untagged pods |
-| RP4 | Readiness and timeouts | Provision 180 s, health 300 s, stock retry 30/60/120 s; failures free the lock and update the card |
-| RP5 | Idle, cap, nightly, DST | Idle pause requires progress; extend limit; boundary computed for both DST nights in tests |
-| RP6 | Dollar caps and `/budget` | Refusal at cap; 80% alert; override time-boxed |
-| RP7 | Pod image | Boots vLLM, REAPER, proxy, pod-worker under the two-user model; `studio` cannot read `/run/wfdj` |
-| RP8 | Pod guard | Self-terminates on uptime, lost heartbeat and boundary in a test session (A-14) |
+| RP4 | Readiness and timeouts | Provision 420 s (above 210 s stock retry), health 300 s, stock retry 30/60/120 s with atomic `status='starting'` guard; failures free the lock and update the card |
+| RP5 | Idle, cap, nightly, DST | Idle pause requires progress; extend limit; boundary computed for both DST nights in tests; empty drain stops immediately |
+| RP6 | Dollar caps and `/budget` | Refusal at cap (including live accrued active-session cost); 80% alert; override time-boxed |
+| RP7 | Pod image | Lean image + `/workspace` cache; boots vLLM, REAPER, proxy, pod-worker under **3-UID model** (`wfdjsvc`/`reaperd`/`studio`); `studio` cannot read `/run/wfdj`, `/home/reaperd`, or `/studio/scratch/bridge` |
+| RP8 | Pod guard | `runpodctl` present; self-terminates on uptime, lost heartbeat file, and `NIGHTLY_BOUNDARY_AT` in a test session (A-14) |
 | RP9 | Prepaid ceiling | Auto-recharge off; balance target documented; zero-balance behaviour observed once deliberately with a $5 balance |
 
 **DAW — agent DAW surface**
 
 | ID | Component | Done when |
 | --- | --- | --- |
-| DAW1 | Headless REAPER | A-11 tests pass; render of a template at ≥ 5× real time |
-| DAW2 | Bridge | Heartbeat, dispatch table, atomic request/response; no Lua-source verb |
-| DAW3 | Proxy and CLI | Verb table of §8.4; exit codes; path jail; undo wrap; budgets |
-| DAW4 | Gate flow | Request row → Jev → Slack ask → decision; deny on outage and on timeout |
-| DAW5 | Agent Manual 00–09 | Each chapter meets §8.9; synced to `playbooks`; embedded |
-| DAW6 | Templates and JSFX | Five templates plus `Master_Finalize`; JSFX tests pass |
-| DAW7 | Theory check | Every rule of §8.3 has passing and failing fixtures; TS and Python agree on key and tempo cases |
-| DAW8 | Mastering | A-18 test passes on three fixture premasters |
-| DAW9 | Audio QA | Each check has a failing fixture that it catches |
-| DAW10 | Golden paths | GP1–GP6 pass on a real pod |
+| DAW1 | Headless REAPER | A-11 tests pass under UID `reaperd`; render of a template (`RENDER_TAILFLAG=0`) at ≥ 5× real time |
+| DAW2 | Bridge | Heartbeat, vendored stripped MCP / dispatch table, atomic request/response; CI verifies zero Lua/shell/path tools (F-016) |
+| DAW3 | Proxy and CLI | Extended verb table of §8.4 (incl. `duplicate`/`loop`/`bounce`/`reverse`/`meter`); exit codes; path jail; undo wrap; budgets |
+| DAW4 | Gate flow | Request row → independent `wfdj-worker` loop → Jev J8 → Slack ask → decision (with pod `progress_at` heartbeats); deny on outage and timeout |
+| DAW5 | Agent Manual 00–09 | Each chapter meets §8.9 (126/140/150 BPM half-time & triplet maps); synced to `playbooks`; embedded |
+| DAW6 | Templates and JSFX | **Four templates** (`BassHouse_126`, `Dubstep_140` w/ kick+snare sidechain, `TechHouse_126`, `OpenFormat_Mashup`) plus clipper/limiter `Master_Finalize`; JSFX tests pass |
+| DAW7 | Theory check | Every rule of §8.3 (incl. Phrygian/D1/legato) has passing and failing fixtures; CI proves TS and Python agree on key and tempo cases |
+| DAW8 | Mastering | A-18 test passes on three bass-music fixture premasters at per-lane LUFS targets |
+| DAW9 | Audio QA & Critic | Each check (incl. `DRUMS_BUS` exclusion on single-bass, `Lead_Vocal_Stem` solo, Crest/PSR, active-track non-silence) has a failing fixture that it catches; draft audio-critic report verified |
+| DAW10 | Golden paths | GP1–GP6 pass on a real pod (plus Workflow B & C fixture smoke) |
 
 ### 15.2 MVP acceptance checklist
 
 All must be true on the production stack.
 
-- [ ] **Schema.** `0001`–`0018` applied through the runner; `schema_migrations` complete; restore window set to 7 days.
-- [ ] **Roles.** AC7: `wfdj_music` cannot run DDL, cannot insert `jobs`, cannot read `oauth_tokens` or Slack tables. AC11: `wfdj_readonly` cannot read `oauth_tokens`, `soundcloud_accounts`, `embeddings`. AC12: `UPDATE` or `DELETE` on each append-only table fails for every role. AC13: `wfdj_music` cannot update a `jobs` row with `run_on='ttt-ci'`. AC14: `wfdj_music` cannot update `songs.progression_status`.
-- [ ] **Access.** AC2: `grayson` cannot read any env file. TS2: a crew device cannot SSH to the pod and nothing listens on the pod's tailnet address at port 8000. TS8: owner SSH uses check mode. Crew cannot SSH as `bryson`.
-- [ ] **Authorization.** A third Slack user is denied every command; Grayson is denied each curator-only action in §3.3.
-- [ ] **Progression.** Playlist add → card → grade → library → text search finds it. Accept inserts no GPU work. Hydration file → pending job → next session produces five stems, beat grid, sections with at least one heuristic or human `drop` on an EDM fixture, key with confidence, slices with `audio_ready`.
-- [ ] **Plan.** A brief with nothing usable is blocked before any GPU spend. Jev outage produces a confirm prompt, and RRF results after confirmation. E9 recall@8 ≥ 0.70.
-- [ ] **Create.** GP1–GP6 pass. A Gear 1 make from a real brief ends `succeeded` with both masters, QA report, `clip_elements`, and `commercial_track='research_only'`. A Gear 2 make refuses a non-clear asset. Throughput ≥ 100 tok/s recorded (or the shortfall recorded as an accepted deviation by Bryson).
-- [ ] **Package.** Held clip shows no file; `/sound live` releases it; curator override is logged. "Mark posted" creates the post; the nightly pull attaches API stats; a screenshot adds saves; a 72 h score appears.
-- [ ] **Billing safety.** Demonstrated in `#wfdj-ops`, each with a session id: idle stop; hung-job stop (heartbeat without progress); stale `starting` cleanup; orphan kill; hard cap (with the cap temporarily set to 10 minutes); nightly boundary (with a test boundary); budget refusal; verified terminate; pod-guard self-termination with the watchdog stopped; dead-man alert received.
-- [ ] **Learning.** A graded and posted generation has `decision_outcomes` rows for grade and 72 h; a synthetic experiment reaches `proven` only when the proof law holds and fails each condition separately in tests; decay moves a stale lesson; Sunday scoreboard posts.
-- [ ] **Operations.** Deploy with automatic rollback shown once; backup restored once; one rotation done; every §12.1 alert has fired in a test.
-- [ ] **Legal controls.** Strike governor pauses delivery after two simulated removals; a Gear 1 generation cannot be attached to `/sound add`.
+- [ ] **Schema & CI.** `0001`–`0018` applied through the checksummed runner; `schema_migrations` complete; Neon restore window set to 7 days; minimal GitHub Actions CI green (incl. F-016 vendored MCP tool audit and `DAW7` TS/Py parity).
+- [ ] **Roles.** AC7: `wfdj_music` cannot run DDL, cannot insert `jobs` or `generations`, cannot set `generations.status='approved'`, cannot read `oauth_tokens` or Slack tables. AC11: `wfdj_readonly` cannot read `oauth_tokens`, `soundcloud_accounts`, `embeddings`. AC12: `UPDATE` or `DELETE` on each append-only table fails for every role. AC13: `wfdj_music` cannot update a `jobs` row with `run_on='ttt-ci'`. AC14: `wfdj_music` cannot update `songs.progression_status`.
+- [ ] **Access.** AC2: `grayson` cannot read any env file; sibling `ttt-ci` service UIDs cannot read each other's env files; pod `studio` cannot read `/run/wfdj`, `/home/reaperd`, or `/studio/scratch/bridge`; `dsh` built-in bash/fs tools disabled. TS2: a crew device cannot SSH to the pod and nothing listens on the pod's tailnet address at port 8000. TS8: owner SSH uses check mode. Crew cannot SSH as `bryson`.
+- [ ] **Authorization.** A third Slack user is denied every command; Grayson is denied each curator-only command and spend-override button in §3.3.
+- [ ] **Progression.** Playlist add → card → grade → library → text search finds it. Accept inserts no GPU work. R2 presigned hydration → pending job → next session produces five stems, beat grid, sections with at least one heuristic or human `drop` on a bass-music fixture, key with confidence, slices with `audio_ready`.
+- [ ] **Plan.** A brief with nothing usable is blocked before any GPU spend. Jev outage produces a curator confirm prompt, and RRF results after confirmation. Both text and audio vector legs return results independently. E9 recall@8 ≥ 0.70.
+- [ ] **Create.** GP1–GP6 pass. A Gear 1 make (Workflow A) ends `succeeded` with both masters, QA + audio-critic report, `clip_elements`, and `commercial_track='research_only'`. A Gear 2 make (Workflow B w/ `stems.zip`) and Sound Edit (Workflow C) succeed with `commercial_track='commercial_clear'` and refuse any non-clear asset. Throughput ≥ 100 tok/s recorded over a ≥ 128-token warmup decode (or shortfall recorded as an accepted deviation by Bryson).
+- [ ] **Package.** Held clip shows no file; `/sound live` enqueues `deliver_generation` and releases compact preview MP4 + signed R2 links; curator override is logged. `video_prep` renders WhisperX kinetic captions + safe `textfile=` + `action_ms` alignment. "Mark posted" creates the post; nightly pull attaches API stats; screenshot OCR adds saves; 72 h score appears.
+- [ ] **Billing safety.** Demonstrated in `#wfdj-ops`, each with a session id: idle stop; hung-job stop (heartbeat without progress); stale `starting` cleanup; orphan kill; hard cap (with cap temporarily set to 10 minutes); nightly boundary (test boundary + empty drain immediate stop); budget refusal (incl. live accrued spend); verified terminate; pod-guard self-termination with watchdog stopped; dead-man alert received in `#wfdj-alerts`.
+- [ ] **Learning.** A graded and posted generation has `decision_outcomes` rows for grade and 72 h; synthetic experiment reaches `proven` only when all 6 Proof Law conditions hold and fails each condition separately in tests; `confidence_applied_at` prevents double-counting; decay moves a stale lesson; `export_dataset` produces a valid checksummed JSONL package in `r2://wfdj-private/datasets/`; Sunday scoreboard posts.
+- [ ] **Operations.** Deploy with automatic rollback shown once; `backup_dump` (direct conn + `--enable-row-security`) restored once; one secret rotation + `WFDJ_TOKEN_ENC_KEY` re-encryption verified; `cache_prune` low-disk stop verified; every §12.1 alert (incl. stale heartbeat and Neon-down webhook fallback) has fired in a test.
+- [ ] **Legal controls.** Strike governor pauses delivery after two simulated removals; artist/label denylist blocks planning; a Gear 1 generation cannot be attached to `/sound add`.
 
 ### 15.3 Scale roadmap
 
@@ -2073,7 +2168,7 @@ All must be true on the production stack.
 | SC9 | Chartmetric or Soundcharts feeds for sound counts and Spotify listeners |
 | SC10 | ScaleDown Compress / Extract (C1–C3); Jev Scale call sites; `lakebase_text` BM25 |
 | SC11 | Crowd judging with `actor_type='crowd'` kept separate; chart trend radar and shopping list (stubs exist in `0008`); Qdrant only if Neon ANN latency fails |
-| SC12 | Separate service UIDs; CI pipeline; R2 media store if approved |
+| SC12 | Neon-branch CI dry-run + full E9 CI eval; optional Google Drive fallback sync (separate service UIDs, minimal CI, and R2 media store promoted to MVP in v2.1) |
 
 ### 15.4 Twelve-month stage plan
 
@@ -2102,9 +2197,9 @@ Weekly human time is about 5 h of Slack work plus two studio nights and a play-o
 
 ### 15.5 Accounts and human prerequisites (M0)
 
-T1 artist name and handles · T2 Tailscale logins · T3 tailnet name · T4 Slack team, six channel ids, two user ids · T5 SoundCloud playlist id · T6 SoundCloud OAuth redirect URL · T7 Neon region (and Gateway availability in it) · T8 GitHub owner · T9 release entity · T10 REAPER licence · T11 nightly stop hour (default 02:00 America/Chicago).
+T1 artist name and handles · T2 Tailscale logins · T3 tailnet name · T4 Slack team, six bot channel ids + `#wfdj-alerts`, two user ids · T5 SoundCloud playlist id · T6 SoundCloud OAuth redirect URL · T7 Neon region (and Gateway availability in it) · T8 GitHub owner · T9 release entity · T10 REAPER licence · T11 nightly stop hour (default 02:00 America/Chicago).
 
-Also required and not in T1–T11: SoundCloud Artist Pro subscription; TikTok developer app; Google Workspace seat with two shared drives and two service accounts; RunPod account with prepaid balance and a scoped key; 1Password service account; Gemini API key on a paid tier; distributor account; dead-man monitoring account; Tailscale OAuth client for key minting. Agents use placeholders from `.env.example` until these exist and never invent production identifiers.
+Also required and not in T1–T11: SoundCloud Artist Pro subscription; TikTok developer app; **Cloudflare R2 account with `wfdj-media` and `wfdj-private` buckets + scoped API token**; RunPod account with prepaid balance, scoped key, and GHCR registry credentials (if private); 1Password service account; Gemini API key on a paid tier; DistroKid account; dead-man monitoring account (`healthchecks.io` → `#wfdj-alerts`); Tailscale OAuth client for single-use studio key minting. Agents use placeholders from `.env.example` until these exist and never invent production identifiers.
 
 ---
 
@@ -2140,7 +2235,7 @@ Build may proceed on an assumption only after its test passes, or with the state
 
 | ID | Assumption | Test that must pass | Fallback if it fails |
 | --- | --- | --- | --- |
-| A-01 | A TikTok video posted with the Official Sound selected in the editor, at 0–10% added-sound volume over the clip's own audio, is listed under that sound and counted | Post 3 test clips to the real account with a live sound at 0%, 5% and 10%; after 48 h each appears on the sound page and the sound's video count rose by 3 | Raise added-sound volume until listed; if none work, redesign the reveal so the Official Sound itself plays audibly during the solo window, and rely on fingerprint linking plus distributor manual matching |
+| A-01 | A TikTok video posted with the Official Sound selected in the editor, at 1–5% added-sound volume over the clip's own audio (including a realistic major-label borrowed vocal stem), is listed under that sound and counted without ACR hijack/mute | Post 3 test clips (including ≥ 1 with a real borrowed vocal) to the real account with a live sound at 0%, 2%, and 5%; after 48 h each appears on the sound page, stays unmuted, and the sound's video count rises | Raise added-sound volume until listed; if borrowed vocals trigger ACR hijack, redesign the reveal so the Official Sound plays audibly during the solo window and test alternate vocal treatments |
 | A-02 | A 62–90 s release is accepted by the distributor and appears as a TikTok sound | First hand-made sound edit goes live | Lengthen to ≥ 1:16 or to the distributor's stated minimum |
 | A-03 | Inbound SSH over Tailscale works to a userspace-networking node in a RunPod pod | From an owner device, `tailscale ssh studio@wfdj-music` during a test session | Break-glass through the RunPod web terminal (owner only) |
 | A-04 | The owner's token can read a private playlist's tracks via `GET /playlists/{id}` and write with `PUT` | Scripted read and append against the real playlist | Make the playlist unlisted-public; or drop the poller and use `/review add` only |
@@ -2154,11 +2249,15 @@ Build may proceed on an assumption only after its test passes, or with the state
 | A-11b | A vendored open-source REAPER MCP server (§8.4 candidates) runs headless on Linux, can be stripped of all code/script/path-executing tools, and covers most WR verbs | Spike SP-REAPER: the five-point selection gate in §8.4 | Hand-written `wfdj_bridge.lua` dispatch table (§8.4) |
 | A-12 | Deconstruct takes ≤ 3 min per 4-minute song on the pod | Time 10 songs | Raise the per-song deadline; lower the per-session batch cap |
 | A-13 | The TikTok Display API can be used for the account's own videos (sandbox or reviewed app), with the listed scopes | OAuth as the account; `video/list` returns counts for known posts | OCR and manual entry only |
-| A-18 | The mastering chain (Matchering without limiter → REAPER normalize) lands within tolerance without audible pumping | Three fixture premasters; QA passes; Bryson signs off by ear against the references | Insert ReaLimit before normalize with a fixed ceiling; or lower the club target |
-| A-14 | A pod can terminate itself with the credential RunPod injects, and that credential cannot act on other resources | In a test session, run the pod guard's command; confirm the pod is gone and billing stopped; try to list other pods with the same credential and expect denial | Guard kills PID 1 and vLLM so the pod idles at minimum power, and relies on layers 1, 2 and 5; shorten the prepaid balance target |
-| A-15 | The Gemini API tier in use does not use submitted audio for product improvement | Read the current terms for the paid tier; record the clause | Send only text descriptors, not audio, to Gemini |
+| A-14 | A pod can terminate itself via `runpodctl remove pod` with the credential RunPod injects, and that credential cannot act on other resources | In a test session, run the pod guard's command; confirm the pod is gone and billing stopped; try to list other pods with the same credential and expect denial | Do NOT rely on killing vLLM (RunPod bills by allocation, so idle pods still cost $2.69/hr!). Lower the prepaid balance ceiling to $30 and add an external serverless cron (e.g. Cloudflare Worker) calling RunPod v2 `terminate` if `healthchecks.io` detects `ttt-ci` silence |
+| A-15 | The Gemini API tier in use does not use submitted audio for product improvement | Read the current terms for the paid tier; record the clause (and include in OQ-13 review) | Send only text descriptors, not audio, to Gemini |
 | A-16 | Neon `hnsw.iterative_scan` is available (pgvector ≥ 0.8) and the pooled endpoint supports the queue pattern | `SELECT extversion FROM pg_extension WHERE extname='vector'`; concurrency test with two workers claiming 1,000 jobs with no double claim | Over-fetch (K × 4) and filter in SQL; use the direct endpoint for workers |
 | A-17 | Purchased-download terms (Beatport, Bandcamp, pools) and SoundCloud API terms permit the uses in §6.1 and §6.3 as designed | Lawyer review (OQ-13) | Restrict Gear 1 sources to material with written permission |
+| A-18 | The bass-music mastering chain (Matchering without limiter → `Master_Finalize` soft-clipper + LSP Limiter / ReaLimit + REAPER normalize) lands within per-lane LUFS tolerance without audible pumping | Three bass-music fixture premasters (`BassHouse_126`, `Dubstep_140`, `TechHouse_126`); QA passes; Bryson signs off by ear against references | Tune clipper drive / lower lane LUFS target by 1 LU |
+| A-19 | Cloudflare R2 presigned `PUT`/`GET` URLs handle 400 MB lossless masters and pod artifact transfers reliably with zero standing pod credentials | Upload/download 300 MB file via presigned URL from `ttt-ci` and a RunPod test pod; verify `wfdj-private` is unreachable | Fall back to `MEDIA_STORE_DRIVER=gdrive` on Workspace Business Standard (2 TB) |
+| A-20 | RunPod REST v2 (`https://api.runpod.io/v2`) supports pod create, list, tag, and `action: terminate` with scoped API keys as documented | Spike script creates, tags, polls, and terminates a cheap pod on REST v2 and verifies 404 after terminate | Pin exact verified REST v2 / GraphQL endpoint path in `RunPodClient` |
+| A-21 | Lean Docker image pull + network-volume weight load + cached vLLM startup completes within `RUNPOD_HEALTH_TIMEOUT_SEC` (300 s) | Time 3 cold pod starts on RTX PRO 6000 with `/workspace/cache` populated | Trim image layers further; raise `RUNPOD_HEALTH_TIMEOUT_SEC` to 420 s |
+| A-22 | 1Password Service Account + Environments CLI ≥ 2.41 renders all 4 `/etc/wfdj/*.env` files headlessly on Ubuntu LTS | Run `/usr/local/sbin/wfdj-render-env` on `ttt-ci` with no interactive session | Use `op inject` with explicit `op://WorldFamousDJ/...` secret references |
 
 ---
 
@@ -2169,6 +2268,7 @@ One registry for `.env.example`, `src/config.ts` (zod), the three env files and 
 | Variable | Default / example | Svc | Notes |
 | --- | --- | --- | --- |
 | **`DATABASE_URL`** | pooled URL, role `wfdj_app` | B W D | `sslmode=require` |
+| **`DATABASE_URL_APP_DIRECT`** | direct URL, role `wfdj_app` | W | Direct Neon endpoint for `backup_dump` (`pg_dump --enable-row-security`). New |
 | **`DATABASE_URL_DIRECT`** | direct URL, owner role | — | Migrations only; in Bryson's shell via `op run`. New |
 | **`DATABASE_URL_MUSIC`** | role `wfdj_music` | W→P | |
 | **`DATABASE_URL_READONLY`** | role `wfdj_readonly` | — | Personal MCP profiles |
@@ -2176,16 +2276,16 @@ One registry for `.env.example`, `src/config.ts` (zod), the three env files and 
 | **`SLACK_APP_TOKEN`** | `xapp-…` | B | Socket Mode |
 | **`SLACK_SIGNING_SECRET`** | | B | Unused by Socket Mode; kept for a future HTTP mode |
 | `SLACK_TEAM_ID` | T4 | B | Enforced on every event |
-| `SLACK_CHANNEL_INGEST`, `_GRADES`, `_GEN`, `_STATS`, `_OPS`, `_BRAIN` | T4 | B W D | Channel ids |
+| `SLACK_CHANNEL_INGEST`, `_GRADES`, `_GEN`, `_STATS`, `_OPS`, `_BRAIN` | T4 | B W D | Channel ids (watchdog uses `_OPS`, `_BRAIN`) |
 | (none) `#wfdj-alerts` | OQ-04 | — | The channel the external dead-man monitor posts into through its own Slack integration. Our bot does not post there, so there is no env var. Bryson sets mobile notifications on it to all messages. |
-| `SLACK_USER_BRYSON`, `SLACK_USER_GRAYSON` | T4 | B W | Authorization and actor map |
-| **`SLACK_ALERT_WEBHOOK_URL`** | | D + `wfdj-alert@` | Fallback alert path. New |
+| `SLACK_USER_BRYSON`, `SLACK_USER_GRAYSON` | T4 | B W D | Authorization, actor map, and critical DM alerts (`D` uses `SLACK_USER_BRYSON`) |
+| **`SLACK_ALERT_WEBHOOK_URL`** | | D + `alert.env` | Fallback alert path (Neon down & `OnFailure`). New |
 | `ALLOW_COLLAB_PUBLISH_APPROVE` | `false` | B | OQ-12. New |
-| `MEDIA_STORE_DRIVER` | `gdrive` | W P | `gdrive` or `r2`. New |
-| `GDRIVE_SHARED_DRIVE_ID`, `GDRIVE_PRIVATE_DRIVE_ID` | | W (P gets the first) | New. Replace `GDRIVE_ROOT`, `GDRIVE_MEDIA_PATH`, `GDRIVE_DATASETS_PATH` (kept as path prefixes `media`, `datasets`) |
-| **`GOOGLE_APPLICATION_CREDENTIALS`** | `/etc/wfdj/gdrive-sa.json` | W | Control service account. File is `0600 root:root`, passed with `LoadCredential=` |
-| **`GDRIVE_POD_SA_JSON`** | | W→P | Pod service account, base64. New |
-| **`R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`** | | W | Only if `r2`. New |
+| `MEDIA_STORE_DRIVER` | `r2` | W | **`r2` (default, Amendment #1)** or `gdrive`. Pod uses presigned URLs only |
+| **`R2_ACCOUNT_ID`**, `R2_BUCKET_MEDIA`, `R2_BUCKET_PRIVATE`, **`R2_ACCESS_KEY_ID`**, **`R2_SECRET_ACCESS_KEY`** | `wfdj-media`, `wfdj-private` | W | Primary media store (presigned URLs for pod & Slack delivery). New |
+| `GDRIVE_SHARED_DRIVE_ID`, `GDRIVE_PRIVATE_DRIVE_ID`, **`GOOGLE_APPLICATION_CREDENTIALS`** | optional | — | Only if `MEDIA_STORE_DRIVER=gdrive` fallback is used |
+| `BACKUP_AGE_PUBLIC_KEY` | `age1…` | W | Public key for nightly `age`-encrypted `pg_dump`. New |
+| `VIDEO_SAFE_ZONE_BOX` | `90,300,840,1000` | W | `x,y,w,h` safe-zone box for FFmpeg captions. New |
 | `LOCAL_MEDIA_ROOT` | `/var/lib/wfdj/media` | W | |
 | `CACHE_ROOT` | `/var/cache/wfdj` | W D | |
 | `CACHE_SLACK_FILES_TTL_DAYS`, `CACHE_EXPORTS_TTL_DAYS`, `CACHE_HTTP_TTL_DAYS`, `CACHE_VIDEO_TTL_DAYS` | `7`, `2`, `1`, `3` | W | Last two new |
@@ -2195,30 +2295,32 @@ One registry for `.env.example`, `src/config.ts` (zod), the three env files and 
 | `WFDJ_STUB` | unset | — | Dev only. New |
 | `TAILSCALE_HOSTNAME_VPS`, `TAILSCALE_HOSTNAME_GPU_POD` | `ttt-ci`, `wfdj-music` | — / P | |
 | **`TAILSCALE_AUTHKEY_CONTROL`** | | — | Used once at bootstrap |
-| **`TAILSCALE_AUTHKEY_STUDIO`** | | W→P | Ephemeral, tagged |
+| **`TAILSCALE_OAUTH_CLIENT_ID`**, **`TAILSCALE_OAUTH_CLIENT_SECRET`** | | W | Mints single-use ephemeral tagged `TAILSCALE_AUTHKEY_STUDIO` per pod. New |
 | **`RUNPOD_API_KEY`** | scoped | W D | |
-| `RUNPOD_API_BASE` | `https://api.runpod.io/v2` | W D | New |
-| `RUNPOD_TEMPLATE_ID`, `RUNPOD_NETWORK_VOLUME_ID`, `RUNPOD_DATACENTER_ID` | | W | Last one new |
+| `RUNPOD_API_BASE` | `https://api.runpod.io/v2` | W D | New (verify in A-20) |
+| `RUNPOD_TEMPLATE_ID`, `RUNPOD_NETWORK_VOLUME_ID`, `RUNPOD_DATACENTER_ID`, `RUNPOD_REGISTRY_AUTH_ID` | | W | Last two new |
 | `RUNPOD_GPU_TYPE` | `NVIDIA RTX PRO 6000 Blackwell Server Edition` | W | **Changed** from `NVIDIA RTX PRO 6000` |
-| `RUNPOD_GPU_FALLBACKS` | `NVIDIA RTX PRO 6000 Blackwell Workstation Edition` | W | Comma-separated. New |
+| `RUNPOD_GPU_FALLBACKS`, `RUNPOD_FALLBACK_HOURLY_RATES_USD` | `NVIDIA RTX PRO 6000 Blackwell Workstation Edition`, JSON map | W | Comma-separated + rate map. New |
 | `RUNPOD_CLOUD` | `SECURE` | W | Community cannot use the volume |
 | `RUNPOD_HOURLY_RATE_USD` | `2.69` | W D | New |
-| `RUNPOD_IDLE_MINUTES`, `RUNPOD_IDLE_WARN_MINUTES`, `RUNPOD_HARD_CAP_MINUTES` | `20`, `5`, `240` | D | |
+| `RUNPOD_IDLE_MINUTES`, `RUNPOD_IDLE_WARN_MINUTES`, `RUNPOD_HARD_CAP_MINUTES` | `20`, `5`, `240` | B W D | `W` sets `hard_cap_at`; `B` renders status |
 | `RUNPOD_EXTEND_MINUTES`, `RUNPOD_EXTEND_MAX` | `20`, `3` | B D | New |
-| `RUNPOD_PROVISION_TIMEOUT_SEC`, `RUNPOD_HEALTH_TIMEOUT_SEC` | `180`, `300` | D | First is new |
+| `RUNPOD_PROVISION_TIMEOUT_SEC`, `RUNPOD_HEALTH_TIMEOUT_SEC` | `420`, `300` | W D | `420` safely exceeds 210 s stock-out retry schedule |
 | `RUNPOD_STOCK_RETRY_MAX`, `RUNPOD_STOCK_BACKOFF_SEC` | `3`, `30,60,120` | W | Second is new |
 | `RUNPOD_RECONCILE_SEC`, `RUNPOD_ORPHAN_GRACE_SEC`, `RUNPOD_STOP_VERIFY_SEC` | `60`, `300`, `120` | D | New |
 | `RUNPOD_POD_PREFIX` | `wfdj-studio-` | W D | New |
-| `NIGHTLY_STOP_LOCAL_TIME`, `NIGHTLY_DRAIN_MINUTES` | `02:00`, `15` | D | T11. New |
-| `BUDGET_DAILY_USD`, `BUDGET_MONTHLY_USD`, `BUDGET_WARN_PCT` | `25`, `300`, `80` | W D | OQ-02. New |
+| `NIGHTLY_STOP_LOCAL_TIME`, `NIGHTLY_DRAIN_MINUTES` | `02:00`, `15` | B W D | T11. `W` computes `nightly_boundary_at`; `B` guards starts |
+| `NIGHTLY_BOUNDARY_AT` | UTC ISO timestamp | W→P | Passed to root `wfdj-pod-guard` per session. New |
+| `BUDGET_DAILY_USD`, `BUDGET_MONTHLY_USD`, `BUDGET_WARN_PCT` | `25`, `300`, `80` | B W D | OQ-02. `B` renders `/music status` |
 | `RUNPOD_BALANCE_TARGET_USD` | `60` | — | Documentation of the manual practice. New |
 | **`HEALTHCHECK_PING_URL`** | | D | New |
 | `QWEN_MODEL` | `Qwen/Qwen3.8-27B-FP8` | P | |
 | `QWEN_MAX_MODEL_LEN` | `262144` | P | |
 | `QWEN_BASE_URL_POD` | `http://127.0.0.1:8000/v1` | P | |
 | `QWEN_GPU_MEMORY_UTILIZATION`, `QWEN_MTP_TOKENS` | `0.80`, `3` | P | New |
+| `HF_HOME`, `VLLM_CACHE_ROOT`, `TORCHINDUCTOR_CACHE_DIR` | `/workspace/hf`, `/workspace/cache/vllm`, `/workspace/cache/inductor` | P | Persistent volume caches (A-21). New |
 | **`VLLM_API_KEY`** | per session | W→P | New |
-| `QWEN_BASE_URL_CONTROL`, `QWEN_BASE_URL`, `DSH_REAPER_PLUGIN` | — | — | **Removed** |
+| `QWEN_BASE_URL_CONTROL`, `QWEN_BASE_URL`, `DSH_REAPER_PLUGIN`, `GDRIVE_POD_SA_JSON` | — | — | **Removed** |
 | `POD_GUARD_MAX_UPTIME_MIN`, `POD_GUARD_HEARTBEAT_LOSS_MIN` | `250`, `15` | P | New |
 | `DECONSTRUCT_MAX_BATCH_MIN` | `45` | P | New |
 | `STUDIO_SCRATCH_MAX_GB`, `STUDIO_SCRATCH_TTL_DAYS` | `60`, `7` | P | New |
@@ -2245,14 +2347,14 @@ One registry for `.env.example`, `src/config.ts` (zod), the three env files and 
 | `JEV_GATE_ALLOW_MIN`, `JEV_TIMEOUT_MS` | `0.80`, `4000` | W | New |
 | `JEV_TOOL_GATE` | — | — | **Removed** (the gate cannot be switched off) |
 | `EXPLORE_RATE`, `MAKE_MAX_PENDING` | `0.175`, `3` | W | New |
-| `LESSON_MODEL` | Gateway chat model id | W | New |
+| `LESSON_MODEL` | `anthropic/claude-sonnet-4-5` (or current Gateway default) | W | New |
 | **`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`** | | W (fallback), personal shells | |
 | **`SCALEDOWN_API_KEY`**, `CDM_COMPRESS_ENABLED`, `CDM_EXTRACT_ENABLED` | —, `false`, `false` | W | Scale |
 | `GATEWAY_CREDIT_WARN_USD`, `SOUND_INGEST_WARN_DAYS`, `SOUND_BUFFER_TARGET`, `SOUND_BUFFER_MIN` | `5`, `10`, `5`, `3` | W D | New |
 | `STRIKE_PAUSE_COUNT`, `STRIKE_WINDOW_DAYS` | `2`, `90` | W | OQ-14. New |
 | `WORKER_ID` | `ttt-ci-1` / `pod-{session}` | W P | |
 | `WORKER_POLL_MS` | `2000` | W P | **Changed** from 5000 |
-| `WORKER_LEASE_TTL_SEC` | `900` | W P D | |
+| `WORKER_LEASE_TTL_SEC` | `120` | W P D | **Changed** from 900 (4 × 30 s heartbeats) |
 | `WFDJ_SESSION_ID` | uuid | W→P | New |
 | **`HF_TOKEN`** | | — | Volume seeding only |
 | **`OP_SERVICE_ACCOUNT_TOKEN`** | | root file | Not in any env file |
@@ -2263,19 +2365,22 @@ One registry for `.env.example`, `src/config.ts` (zod), the three env files and 
 
 ## 19. ADR amendment requests
 
-Items where this PRD keeps the ADR default but recommends, or already needs, a change. Bryson signs each in `09-open-questions.md`.
+Items where this PRD amends or clarifies `docs/ADR.md`. Approved items are marked **DECIDED 2026-12-01**.
 
 | # | ADR lock | Request | Status in this PRD |
 | --- | --- | --- | --- |
-| 1 | Media = Google Drive with a service-account JSON | The lock is kept as a **Workspace Shared Drive**; plain shared folders cannot work. Recommend R2 | Shared Drive is the default (OQ-01) |
-| 2 | Secrets at `/etc/wfdj/env`, `0640 root:wfdj` | Three per-service files, `0600 root:root` | Applied (security fix); marker file kept |
-| 3 | Start from community `dsh-reaper-mcp`; `cli-anything-reaper` | Neither exists as described; wrap a vetted, vendored open-source REAPER MCP server behind our own `wfdj-reaper-proxy` | Decided by Bryson 2026-12-01 (OQ-21) |
+| 1 | Media = Google Drive with a service-account JSON | Switch to **Cloudflare R2** (`wfdj-media` + `wfdj-private`) with short-lived presigned URLs (fixes Business Starter 30 GB / no-Shared-Drive trap, removes standing pod secret, bypasses Slack Free 5 GB cap) | **DECIDED 2026-12-01** (OQ-01) |
+| 2 | Secrets at `/etc/wfdj/env`, `0640 root:wfdj` | Four per-service files (`bot/worker/watchdog/alert.env`), `0600 root:root`, rendered by static `/usr/local/sbin/wfdj-render-env` | Applied (security fix); marker file kept |
+| 3 | Start from community `dsh-reaper-mcp`; `cli-anything-reaper` | Neither exists as described; wrap a vetted, vendored open-source REAPER MCP server behind our own `wfdj-reaper-proxy` | **DECIDED 2026-12-01** (OQ-21) |
 | 4 | `QWEN_BASE_URL_CONTROL` and control→studio `:8000` (canonical-names, tailscale-acl) | Removed | Applied (security fix) |
 | 5 | Migration ceiling `0012` | Base ceiling stays `0012`; forward migrations `0013`–`0018` added | Applied (canonical-names already allowed `0013`) |
 | 6 | Jev via Neon AI Gateway | Keep; allow another provider if A-06 fails | Default kept |
-| 7 | Three units as user `wfdj` | Separate UIDs per unit | Not applied (OQ-19) |
-| 8 | ttt-ci package list | Add `ffmpeg`, `op` | Applied |
-| 9 | gap-audit B13 (fail closed for start and make when Jev is down) | Deterministic guards for start; human-confirm override for make | Applied as default (OQ-10) |
+| 7 | Three units as user `wfdj` | Separate UIDs per unit (`wfdj-bot`, `wfdj-worker`, `wfdj-watchdog`) | **DECIDED 2026-12-01** (OQ-19) |
+| 8 | ttt-ci package list | Add `ffmpeg` (`libass`), `fonts-dejavu-core`, `age`, `op` | Applied |
+| 9 | gap-audit B13 (fail closed for start and make when Jev is down) | Deterministic guards for start; curator-only confirm override for make | Applied as default (OQ-10) |
+| 10 | Single-threaded `wfdj-worker` | Lane-bounded concurrency (2 interactive + 1 batch + independent tool-gate loop) + `gpu_start`, `hydrate_track`, `deliver_generation` jobs | **DECIDED 2026-12-01** |
+| 11 | CI deferred to Scale (`SC12`) | Minimal GitHub Actions CI in MVP (`typecheck`, `vitest`, PG16/`pgvector` `0001`–`0018` + role/RLS tests, `pytest`/`ruff`, `DAW7` parity, F-016 vendored MCP tool audit) | **DECIDED 2026-12-01** |
+| 12 | Two-UID pod + Surge XT/Matchering baseline | Add 3rd pod UID (`reaperd`) isolating REAPER from `studio` + deepen bass-music DAW/mastering/audio-critic stack (Vital/LSP/Airwindows eval, per-lane LUFS, kick+snare sidechain, Phrygian/D1 theory, extended DAW verbs, draft audio-critic turn) | **DECIDED 2026-12-01** |
 
 ---
 

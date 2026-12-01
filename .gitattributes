@@ -1,0 +1,9 @@
+# Normalize line endings: repo and checkouts use LF everywhere (shell scripts, systemd units,
+# Lua, JSFX and REAPER templates must stay LF to run on ttt-ci / RunPod).
+* text=auto eol=lf
+
+*.png  binary
+*.jpg  binary
+*.wav  binary
+*.flac binary
+*.zip  binary

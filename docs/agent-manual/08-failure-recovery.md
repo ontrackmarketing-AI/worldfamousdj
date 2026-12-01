@@ -1,8 +1,22 @@
-# Failure recovery (stub)
+---
+playbook_code: reaper.recovery
+title: Failure Recovery Playbook (All 11 Failure Modes)
+---
 
-| Symptom | Action |
-| --- | --- |
-| Bridge heartbeat missing | Stop tools; alert ops; restart bridge/REAPER |
-| Render failed | Read JSON error; fix path/FX; retry once; then Slack |
-| Bad edit | `session undo` until describe looks right |
-| Tool denied by Jev | Do not retry same call; ask Slack or revise plan |
+# 08 — Failure Recovery (`reaper.recovery`)
+
+Follow the exact recovery row below for every failure condition. Never loop blindly on exit 1 or exit 3 errors.
+
+| # | Failure Mode | Signal / Error Code | Agent Action | Pod-Worker / Control-Plane Recovery |
+| --- | --- | --- | --- | --- |
+| 1 | **Bridge down** | Exit `3` `bridge_down` (heartbeat missing or `> 10 s` stale) | **Stop all mutations immediately.** Call `session heartbeat` once and yield. | `wfdj-pod-worker` restarts `reaperd` once and reloads the last `project save`. A second loss in the same job fails the job `bridge_lost` (GP4) and posts an `ops_incidents` alert to `#wfdj-ops`. |
+| 2 | **REAPER crash** | Exit `3` `bridge_down` or `bridge_timeout` after a heavy VST/render call | Do not repeat the crashing plugin call unchanged; after restart, inspect `project describe` to verify state from last `project save`. | Pod-worker restarts REAPER once from last `project save`; if a specific VST3 caused the crash (e.g., Vital preset), swap to `Surge XT` fallback preset. |
+| 3 | **Render error** | Exit `3` `reaper_error` on `render premaster` / `render stems` | Inspect `project status` and `item list`, verify `--bars` is valid (`1:N`), and retry once. | If second render fails with `reaper_error`, job fails `render_failed` and uploads diagnostic logs to `/workspace/studio/logs/{session_id}/`. |
+| 4 | **Rule-violation loop** | Exit `1` `rule_violation` (5 max) → 6th returns `theory_loop` | Read `rule` + `detail` + `hint` and fix the root cause (scale pitch, sub floor, HPF 150 Hz, mute overlap) before retrying. Run dry-run `theory check` (does not consume violation count). | On 6th violation, proxy hard-fails the job `theory_loop` to prevent unbounded retries (GP3). |
+| 5 | **Gate denied** | Exit `1` `gate_denied` (Jev J8 or curator denied, or `record.start`) | **Never retry the gated verb.** Use non-destructive alternatives (`item mute`, `track mute`, `session undo`). | Logged as `info` incident in `ops_incidents`; job continues cleanly if agent adapts. |
+| 6 | **Gate timeout / outage** | Exit `1` `gate_denied` (`gate_pending_timeout` 30 s / `gate_asked_timeout` 10 min / `gate_outage_fail_closed`) | Treat identically to a denial; do not retry. | Fail-closed policy (§4.5): `tool_gate_requests` row marked `expired`; while `asked`, pod-worker bumps `jobs.progress_at` (`awaiting_tool_gate`) so watchdog does not falsely stall-kill the job. |
+| 7 | **Asset missing** | Exit `1` `asset_not_in_plan` or `path_jail_denied` | Check exact UUIDs in `plan.assets` / `plan.owned`; never fabricate IDs or pass paths. | If a planned download failed pre-run, pod-worker marks job failed `asset_missing` without launching `dsh`. |
+| 8 | **vLLM error or context overflow** | Truncated/malformed LLM turn or `dsh` context error | Keep tool outputs lean (`track describe` instead of repeating full `project describe`). Tool outputs > 2,000 tokens auto-truncate with `truncated: true`. | `wfdj-pod-worker` restarts `dsh` **once** with a compacted state summary (project path, last `project save`, completed checklist, remaining render budget). |
+| 9 | **MTP failure or GPU OOM** | vLLM speculative-decoding crash or CUDA OOM | No agent action possible during vLLM restart; wait for session resume. | `wfdj-pod-worker` restarts `vllm` **without** `--speculative-config` (GS5 fallback) and optionally lowers `--max-model-len` to `131072` (A-09). |
+| 10 | **Neon unreachable / Upload failure** | Pod-worker DB or R2 presigned `PUT` failure | Complete local `project save` / `session checkpoint` if notified. | For Neon unreachable: pod-worker retries `5×` with exponential backoff, then fails the job while leaving rendered artifacts safely in `/studio/scratch/{job_id}` for resume. For R2 upload failure: retries `3×` with backoff, then fails `upload_failed` with artifacts preserved on volume. |
+| 11 | **Drain signal or Budget exhausted** | Nightly 01:45 CT drain / manual `/music stop`, or exit `1` `budget_turns` / `budget_tools` / `budget_renders` / `budget_time` | On drain signal: immediately run `session checkpoint --label drain`, `project save`, and stop cleanly. On budget exhausted: stop issuing tool calls and return final status summary. | Pod-worker commits checkpoint metadata, releases lock cleanly so GPU shuts down before 02:00 CT, or records exact typed `fail_reason` (`budget_*`) on `jobs`. |

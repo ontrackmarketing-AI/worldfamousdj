@@ -1,0 +1,636 @@
+{
+  "schema_version": "2.1",
+  "cli": "wfdj-reaper --json <group> <verb> [flags]",
+  "socket": "/run/wfdj-proxy/mcp.sock",
+  "exit_codes": {
+    "0": "ok",
+    "1": "rejected by rule, budget, path jail, or tool gate (do not retry unchanged)",
+    "2": "usage error or unknown verb",
+    "3": "runtime or bridge error (retry once after checking session.heartbeat)"
+  },
+  "budgets": {
+    "turns": 150,
+    "tool_calls": 120,
+    "renders": 3,
+    "wall_sec": 2400,
+    "theory_violations": 5
+  },
+  "verb_count": 52,
+  "gated_verbs": [
+    "item.delete_all",
+    "project.clear",
+    "project.revert",
+    "record.start",
+    "render.overwrite",
+    "track.delete"
+  ],
+  "fx_allowlist": [
+    "Airwindows Clipper",
+    "JS: WFDJ_Transition_Washout",
+    "LSP Limiter",
+    "LSP Multiband Compressor",
+    "ReaComp",
+    "ReaDelay",
+    "ReaEQ",
+    "ReaLimit",
+    "ReaVerbate",
+    "Surge XT",
+    "Vital",
+    "sfizz"
+  ],
+  "templates": [
+    "BassHouse_126.rpp",
+    "Dubstep_140.rpp",
+    "OpenFormat_Mashup.rpp",
+    "TechHouse_126.rpp"
+  ],
+  "verbs": [
+    {
+      "verb": "project.status",
+      "group": "project",
+      "action": "status",
+      "mutating": false,
+      "gated": false,
+      "flags": [],
+      "summary": "Inspect project readiness, BPM, track/item counts, and RENDER_TAILFLAG."
+    },
+    {
+      "verb": "project.describe",
+      "group": "project",
+      "action": "describe",
+      "mutating": false,
+      "gated": false,
+      "flags": [],
+      "summary": "Return full project state (tracks, buses, FX, items, tempo, key)."
+    },
+    {
+      "verb": "project.open",
+      "group": "project",
+      "action": "open",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--template <name>"
+      ],
+      "summary": "Open one of the 4 allowlisted REAPER templates."
+    },
+    {
+      "verb": "project.save",
+      "group": "project",
+      "action": "save",
+      "mutating": true,
+      "gated": false,
+      "flags": [],
+      "summary": "Save the current REAPER project for crash recovery."
+    },
+    {
+      "verb": "project.set-tempo",
+      "group": "project",
+      "action": "set-tempo",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--bpm <number>"
+      ],
+      "summary": "Set project tempo (60-200 BPM)."
+    },
+    {
+      "verb": "project.set-key",
+      "group": "project",
+      "action": "set-key",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--camelot <code>",
+        "--scale <name>"
+      ],
+      "summary": "Set project Camelot key and genre-configured scale."
+    },
+    {
+      "verb": "project.clear",
+      "group": "project",
+      "action": "clear",
+      "mutating": true,
+      "gated": true,
+      "flags": [],
+      "summary": "Clear all items/envelopes (GATED)."
+    },
+    {
+      "verb": "project.revert",
+      "group": "project",
+      "action": "revert",
+      "mutating": true,
+      "gated": true,
+      "flags": [],
+      "summary": "Revert project to last save (GATED)."
+    },
+    {
+      "verb": "track.list",
+      "group": "track",
+      "action": "list",
+      "mutating": false,
+      "gated": false,
+      "flags": [],
+      "summary": "List all tracks and buses with levels, pan, mute, solo."
+    },
+    {
+      "verb": "track.describe",
+      "group": "track",
+      "action": "describe",
+      "mutating": false,
+      "gated": false,
+      "flags": [
+        "--track <name>"
+      ],
+      "summary": "Inspect one track's FX, sends, and items."
+    },
+    {
+      "verb": "track.rename",
+      "group": "track",
+      "action": "rename",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--track <name>",
+        "--new-name <name>"
+      ],
+      "summary": "Rename a track."
+    },
+    {
+      "verb": "track.set-volume",
+      "group": "track",
+      "action": "set-volume",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--track <name>",
+        "--volume-db <db>"
+      ],
+      "summary": "Set track fader volume in dB."
+    },
+    {
+      "verb": "track.set-pan",
+      "group": "track",
+      "action": "set-pan",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--track <name>",
+        "--pan <val>"
+      ],
+      "summary": "Set track pan (-1.0 to 1.0)."
+    },
+    {
+      "verb": "track.mute",
+      "group": "track",
+      "action": "mute",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--track <name>",
+        "--muted <bool>"
+      ],
+      "summary": "Mute or unmute a track."
+    },
+    {
+      "verb": "track.solo",
+      "group": "track",
+      "action": "solo",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--track <name>",
+        "--solo <bool>"
+      ],
+      "summary": "Solo or unsolo a track."
+    },
+    {
+      "verb": "track.set-send",
+      "group": "track",
+      "action": "set-send",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--track <name>",
+        "--target <name>",
+        "--level-db <db>"
+      ],
+      "summary": "Configure send level/channels from one track to another."
+    },
+    {
+      "verb": "track.create",
+      "group": "track",
+      "action": "create",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--name <name>",
+        "--bus <bus_name>"
+      ],
+      "summary": "Create a new track (max 8 beyond template)."
+    },
+    {
+      "verb": "track.delete",
+      "group": "track",
+      "action": "delete",
+      "mutating": true,
+      "gated": true,
+      "flags": [
+        "--track <name>"
+      ],
+      "summary": "Delete a track (GATED)."
+    },
+    {
+      "verb": "track.freeze",
+      "group": "track",
+      "action": "freeze",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--track <name>"
+      ],
+      "summary": "Freeze a heavy synth/FX track to stereo audio."
+    },
+    {
+      "verb": "item.list",
+      "group": "item",
+      "action": "list",
+      "mutating": false,
+      "gated": false,
+      "flags": [
+        "--track <name>"
+      ],
+      "summary": "List media and MIDI items on all tracks or one track."
+    },
+    {
+      "verb": "item.place",
+      "group": "item",
+      "action": "place",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--asset <id>",
+        "--track <name>",
+        "--bar <n>",
+        "--stretch-to-bpm",
+        "--pitch <st>"
+      ],
+      "summary": "Place a Make-Plan asset by asset ID (raw paths forbidden)."
+    },
+    {
+      "verb": "item.move",
+      "group": "item",
+      "action": "move",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--item-id <id>",
+        "--bar <n>",
+        "--track <name>"
+      ],
+      "summary": "Move an item to a new bar or track."
+    },
+    {
+      "verb": "item.trim",
+      "group": "item",
+      "action": "trim",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--item-id <id>",
+        "--bars <n>"
+      ],
+      "summary": "Trim an item's start or bar length."
+    },
+    {
+      "verb": "item.split",
+      "group": "item",
+      "action": "split",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--item-id <id>",
+        "--bar <n>"
+      ],
+      "summary": "Split an item at a bar boundary."
+    },
+    {
+      "verb": "item.fade",
+      "group": "item",
+      "action": "fade",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--item-id <id>",
+        "--fade-in-ms <ms>",
+        "--fade-out-ms <ms>"
+      ],
+      "summary": "Set item fade-in / fade-out milliseconds."
+    },
+    {
+      "verb": "item.set-gain",
+      "group": "item",
+      "action": "set-gain",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--item-id <id>",
+        "--gain-db <db>"
+      ],
+      "summary": "Set clip gain on an item in dB."
+    },
+    {
+      "verb": "item.reverse",
+      "group": "item",
+      "action": "reverse",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--item-id <id>"
+      ],
+      "summary": "Toggle audio reverse on an item (risers/impacts/fills)."
+    },
+    {
+      "verb": "item.duplicate",
+      "group": "item",
+      "action": "duplicate",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--item-id <id>",
+        "--count <n>"
+      ],
+      "summary": "Duplicate an item N times sequentially."
+    },
+    {
+      "verb": "item.loop",
+      "group": "item",
+      "action": "loop",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--item-id <id>",
+        "--bars <n>"
+      ],
+      "summary": "Loop an item across N bars."
+    },
+    {
+      "verb": "item.bounce",
+      "group": "item",
+      "action": "bounce",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--item-id <id>"
+      ],
+      "summary": "Bounce/glue an item in place for resampling."
+    },
+    {
+      "verb": "item.mute",
+      "group": "item",
+      "action": "mute",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--item-id <id>",
+        "--muted <bool>"
+      ],
+      "summary": "Mute or unmute a specific item (e.g. solo window bars 9-10)."
+    },
+    {
+      "verb": "item.delete",
+      "group": "item",
+      "action": "delete",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--item-id <id>"
+      ],
+      "summary": "Delete one item by ID."
+    },
+    {
+      "verb": "item.delete_all",
+      "group": "item",
+      "action": "delete_all",
+      "mutating": true,
+      "gated": true,
+      "flags": [
+        "--track <name>"
+      ],
+      "summary": "Delete all items globally or on a track (GATED)."
+    },
+    {
+      "verb": "midi.write",
+      "group": "midi",
+      "action": "write",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--track <name>",
+        "--bar <n>",
+        "--notes <json>"
+      ],
+      "summary": "Write theory-checked MIDI notes onto a track."
+    },
+    {
+      "verb": "midi.clear",
+      "group": "midi",
+      "action": "clear",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--track <name>",
+        "--bars <a:b>"
+      ],
+      "summary": "Clear MIDI items on a track."
+    },
+    {
+      "verb": "fx.list",
+      "group": "fx",
+      "action": "list",
+      "mutating": false,
+      "gated": false,
+      "flags": [
+        "--track <name>"
+      ],
+      "summary": "List FX chain on a track."
+    },
+    {
+      "verb": "fx.params",
+      "group": "fx",
+      "action": "params",
+      "mutating": false,
+      "gated": false,
+      "flags": [
+        "--track <name>",
+        "--fx <name>"
+      ],
+      "summary": "List parameter names and values for one FX."
+    },
+    {
+      "verb": "fx.set-param",
+      "group": "fx",
+      "action": "set-param",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--track <name>",
+        "--fx <name>",
+        "--param <name>",
+        "--value <val>"
+      ],
+      "summary": "Set one FX parameter."
+    },
+    {
+      "verb": "fx.bypass",
+      "group": "fx",
+      "action": "bypass",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--track <name>",
+        "--fx <name>",
+        "--bypass <bool>"
+      ],
+      "summary": "Bypass or enable one FX."
+    },
+    {
+      "verb": "fx.load-preset",
+      "group": "fx",
+      "action": "load-preset",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--track <name>",
+        "--plugin <Surge XT|Vital|sfizz>",
+        "--preset <name_or_jailed_path>"
+      ],
+      "summary": "Load a preset for Surge XT, Vital, or sfizz via state-chunk/.RPL."
+    },
+    {
+      "verb": "fx.add",
+      "group": "fx",
+      "action": "add",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--track <name>",
+        "--from-allowlist <name>"
+      ],
+      "summary": "Add an allowlisted FX plugin to a track."
+    },
+    {
+      "verb": "env.write",
+      "group": "env",
+      "action": "write",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--track <name>",
+        "--param <name>",
+        "--points <json>"
+      ],
+      "summary": "Write automation envelope points (e.g. WFDJ_Transition_Washout amount)."
+    },
+    {
+      "verb": "meter.measure",
+      "group": "meter",
+      "action": "measure",
+      "mutating": false,
+      "gated": false,
+      "flags": [
+        "--bars <a:b>"
+      ],
+      "summary": "Fast peak/LUFS/sub readout without spending a render attempt."
+    },
+    {
+      "verb": "render.premaster",
+      "group": "render",
+      "action": "premaster",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--bars <a:b>"
+      ],
+      "summary": "Render premaster + QA bus stems + solo Lead_Vocal_Stem with RENDER_TAILFLAG=0."
+    },
+    {
+      "verb": "render.stems",
+      "group": "render",
+      "action": "stems",
+      "mutating": true,
+      "gated": false,
+      "flags": [
+        "--bars <a:b>"
+      ],
+      "summary": "Render bus stems WAVs (Gear 2) with RENDER_TAILFLAG=0."
+    },
+    {
+      "verb": "render.overwrite",
+      "group": "render",
+      "action": "overwrite",
+      "mutating": true,
+      "gated": true,
+      "flags": [
+        "--bars <a:b>"
+      ],
+      "summary": "Overwrite an existing render output (GATED)."
+    },
+    {
+      "verb": "session.undo",
+      "group": "session",
+      "action": "undo",
+      "mutating": true,
+      "gated": false,
+      "flags": [],
+      "summary": "Undo last REAPER undo block."
+    },
+    {
+      "verb": "session.redo",
+      "group": "session",
+      "action": "redo",
+      "mutating": true,
+      "gated": false,
+      "flags": [],
+      "summary": "Redo last undone REAPER block."
+    },
+    {
+      "verb": "session.heartbeat",
+      "group": "session",
+      "action": "heartbeat",
+      "mutating": false,
+      "gated": false,
+      "flags": [],
+      "summary": "Read REAPER bridge heartbeat freshness and version."
+    },
+    {
+      "verb": "session.checkpoint",
+      "group": "session",
+      "action": "checkpoint",
+      "mutating": false,
+      "gated": false,
+      "flags": [
+        "--label <name>"
+      ],
+      "summary": "Save a named project checkpoint (e.g. on drain signal)."
+    },
+    {
+      "verb": "theory.check",
+      "group": "theory",
+      "action": "check",
+      "mutating": false,
+      "gated": false,
+      "flags": [],
+      "summary": "Dry-run \u00a78.3 hard theory rules on the current project state."
+    },
+    {
+      "verb": "record.start",
+      "group": "record",
+      "action": "start",
+      "mutating": true,
+      "gated": true,
+      "flags": [],
+      "summary": "Start recording (ALWAYS DENIED in MVP)."
+    }
+  ]
+}

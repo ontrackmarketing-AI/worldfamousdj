@@ -1,0 +1,116 @@
+<REAPER_PROJECT 0.1 "7.22/linux64" 1764619200
+  <NOTES 0 2
+    |WFDJ v2.1 Mastering Finalize Template (WFDJ-PRD.md §8.7)
+    |Chain: Airwindows Clipper (soft-clipper, 2-4 dB transient shave; bypassed on stream.wav pass)
+    |       -> LSP Limiter / ReaLimit (true-peak brickwall, -1.0 dBTP ceiling)
+    |       -> REAPER RENDER_NORMALIZE LUFS-I (BassHouse -7.5, Dubstep -6.5, TechHouse -8.8, Stream -14.0)
+    |RENDER_TAILFLAG 0 forced for exact bar-aligned master duration.
+  >
+  RIPPLE 0
+  GROUPOVERRIDE 0 0 0
+  AUTOXFADE 129
+  ENVATTACH 3
+  POOLEDENVATTACH 0
+  MIXERUIFLAGS 11 48
+  PEAKGAIN 1
+  FEEDBACK 0
+  PANLAW 1
+  PROJOFFS 0 0 0
+  MAXPROJLEN 0 600
+  GRID 3199 8 1 8 1 0 0 0
+  TIMEMODE 1 5 -1 30 0 0 -1
+  VIDEO_CONFIG 0 0 256
+  PANMODE 3
+  CURSOR 0
+  ZOOM 100 0 0
+  VZOOMEX 6 0
+  USE_REC_CFG 0
+  RECMODE 1
+  SMPTESYNC 0 30 100 40 1000 300 0 0 1 0 0
+  LOOP 0
+  LOOPGRAN 0 4
+  RECORD_PATH "" ""
+  <RECORD_CFG
+  >
+  <APPLYFX_CFG
+  >
+  RENDER_FILE "/workspace/studio/renders"
+  RENDER_PATTERN "master_out"
+  RENDER_FMT 0 2 44100
+  RENDER_1X 0
+  RENDER_RANGE 1 0 0 18 1000
+  RENDER_RESAMPLE 3 0 1
+  RENDER_ADDTOPROJ 0
+  RENDER_STEMS 0
+  RENDER_DITHER 0
+  RENDER_TAILFLAG 0
+  RENDER_TAILMS 0
+  RENDER_NORMALIZE 1
+  RENDER_NORMALIZE_TARGET -7.5
+  RENDER_BRICKWALL 2
+  RENDER_BRICKWALL_TARGET -1.0
+  TIMELOCKMODE 1
+  TEMPOENVLOCKMODE 1
+  ITEMMIX 1
+  DEFPITCHMODE 589824 0
+  TAKELANE 1
+  SAMPLERATE 44100 0 0
+  LOCK 1
+  TEMPO 126 4 4
+  PLAYRATE 1 0 0.25 4
+  SELECTION 0 0
+  SELECTION2 0 0
+  MASTERAUTOMODE 0
+  MASTERTRACKHEIGHT 0 0
+  MASTERPEAKCOL 16576
+  MASTERMUTESOLO 0
+  MASTERTRACKVIEW 0 0.6667 0.5 0.5 -1 -1 -1 0 0 0 -1 -1 0
+  MASTERHWOUT 0 0 1 0 0 0 0 -1
+  MASTER_NCH 2 2
+  MASTER_VOLUME 1 0 -1 -1 1
+  MASTER_PANMODE 3
+  MASTER_FX 1
+  MASTER_SEL 0
+  <MASTERFXLIST
+    WNDRECT 0 0 0 0
+    SHOW 0
+    LASTSEL 0
+    DOCKED 0
+    BYPASS 0 0 0
+    <JS WFDJ_Mono_Sub "JS: WFDJ_Mono_Sub"
+      120 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    >
+    WAK 0 0
+    BYPASS 0 0 0
+    <VST "VST3: Airwindows Clipper" Airwindows.vst3 0 "Master_SoftClip_2_4dB" 0
+    >
+    PRESETNAME "Master_SoftClip_2_4dB"
+    WAK 0 0
+    BYPASS 0 0 0
+    <VST "VST3: LSP Limiter" lsp-plugins.vst3 0 "TruePeak_Minus1dBTP" 0
+    >
+    PRESETNAME "TruePeak_Minus1dBTP"
+    WAK 0 0
+    BYPASS 0 0 0
+    <VST "VST: ReaLimit (Cockos)" realimit.vst.so 0 "Safety_Brickwall_Minus1dBTP" 1919249517
+    >
+    PRESETNAME "Safety_Brickwall_Minus1dBTP"
+    WAK 0 0
+  >
+  <TRACK {50000001-0001-4000-8000-000000000001}
+    NAME Premaster_In
+    PEAKCOL 16576
+    BEAT -1
+    AUTOMODE 0
+    VOLPAN 1 0 -1 -1 1
+    MUTESOLO 0 0 0
+    IPHASE 0
+    PLAYOFFS 0 1
+    ISBUS 0 0
+    BUSCOMP 0 0 0 0 0
+    SHOWINMIX 1 0.6667 0.5 1 0.5 -1 -1 -1
+    NCHAN 2
+    FX 1
+    TRACKID {50000001-0001-4000-8000-000000000001}
+  >
+>

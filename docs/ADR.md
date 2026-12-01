@@ -184,3 +184,25 @@ See [`music-brain-spec.md`](music-brain-spec.md) and `migrations/`.
 - GUI/screenshot agents as primary REAPER control  
 - Shipping first DAW make without Agent Manual + dsh/REAPER golden path  
 - Building a custom music agent loop when **DeepSeek Harness** already provides skills/tools (use dsh; keep WFDJ only for Slack/GPU/Neon/REAPER plugins)  
+
+---
+
+## 6. Amendments Applied (2026-12-01)
+
+The following twelve amendments from [`WFDJ-PRD.md`](../WFDJ-PRD.md) §19 supersede or clarify the original 2026-11-29 ADR locks above. Where this section and §§1–5 conflict, this section and `WFDJ-PRD.md` v2.1 win.
+
+| # | Original ADR Lock | Amendment (v2.1) | Status |
+| --- | --- | --- | --- |
+| **1** | Media = Google Drive with a service-account JSON | Switch primary `MediaStore` to **Cloudflare R2** (`wfdj-media` + `wfdj-private`) with short-lived presigned URLs (resolves Business Starter 30 GB / no-Shared-Drive trap, removes standing pod credentials, protects Slack Free's 5 GB file cap). Optional `gdrive` adapter retained for portability. | **DECIDED 2026-12-01** (OQ-01) |
+| **2** | Secrets at `/etc/wfdj/env` (`0640 root:wfdj`) | Four per-service files (`/etc/wfdj/{bot,worker,watchdog,alert}.env`, `0600 root:root`), rendered by static `/usr/local/sbin/wfdj-render-env` (`0755 root:root` outside `/opt/wfdj/releases`). `/etc/wfdj/env` kept as a comment-only marker file. | **Applied** (security fix) |
+| **3** | Start from community `dsh-reaper-mcp`; `cli-anything-reaper` | Neither exists as described; wrap a vetted, vendored, stripped open-source REAPER MCP server behind our own `wfdj-reaper-proxy` (F-016 CI-verified, zero Lua/shell/path tools). | **DECIDED 2026-12-01** (OQ-21) |
+| **4** | `QWEN_BASE_URL_CONTROL` and control→studio `:8000` grant | Retired and removed. vLLM binds to `127.0.0.1:8000` only; readiness is reported via Neon. | **Applied** (security fix) |
+| **5** | Migration ceiling `0012` | Frozen Phase 0 base stays `0001`–`0012`; forward migrations **`0013`–`0018`** added with checksummed runner (`migrations/run-migrations.ts`). | **Applied** |
+| **6** | Jev via Neon AI Gateway | Kept as default; `JevClient` is provider-agnostic so another provider is a config change + amendment if `A-06` fails. | **Default kept** |
+| **7** | Three systemd units under single user `wfdj` | Three separate nologin service UIDs: **`wfdj-bot`**, **`wfdj-worker`**, **`wfdj-watchdog`** (shared group `wfdj-media`). | **DECIDED 2026-12-01** (OQ-19) |
+| **8** | `ttt-ci` software list | Add `ffmpeg` (`libass`), `fonts-dejavu-core`, `age`, and `op` (1Password CLI ≥ 2.41). | **Applied** |
+| **9** | Gap-audit B13 (fail closed on Jev outage for start and make) | Deterministic guards for GPU start (no Jev start gate); curator-only confirm override for make on Jev outage. | **Applied as default** (OQ-10) |
+| **10** | Single-threaded `wfdj-worker` | Lane-bounded concurrency (**2 interactive + 1 batch + independent 1 s `tool_gate_requests` loop**) plus `gpu_start`, `hydrate_track`, `deliver_generation` job types. | **DECIDED 2026-12-01** |
+| **11** | CI deferred to Scale (`SC12`) | Minimal GitHub Actions CI moved into MVP (`typecheck`, `build`, tests, PG16/`pgvector` `0001`–`0018` + role/RLS tests, Python `pytest`/`ruff`, `DAW7` parity, F-016 vendored MCP tool audit). | **DECIDED 2026-12-01** |
+| **12** | Two-UID pod + Surge XT/Matchering baseline | **3-UID pod isolation** (`wfdjsvc`, `reaperd`, `studio`) + bass-music DAW/mastering/audio-critic depth (Vital/LSP/Airwindows eval in `SP-REAPER`, per-lane LUFS targets, `Dubstep_140` kick+snare sidechain, Phrygian/D1/legato theory rules, extended DAW verbs, quantitative draft audio-critic turn). | **DECIDED 2026-12-01** |
+

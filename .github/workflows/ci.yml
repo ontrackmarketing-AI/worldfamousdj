@@ -1,0 +1,181 @@
+name: WFDJ MVP CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  node-ts:
+    name: Node 20 — Typecheck, Build & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Run offline unit & contract tests
+        env:
+          WFDJ_STUB: "1"
+        run: |
+          if [ -d tests ] && find tests -name "*.test.ts" | grep -q .; then
+            npm test
+          else
+            echo "No tests/**/*.test.ts yet; skipping test execution."
+          fi
+
+      - name: Validate contracts JSON syntax
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            function walk(dir) {
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) walk(full);
+                else if (entry.name.endsWith(".json")) {
+                  JSON.parse(fs.readFileSync(full, "utf8"));
+                  console.log("Valid JSON:", full);
+                }
+              }
+            }
+            walk("contracts");
+          '
+
+  postgres-schema-and-roles:
+    name: Postgres 16 + pgvector — Migrations 0001-0018 & Role/RLS Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_dev_password
+          POSTGRES_DB: worldfamousdj
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d worldfamousdj"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Bootstrap 3 WFDJ roles
+        env:
+          PGPASSWORD: postgres_dev_password
+        run: psql -h 127.0.0.1 -U postgres -d worldfamousdj -v ON_ERROR_STOP=1 -f docker/init-roles.sql
+
+      - name: Run checksummed migrations (0001-0018)
+        env:
+          DATABASE_URL_DIRECT: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/worldfamousdj
+        run: |
+          if [ -f migrations/run-migrations.ts ]; then
+            npm run db:migrate
+          else
+            echo "migrations/run-migrations.ts not present yet; applying 0001-0012 baseline."
+            for f in migrations/00*.sql; do
+              psql "$DATABASE_URL_DIRECT" -v ON_ERROR_STOP=1 -f "$f"
+            done
+          fi
+
+      - name: Run DB schema, role & RLS tests (AC7, AC11-AC14, B1, B8, A-16)
+        env:
+          DATABASE_URL_DIRECT: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/worldfamousdj
+          TEST_DATABASE_URL_DIRECT: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/worldfamousdj
+          DATABASE_URL: postgresql://wfdj_app:wfdj_app_dev_password@127.0.0.1:5432/worldfamousdj
+          DATABASE_URL_MUSIC: postgresql://wfdj_music:wfdj_music_dev_password@127.0.0.1:5432/worldfamousdj
+          DATABASE_URL_READONLY: postgresql://wfdj_readonly:wfdj_readonly_dev_password@127.0.0.1:5432/worldfamousdj
+          WFDJ_STUB: "1"
+        run: npx tsx --test tests/db/schema-and-roles.test.ts
+
+  python-pod:
+    name: Python 3.12 — Pod Tests & Ruff Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pod dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest ruff pydantic jsonschema httpx numpy scipy
+          pip install --no-deps -e pod
+
+      - name: Ruff lint
+        run: ruff check pod/
+
+      - name: Pytest suite
+        env:
+          WFDJ_STUB: "1"
+        run: pytest pod/tests/
+
+      - name: Golden harness (mock bridge)
+        env:
+          WFDJ_STUB: "1"
+        run: python pod/tests/golden.py --mock-bridge
+
+  security-f016-audit:
+    name: Security — F-016 Vendored MCP Banned-Tool & Retired-Var Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Audit pod/vendor for banned Lua/shell/arbitrary-path execution tools (F-016)
+        run: |
+          if grep -rnE --include="*.py" --include="*.lua" --include="*.js" --include="*.ts" --include="*.sh" \
+            "lua\.execute|execute_lua|run_lua|run_script|execute_script|os\.execute|subprocess\.Popen|shell=True" pod/vendor/; then
+            echo "ERROR (F-016): Banned Lua/shell execution tool or call found in pod/vendor/"
+            exit 1
+          fi
+          python3 -c '
+            import json
+            m = json.load(open("pod/vendor/reaper-mcp/manifest.json"))
+            banned = ("lua", "eval", "exec", "shell", "bash", "subprocess", "popen", "reascript", "script_path")
+            bad = [t for t in m["exposed_tools"] if any(b in t.lower() for b in banned)]
+            assert not bad, f"Banned exposed tools: {bad}"
+            print(f"F-016 vendored MCP audit passed ({len(m[\"exposed_tools\"])} safe exposed tools).")
+          '
+
+      - name: Audit active code & .env.example for retired v2.0 variables and lua.execute
+        run: |
+          if grep -rnE "QWEN_BASE_URL_CONTROL|DSH_REAPER_PLUGIN|JEV_TOOL_GATE|GDRIVE_POD_SA_JSON" .env.example; then
+            echo "ERROR: Retired env var found in .env.example"
+            exit 1
+          fi
+          if [ -d pod/wfdj_pod ] && grep -rn "lua\.execute" pod/wfdj_pod/; then
+            echo "ERROR (F-015): lua.execute referenced in pod/wfdj_pod/"
+            exit 1
+          fi
+          echo "Retired-var & lua.execute static audit passed."

@@ -1,0 +1,9 @@
+[Unit]
+Description=World Famous DJ Control Plane Resource Slice (WFDJ-PRD.md §10.1)
+Before=slices.target
+
+[Slice]
+CPUWeight=400
+MemoryLow=3G
+MemoryHigh=5G
+MemoryMax=6G

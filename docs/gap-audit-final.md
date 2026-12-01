@@ -1,3 +1,6 @@
+> [!NOTE]
+> Superseded on conflicts by WFDJ-PRD.md v2.1 and docs/impl-plan.md.
+
 # Gap audit final — World Famous DJ
 
 **Date:** 2026-11-29  

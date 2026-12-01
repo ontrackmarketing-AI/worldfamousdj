@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wfdj.local/contracts/audio-critic.schema.json",
+  "title": "WFDJ Quantitative Audio Critic Report",
+  "description": "Compact musical feature report produced by wfdj-audio-qa on draft premasters and fed back to dsh for 1-2 revision turns (WFDJ-PRD.md v2.1 §8.6).",
+  "type": "object",
+  "required": [
+    "draft_attempt",
+    "bpm",
+    "bars",
+    "premaster_peak_dbfs",
+    "premaster_lufs_i",
+    "section_lufs_curve",
+    "buildup_to_drop_sub_jump_db",
+    "vocal_drop_masking_1_4khz_db",
+    "stereo_width_sub150_ratio",
+    "onset_grid_alignment_ms",
+    "active_track_rms_dbfs",
+    "suggestions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "draft_attempt": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+    },
+    "bpm": {
+      "type": "number",
+      "minimum": 60,
+      "maximum": 200
+    },
+    "bars": {
+      "type": "integer",
+      "minimum": 4,
+      "maximum": 256
+    },
+    "premaster_peak_dbfs": {
+      "type": "number"
+    },
+    "premaster_lufs_i": {
+      "type": "number"
+    },
+    "section_lufs_curve": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["label", "bar_start", "bar_end", "lufs_s_mean", "sub120_rms_dbfs"],
+        "additionalProperties": false,
+        "properties": {
+          "label": { "type": "string" },
+          "bar_start": { "type": "integer", "minimum": 1 },
+          "bar_end": { "type": "integer", "minimum": 1 },
+          "lufs_s_mean": { "type": "number" },
+          "sub120_rms_dbfs": { "type": "number" }
+        }
+      }
+    },
+    "buildup_to_drop_sub_jump_db": {
+      "type": "number",
+      "description": "Difference in <120 Hz sub-bass RMS (dB) between the drop section and the preceding buildup."
+    },
+    "vocal_drop_masking_1_4khz_db": {
+      "type": ["number", "null"],
+      "description": "1-4 kHz energy ratio (dB) of Lead_Vocal_Stem vs instrumental drop mix; null when no vocal stem is present."
+    },
+    "stereo_width_sub150_ratio": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Side/(Mid+Side) RMS ratio below 150 Hz; values near 0 indicate clean mono sub."
+    },
+    "onset_grid_alignment_ms": {
+      "type": "object",
+      "required": ["median_abs_err_ms", "p95_abs_err_ms", "within_15ms_pct"],
+      "additionalProperties": false,
+      "properties": {
+        "median_abs_err_ms": { "type": "number", "minimum": 0 },
+        "p95_abs_err_ms": { "type": "number", "minimum": 0 },
+        "within_15ms_pct": { "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "active_track_rms_dbfs": {
+      "type": "object",
+      "description": "Map of active REAPER track names to measured integrated RMS in dBFS.",
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "suggestions": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": ["code", "severity", "detail", "hint"],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "headroom_hot",
+              "headroom_low",
+              "weak_drop_impact",
+              "vocal_masked",
+              "sub_too_wide",
+              "grid_drift",
+              "silent_track",
+              "muddy_low_mids",
+              "solo_window_bleed"
+            ]
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["info", "warn", "critical"]
+          },
+          "detail": { "type": "string" },
+          "hint": { "type": "string" }
+        }
+      }
+    }
+  }
+}

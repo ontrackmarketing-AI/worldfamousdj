@@ -1,3 +1,6 @@
+> [!NOTE]
+> Superseded on conflicts by WFDJ-PRD.md v2.1 and docs/impl-plan.md.
+
 # ttt-ci bootstrap — software, secrets, cache, day-zero gaps
 
 **Purpose:** Spec everything needed to stand up the always-on control plane **as if cutover is today**. Complements [`runpod-ops.md`](runpod-ops.md) (GPU lifecycle) and [`ADR.md`](ADR.md) (locked stack).

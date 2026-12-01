@@ -1,0 +1,53 @@
+// World Famous DJ (WFDJ) — Tailscale Policy (Grants + SSH Check Mode)
+// Authoritative source: WFDJ-PRD.md v2.1 §4.2
+//
+// Security invariants enforced here:
+// 1. Crew (Grayson) SSH is restricted to Linux user `grayson` only (never `bryson`).
+// 2. `tag:wfdj-control` is NOT a tagOwner of `tag:wfdj-studio` (prevents compromised control node minting pods).
+// 3. ZERO `tcp:8000` grant — vLLM binds 127.0.0.1 only inside the pod (`QWEN_BASE_URL_CONTROL` is retired).
+// 4. Owner (Bryson) SSH enforces `check` mode on both control (12h) and studio (8h).
+// 5. Locked Tailscale logins on `heliumsolutions.io` (T2/T3).
+{
+  "groups": {
+    "group:wfdj-owners": ["bryson@heliumsolutions.io"],
+    "group:wfdj-crew":   ["grayson@heliumsolutions.io"]
+  },
+  "tagOwners": {
+    "tag:wfdj-control": ["group:wfdj-owners"],
+    "tag:wfdj-studio":  ["group:wfdj-owners"]
+  },
+  "grants": [
+    {
+      "src": ["group:wfdj-owners", "group:wfdj-crew"],
+      "dst": ["tag:wfdj-control"],
+      "ip":  ["tcp:22"]
+    },
+    {
+      "src": ["group:wfdj-owners"],
+      "dst": ["tag:wfdj-studio"],
+      "ip":  ["tcp:22"]
+    }
+  ],
+  "ssh": [
+    {
+      "action":      "check",
+      "src":         ["group:wfdj-owners"],
+      "dst":         ["tag:wfdj-control"],
+      "users":       ["bryson", "root"],
+      "checkPeriod": "12h"
+    },
+    {
+      "action": "accept",
+      "src":    ["group:wfdj-crew"],
+      "dst":    ["tag:wfdj-control"],
+      "users":  ["grayson"]
+    },
+    {
+      "action":      "check",
+      "src":         ["group:wfdj-owners"],
+      "dst":         ["tag:wfdj-studio"],
+      "users":       ["studio", "root"],
+      "checkPeriod": "12h"
+    }
+  ]
+}

@@ -1,0 +1,231 @@
+# syntax=docker/dockerfile:1.7
+# World Famous DJ (WFDJ v2.1) — Lean On-Demand RunPod RTX PRO 6000 Studio Image
+# WFDJ-PRD.md §4.4 (3-UID isolation), §8.1 (pinned runtime), §10.6 (/workspace caches, A-21)
+#
+# Weights, analysis checkpoints, ML caches, and mastering references live on /workspace or R2
+# and are NEVER baked into this image.
+
+ARG CUDA_BASE_IMAGE=nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04
+FROM ${CUDA_BASE_IMAGE}
+
+ARG VLLM_VERSION=0.17.1
+ARG DSH_VERSION=0.2.0
+ARG REAPER_VERSION=7.35
+ARG SURGE_XT_VERSION=1.3.4
+ARG VITAL_VERSION=1.5.5
+ARG LSP_PLUGINS_VERSION=1.2.21
+ARG RUNPODCTL_VERSION=1.14.10
+ARG TAILSCALE_VERSION=1.80.3
+ARG MATCHERING_VERSION=2.0.6
+ARG NODE_MAJOR=20
+ARG GIT_SHA=dev
+
+LABEL org.opencontainers.image.title="wfdj-pro6000-qwen-dsh" \
+      org.opencontainers.image.description="WFDJ v2.1 3-UID isolated headless bass-music studio" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    TZ=America/Chicago \
+    HF_HOME=/workspace/hf \
+    VLLM_CACHE_ROOT=/workspace/cache/vllm \
+    TORCHINDUCTOR_CACHE_DIR=/workspace/cache/inductor \
+    PIP_NO_CACHE_DIR=1
+
+# ---------------------------------------------------------------------------
+# 1. System packages, Xvfb, FFmpeg >= 7, supervisord, audio/VST3 runtime libs
+# ---------------------------------------------------------------------------
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      curl \
+      gnupg \
+      jq \
+      rsync \
+      sudo \
+      supervisor \
+      xvfb \
+      xauth \
+      ffmpeg \
+      sox \
+      libsndfile1 \
+      libasound2t64 \
+      libjack-jackd2-0 \
+      libgl1 \
+      libglib2.0-0 \
+      libfreetype6 \
+      libfontconfig1 \
+      libx11-6 \
+      libxext6 \
+      libxrender1 \
+      libxi6 \
+      libxcb1 \
+      libxkbcommon0 \
+      libcurl4t64 \
+      python3 \
+      python3-venv \
+      python3-dev \
+      python3-pip \
+      git \
+      unzip \
+      xz-utils \
+      tini \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---------------------------------------------------------------------------
+# 2. Tailscale (userspace-networking + --ssh) & runpodctl (Layer-4 guard)
+# ---------------------------------------------------------------------------
+RUN curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg \
+      -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
+    && curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list \
+      -o /etc/apt/sources.list.d/tailscale.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends "tailscale=${TAILSCALE_VERSION}" \
+       || apt-get install -y --no-install-recommends tailscale \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSL "https://github.com/runpod/runpodctl/releases/download/v${RUNPODCTL_VERSION}/runpodctl-linux-amd64" \
+      -o /usr/local/bin/runpodctl \
+    && chmod 0755 /usr/local/bin/runpodctl
+
+# ---------------------------------------------------------------------------
+# 3. Node.js 20 + pinned @deepseek-ai/dsh (built-in bash/fs tools disabled)
+# ---------------------------------------------------------------------------
+RUN curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm install -g "@deepseek-ai/dsh@${DSH_VERSION}" \
+    && npm cache clean --force
+
+# Locked dsh profile: ONLY wfdj-reaper-proxy MCP socket, zero native shell/fs tools (§4.4, §8.1)
+RUN mkdir -p /etc/wfdj/dsh && cat <<'EOF' > /etc/wfdj/dsh/profile.json
+{
+  "profile_name": "WFDJ Music",
+  "provider": {
+    "type": "openai-compatible",
+    "base_url": "http://127.0.0.1:8000/v1",
+    "api_key_env": "VLLM_API_KEY",
+    "model": "Qwen/Qwen3.8-27B-FP8"
+  },
+  "disabled_builtin_tools": [
+    "bash",
+    "shell",
+    "exec",
+    "read_file",
+    "write_file",
+    "edit_file",
+    "list_dir",
+    "glob",
+    "grep",
+    "web_fetch",
+    "web_search"
+  ],
+  "mcp_servers": {
+    "wfdj_reaper": {
+      "transport": "unix",
+      "socket_path": "/run/wfdj-proxy/mcp.sock"
+    }
+  }
+}
+EOF
+RUN chmod 0644 /etc/wfdj/dsh/profile.json
+
+# ---------------------------------------------------------------------------
+# 4. Headless REAPER 7.x + Bass-Music VST3 Plugin Directories
+#    (Surge XT, Vital, sfizz, LSP Plugins, Airwindows; installed read-only)
+# ---------------------------------------------------------------------------
+RUN mkdir -p /opt/REAPER /usr/local/lib/vst3 /opt/studio \
+    && REAPER_VER_NODOT="$(echo "${REAPER_VERSION}" | tr -d '.')" \
+    && curl -fsSL "https://www.reaper.fm/files/7.x/reaper${REAPER_VER_NODOT}_linux_x86_64.tar.xz" \
+      -o /tmp/reaper.tar.xz \
+    && tar -xJf /tmp/reaper.tar.xz -C /tmp \
+    && cp -a /tmp/reaper_linux_x86_64/REAPER/* /opt/REAPER/ \
+    && rm -rf /tmp/reaper.tar.xz /tmp/reaper_linux_x86_64 \
+    && chmod -R a+rX,go-w /opt/REAPER
+
+# Plugin staging hook: real binaries/debs installed from pinned release archives during SP-REAPER build.
+# Keep /usr/local/lib/vst3 read-only to all non-root users; REAPER scans this path.
+RUN mkdir -p \
+      /usr/local/lib/vst3/SurgeXT.vst3 \
+      /usr/local/lib/vst3/Vital.vst3 \
+      /usr/local/lib/vst3/sfizz.vst3 \
+      /usr/local/lib/vst3/lsp-plugins.vst3 \
+      /usr/local/lib/vst3/AirwindowsConsolidated.vst3 \
+    && chmod -R 0755 /usr/local/lib/vst3
+
+# ---------------------------------------------------------------------------
+# 5. Python venv: vLLM (pinned), matchering, analysis CLIs, wfdj-pod package
+#    (Checkpoints/wheels for heavy MIR models live on /workspace/hf, A-21)
+# ---------------------------------------------------------------------------
+RUN python3 -m venv /opt/wfdj/venv
+ENV PATH="/opt/wfdj/venv/bin:${PATH}"
+
+RUN pip install --upgrade pip wheel setuptools \
+    && pip install \
+      "vllm==${VLLM_VERSION}" \
+      "matchering==${MATCHERING_VERSION}" \
+      "librosa>=0.10,<0.12" \
+      "soundfile>=0.12,<0.14" \
+      "pydantic>=2.7,<3.0" \
+      "psycopg[binary]>=3.1,<4.0" \
+      "httpx>=0.27,<1.0" \
+      "numpy>=1.26,<3.0" \
+      "scipy>=1.12,<2.0"
+
+# ---------------------------------------------------------------------------
+# 6. 3-UID Privilege Separation (§4.4): wfdjsvc, reaperd, studio
+# ---------------------------------------------------------------------------
+RUN groupadd -g 10001 wfdjsvc \
+    && useradd -m -u 10001 -g 10001 -s /bin/bash wfdjsvc \
+    && groupadd -g 10002 reaperd \
+    && useradd -m -u 10002 -g 10002 -s /bin/bash reaperd \
+    && groupadd -g 10003 studio \
+    && useradd -m -u 10003 -g 10003 -s /bin/bash studio \
+    && chmod 0700 /home/wfdjsvc /home/reaperd /home/studio \
+    && mkdir -p /home/reaperd/.config/REAPER/Scripts /home/reaperd/.config/REAPER/Effects/WFDJ \
+    && chown -R reaperd:reaperd /home/reaperd/.config
+
+# Allow wfdjsvc to invoke ONLY exact allowlisted studio tools via sudo with env_reset (§4.4)
+RUN cat <<'EOF' > /etc/sudoers.d/wfdj-studio
+Defaults:wfdjsvc env_reset
+Defaults:wfdjsvc !requiretty
+wfdjsvc ALL=(studio) NOPASSWD: \
+  /usr/bin/dsh, \
+  /usr/local/bin/dsh, \
+  /opt/wfdj/venv/bin/wfdj-audio-qa, \
+  /opt/wfdj/venv/bin/wfdj-theory-check, \
+  /opt/wfdj/venv/bin/wfdj-keydetect, \
+  /opt/wfdj/venv/bin/python -m wfdj_pod.deconstruct *, \
+  /opt/wfdj/venv/bin/python -m wfdj_pod.mastering *
+EOF
+RUN chmod 0440 /etc/sudoers.d/wfdj-studio && visudo -cf /etc/sudoers.d/wfdj-studio
+
+# ---------------------------------------------------------------------------
+# 7. Copy WFDJ pod code, read-only studio assets, bootstrap & guard scripts
+# ---------------------------------------------------------------------------
+WORKDIR /opt/wfdj/src
+COPY pod/pyproject.toml /opt/wfdj/src/pyproject.toml
+COPY pod/wfdj_pod /opt/wfdj/src/wfdj_pod
+COPY pod/versions.lock /opt/studio/versions.lock
+COPY pod/tools /opt/wfdj/tools
+
+RUN pip install --no-deps --no-build-isolation /opt/wfdj/src \
+    && chmod -R a+rX,go-w /opt/wfdj
+
+# Read-only assets synced atomically to /workspace/studio at boot (entrypoint step 4)
+COPY pod/templates /opt/studio/templates
+COPY pod/samples /opt/studio/samples
+COPY pod/lua /opt/studio/lua
+COPY pod/jsfx /opt/studio/jsfx
+COPY pod/vendor/reaper-mcp /opt/studio/vendor/reaper-mcp
+COPY docs/agent-manual /opt/studio/manuals
+RUN chmod -R a+rX,go-w /opt/studio
+
+COPY pod/entrypoint.sh /usr/local/bin/wfdj-entrypoint.sh
+COPY pod/supervisord.conf /etc/supervisor/conf.d/wfdj-supervisord.conf
+COPY pod/tools/wfdj-pod-guard.sh /usr/local/sbin/wfdj-pod-guard.sh
+RUN chmod 0755 /usr/local/bin/wfdj-entrypoint.sh /usr/local/sbin/wfdj-pod-guard.sh \
+    && chmod 0644 /etc/supervisor/conf.d/wfdj-supervisord.conf
+
+# No exposed TCP ports: Tailscale userspace SSH only; vLLM binds 127.0.0.1:8000
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/wfdj-entrypoint.sh"]

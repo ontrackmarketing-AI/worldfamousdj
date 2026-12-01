@@ -1,3 +1,6 @@
+> [!NOTE]
+> Superseded on conflicts by WFDJ-PRD.md v2.1 and docs/impl-plan.md.
+
 # RunPod music GPU — connection, slash commands, idle shutdown
 
 **Locked compute:** RunPod **RTX PRO 6000** (96 GB VRAM + large host RAM)  

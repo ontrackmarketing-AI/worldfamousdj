@@ -1,0 +1,40 @@
+[Unit]
+Description=World Famous DJ Lane-Bounded Queue Worker
+After=network-online.target tailscaled.service
+Wants=network-online.target
+OnFailure=wfdj-alert@%n.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=wfdj-worker
+Group=wfdj-media
+Slice=wfdj.slice
+# Cap FFmpeg / video_prep CPU so encodes never starve wfdj-bot (§9.3)
+CPUQuota=250%
+WorkingDirectory=/opt/wfdj/app
+EnvironmentFile=/etc/wfdj/worker.env
+ExecStart=/usr/bin/node /opt/wfdj/app/dist/worker/main.js
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=60
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=wfdj-worker
+
+# Hardening (WFDJ-PRD.md §4.3 & §10.2)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/wfdj /var/cache/wfdj /var/log/wfdj
+
+[Install]
+WantedBy=multi-user.target

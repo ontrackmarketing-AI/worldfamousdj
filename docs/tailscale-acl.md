@@ -1,3 +1,6 @@
+> [!NOTE]
+> Superseded on conflicts by WFDJ-PRD.md v2.1 and docs/impl-plan.md.
+
 # Tailscale ACL / grants — WFDJ network access (locked)
 
 **Locked:** All infra SSH and private service reachability go through the **Tailscale tailnet**. Host `ufw`/firewall is a second layer; **Tailscale policy is the ACL source of truth** for who can talk to what.

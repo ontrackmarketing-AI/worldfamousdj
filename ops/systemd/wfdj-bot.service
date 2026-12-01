@@ -1,0 +1,38 @@
+[Unit]
+Description=World Famous DJ Slack Socket Mode Bot
+After=network-online.target tailscaled.service
+Wants=network-online.target
+OnFailure=wfdj-alert@%n.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=wfdj-bot
+Group=wfdj-media
+Slice=wfdj.slice
+WorkingDirectory=/opt/wfdj/app
+EnvironmentFile=/etc/wfdj/bot.env
+ExecStart=/usr/bin/node /opt/wfdj/app/dist/bot/main.js
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=60
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=wfdj-bot
+
+# Hardening (WFDJ-PRD.md §4.3 & §10.2)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/wfdj /var/cache/wfdj /var/log/wfdj
+
+[Install]
+WantedBy=multi-user.target

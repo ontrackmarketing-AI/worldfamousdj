@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wfdj.local/contracts/mix-setup.schema.json",
+  "title": "WFDJ Mix Setup JSONB Contract",
+  "description": "Structured mix setup metadata stored on feedback_events.mix_setup and library_assets.mix_setup (WFDJ-PRD.md v2.1 §6.2, §8.2).",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "notes": {
+      "type": ["string", "null"],
+      "maxLength": 1000
+    },
+    "entry_bar": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "maximum": 256
+    },
+    "hpf_hz": {
+      "type": ["number", "null"],
+      "minimum": 20,
+      "maximum": 2000
+    },
+    "lpf_hz": {
+      "type": ["number", "null"],
+      "minimum": 60,
+      "maximum": 20000
+    },
+    "pitch_semitones": {
+      "type": ["integer", "null"],
+      "minimum": -3,
+      "maximum": 3
+    },
+    "target_bpm": {
+      "type": ["number", "null"],
+      "minimum": 60,
+      "maximum": 200
+    },
+    "snap": {
+      "type": ["string", "null"],
+      "enum": ["downbeat", "beat", null]
+    },
+    "chop_style": {
+      "type": ["string", "null"],
+      "enum": ["straight", "phrase_chop", "half_time", "double_time", null]
+    },
+    "sidechain_db": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 24
+    }
+  }
+}

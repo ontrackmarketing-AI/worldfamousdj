@@ -1,0 +1,141 @@
+desc:WFDJ Transition Washout
+// WFDJ-PRD.md v2.1 §8.5 — 1-parameter transition washout for bass-music builds.
+// Maps `amount` (0..1) with 20 ms exponential parameter smoothing to:
+//   1. 12 dB/oct resonant high-pass filter swept exponentially 20 Hz -> 450 Hz
+//   2. Parallel stereo washout reverb send gain swept -inf dB (0) -> -6 dB (1)
+
+slider1:0<0,1,0.001>Amount
+
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+
+@init
+pi = $pi;
+sqrt2 = sqrt(2.0);
+target_amt = slider1;
+amt_s = slider1;
+smooth_coeff = exp(-1.0 / max(1.0, 0.020 * srate));
+
+// Biquad HPF state (L and R)
+x1_l = x2_l = y1_l = y2_l = 0;
+x1_r = x2_r = y1_r = y2_r = 0;
+b0 = 1; b1 = 0; b2 = 0; a1 = 0; a2 = 0;
+
+// Parallel stereo washout reverb buffers (4 combs + 2 allpasses per channel)
+scale = srate / 44100.0;
+c1_len = max(16, floor(1557 * scale));
+c2_len = max(16, floor(1617 * scale));
+c3_len = max(16, floor(1491 * scale));
+c4_len = max(16, floor(1422 * scale));
+ap1_len = max(8, floor(225 * scale));
+ap2_len = max(8, floor(556 * scale));
+
+buf_c1_l = 0;
+buf_c2_l = buf_c1_l + c1_len;
+buf_c3_l = buf_c2_l + c2_len;
+buf_c4_l = buf_c3_l + c3_len;
+buf_ap1_l = buf_c4_l + c4_len;
+buf_ap2_l = buf_ap1_l + ap1_len;
+
+buf_c1_r = buf_ap2_l + ap2_len;
+buf_c2_r = buf_c1_r + c1_len + 23;
+buf_c3_r = buf_c2_r + c2_len + 23;
+buf_c4_r = buf_c3_r + c3_len + 23;
+buf_ap1_r = buf_c4_r + c4_len + 23;
+buf_ap2_r = buf_ap1_r + ap1_len + 23;
+
+c1_len_r = c1_len + 23;
+c2_len_r = c2_len + 23;
+c3_len_r = c3_len + 23;
+c4_len_r = c4_len + 23;
+ap1_len_r = ap1_len + 23;
+ap2_len_r = ap2_len + 23;
+
+p_c1_l = p_c2_l = p_c3_l = p_c4_l = p_ap1_l = p_ap2_l = 0;
+p_c1_r = p_c2_r = p_c3_r = p_c4_r = p_ap1_r = p_ap2_r = 0;
+lp1_l = lp2_l = lp3_l = lp4_l = 0;
+lp1_r = lp2_r = lp3_r = lp4_r = 0;
+
+function update_hpf(amt)
+local(fc, w0, cw, sw, q, alpha, inv_a0)
+(
+  fc = 20.0 * pow(450.0 / 20.0, amt);
+  fc = min(fc, srate * 0.45);
+  w0 = 2.0 * pi * fc / srate;
+  cw = cos(w0);
+  sw = sin(w0);
+  // Subtle resonant lift during sweep while keeping -3 dB cutoff within +/-10% of fc
+  q = 0.70710678 + 0.05 * amt;
+  alpha = sw / (2.0 * q);
+  inv_a0 = 1.0 / (1.0 + alpha);
+  b0 = ((1.0 + cw) * 0.5) * inv_a0;
+  b1 = -(1.0 + cw) * inv_a0;
+  b2 = ((1.0 + cw) * 0.5) * inv_a0;
+  a1 = (-2.0 * cw) * inv_a0;
+  a2 = (1.0 - alpha) * inv_a0;
+);
+
+update_hpf(amt_s);
+
+@slider
+target_amt = min(1.0, max(0.0, slider1));
+
+@sample
+// 20 ms exponential smoothing
+amt_s = target_amt + smooth_coeff * (amt_s - target_amt);
+update_hpf(amt_s);
+
+// 12 dB/oct resonant HPF on dry path
+in_l = spl0;
+in_r = spl1;
+hp_l = b0 * in_l + b1 * x1_l + b2 * x2_l - a1 * y1_l - a2 * y2_l;
+x2_l = x1_l; x1_l = in_l; y2_l = y1_l; y1_l = hp_l;
+
+hp_r = b0 * in_r + b1 * x1_r + b2 * x2_r - a1 * y1_r - a2 * y2_r;
+x2_r = x1_r; x1_r = in_r; y2_r = y1_r; y1_r = hp_r;
+
+// Parallel washout reverb send (-inf dB at amount=0 -> -6 dB [0.501187] at amount=1)
+send_gain = amt_s <= 0.0001 ? 0.0 : (0.50118723 * amt_s);
+fb = 0.78 + 0.12 * amt_s;
+damp = 0.35;
+rev_in_l = hp_l * send_gain;
+rev_in_r = hp_r * send_gain;
+
+// Left combs
+o1_l = buf_c1_l[p_c1_l]; lp1_l = o1_l * (1 - damp) + lp1_l * damp; buf_c1_l[p_c1_l] = rev_in_l + lp1_l * fb;
+p_c1_l += 1; p_c1_l >= c1_len ? p_c1_l = 0;
+o2_l = buf_c2_l[p_c2_l]; lp2_l = o2_l * (1 - damp) + lp2_l * damp; buf_c2_l[p_c2_l] = rev_in_l + lp2_l * fb;
+p_c2_l += 1; p_c2_l >= c2_len ? p_c2_l = 0;
+o3_l = buf_c3_l[p_c3_l]; lp3_l = o3_l * (1 - damp) + lp3_l * damp; buf_c3_l[p_c3_l] = rev_in_l + lp3_l * fb;
+p_c3_l += 1; p_c3_l >= c3_len ? p_c3_l = 0;
+o4_l = buf_c4_l[p_c4_l]; lp4_l = o4_l * (1 - damp) + lp4_l * damp; buf_c4_l[p_c4_l] = rev_in_l + lp4_l * fb;
+p_c4_l += 1; p_c4_l >= c4_len ? p_c4_l = 0;
+wet_l = 0.25 * (o1_l + o2_l + o3_l + o4_l);
+
+// Left allpass diffusion
+ap_b = buf_ap1_l[p_ap1_l]; ap_o = -0.5 * wet_l + ap_b; buf_ap1_l[p_ap1_l] = wet_l + 0.5 * ap_b;
+p_ap1_l += 1; p_ap1_l >= ap1_len ? p_ap1_l = 0; wet_l = ap_o;
+ap_b = buf_ap2_l[p_ap2_l]; ap_o = -0.5 * wet_l + ap_b; buf_ap2_l[p_ap2_l] = wet_l + 0.5 * ap_b;
+p_ap2_l += 1; p_ap2_l >= ap2_len ? p_ap2_l = 0; wet_l = ap_o;
+
+// Right combs
+o1_r = buf_c1_r[p_c1_r]; lp1_r = o1_r * (1 - damp) + lp1_r * damp; buf_c1_r[p_c1_r] = rev_in_r + lp1_r * fb;
+p_c1_r += 1; p_c1_r >= c1_len_r ? p_c1_r = 0;
+o2_r = buf_c2_r[p_c2_r]; lp2_r = o2_r * (1 - damp) + lp2_r * damp; buf_c2_r[p_c2_r] = rev_in_r + lp2_r * fb;
+p_c2_r += 1; p_c2_r >= c2_len_r ? p_c2_r = 0;
+o3_r = buf_c3_r[p_c3_r]; lp3_r = o3_r * (1 - damp) + lp3_r * damp; buf_c3_r[p_c3_r] = rev_in_r + lp3_r * fb;
+p_c3_r += 1; p_c3_r >= c3_len_r ? p_c3_r = 0;
+o4_r = buf_c4_r[p_c4_r]; lp4_r = o4_r * (1 - damp) + lp4_r * damp; buf_c4_r[p_c4_r] = rev_in_r + lp4_r * fb;
+p_c4_r += 1; p_c4_r >= c4_len_r ? p_c4_r = 0;
+wet_r = 0.25 * (o1_r + o2_r + o3_r + o4_r);
+
+// Right allpass diffusion
+ap_b = buf_ap1_r[p_ap1_r]; ap_o = -0.5 * wet_r + ap_b; buf_ap1_r[p_ap1_r] = wet_r + 0.5 * ap_b;
+p_ap1_r += 1; p_ap1_r >= ap1_len_r ? p_ap1_r = 0; wet_r = ap_o;
+ap_b = buf_ap2_r[p_ap2_r]; ap_o = -0.5 * wet_r + ap_b; buf_ap2_r[p_ap2_r] = wet_r + 0.5 * ap_b;
+p_ap2_r += 1; p_ap2_r >= ap2_len_r ? p_ap2_r = 0; wet_r = ap_o;
+
+spl0 = hp_l + wet_l;
+spl1 = hp_r + wet_r;

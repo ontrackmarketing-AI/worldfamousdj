@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wfdj.local/contracts/reaper-cli.schema.json",
+  "title": "WFDJ REAPER CLI & Proxy Contract (WR1-WR3)",
+  "description": "JSON request/response contract, exit codes (0/1/2/3), and fixed verb allowlist for wfdj-reaper and wfdj-reaper-proxy (WFDJ-PRD.md v2.1 §4.5, §8.4). lua.execute is strictly forbidden.",
+  "oneOf": [
+    { "$ref": "#/$defs/successResponse" },
+    { "$ref": "#/$defs/errorResponse" }
+  ],
+  "$defs": {
+    "exitCode": {
+      "type": "integer",
+      "enum": [0, 1, 2, 3],
+      "description": "0=ok, 1=rejected by rule or gate (do not retry unchanged), 2=usage error / unknown verb, 3=runtime or bridge error (retry once)."
+    },
+    "allowedVerb": {
+      "type": "string",
+      "enum": [
+        "project.status",
+        "project.describe",
+        "project.open",
+        "project.save",
+        "project.set-tempo",
+        "project.set-key",
+        "project.clear",
+        "project.revert",
+        "track.list",
+        "track.describe",
+        "track.rename",
+        "track.set-volume",
+        "track.set-pan",
+        "track.mute",
+        "track.solo",
+        "track.set-send",
+        "track.create",
+        "track.delete",
+        "track.freeze",
+        "item.list",
+        "item.place",
+        "item.move",
+        "item.trim",
+        "item.split",
+        "item.fade",
+        "item.set-gain",
+        "item.reverse",
+        "item.duplicate",
+        "item.loop",
+        "item.bounce",
+        "item.mute",
+        "item.delete",
+        "item.delete_all",
+        "midi.write",
+        "midi.clear",
+        "fx.list",
+        "fx.params",
+        "fx.set-param",
+        "fx.bypass",
+        "fx.load-preset",
+        "fx.add",
+        "env.write",
+        "meter.measure",
+        "render.premaster",
+        "render.stems",
+        "render.overwrite",
+        "session.undo",
+        "session.redo",
+        "session.heartbeat",
+        "session.checkpoint",
+        "theory.check",
+        "record.start"
+      ]
+    },
+    "gatedVerb": {
+      "type": "string",
+      "enum": [
+        "project.clear",
+        "project.revert",
+        "track.delete",
+        "item.delete_all",
+        "render.overwrite",
+        "record.start"
+      ]
+    },
+    "fxAllowlist": {
+      "type": "string",
+      "enum": [
+        "ReaEQ",
+        "ReaComp",
+        "ReaDelay",
+        "ReaVerbate",
+        "ReaLimit",
+        "JS: WFDJ_Transition_Washout",
+        "LSP Multiband Compressor",
+        "LSP Limiter",
+        "Airwindows Clipper",
+        "Surge XT",
+        "Vital",
+        "sfizz"
+      ]
+    },
+    "request": {
+      "type": "object",
+      "required": ["verb", "args"],
+      "additionalProperties": false,
+      "properties": {
+        "job_id": { "type": "string", "format": "uuid" },
+        "generation_id": { "type": "string", "format": "uuid" },
+        "verb": { "$ref": "#/$defs/allowedVerb" },
+        "args": { "type": "object" }
+      }
+    },
+    "successResponse": {
+      "type": "object",
+      "required": ["ok", "verb", "exit_code", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "ok": { "const": true },
+        "verb": { "$ref": "#/$defs/allowedVerb" },
+        "exit_code": { "const": 0 },
+        "data": { "type": "object" },
+        "undo_block": { "type": ["string", "null"] },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "truncated": { "type": "boolean", "default": false }
+      }
+    },
+    "errorResponse": {
+      "type": "object",
+      "required": ["ok", "error", "exit_code"],
+      "additionalProperties": false,
+      "properties": {
+        "ok": { "const": false },
+        "verb": { "type": ["string", "null"] },
+        "exit_code": {
+          "type": "integer",
+          "enum": [1, 2, 3]
+        },
+        "error": {
+          "type": "string",
+          "enum": [
+            "rule_violation",
+            "gate_denied",
+            "unknown_verb",
+            "invalid_args",
+            "path_jail_denied",
+            "asset_not_in_plan",
+            "fx_not_allowlisted",
+            "track_limit_exceeded",
+            "gear2_unclear_asset",
+            "budget_turns",
+            "budget_tools",
+            "budget_renders",
+            "budget_time",
+            "theory_loop",
+            "bridge_down",
+            "bridge_timeout",
+            "reaper_error"
+          ]
+        },
+        "rule": { "type": ["string", "null"] },
+        "detail": { "type": ["object", "string", "null"] },
+        "hint": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

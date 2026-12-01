@@ -1,0 +1,14 @@
+[Unit]
+Description=WFDJ systemd OnFailure Slack Webhook Alert for %i
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=nobody
+Group=nogroup
+EnvironmentFile=/etc/wfdj/alert.env
+ExecStart=/bin/sh -c 'curl -fsS --max-time 10 -X POST -H "Content-type: application/json" --data "{\"text\":\"CRITICAL: systemd unit %i failed on %H at $(date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ). Check journalctl -u %i -n 50.\"}" "${SLACK_ALERT_WEBHOOK_URL}"'
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

@@ -1,200 +1,74 @@
-# Claude session handoff — World Famous DJ
+# Engineering Session Handoff — World Famous DJ (v2.1)
 
-**Audience:** Fresh Claude session (control plane + identity owner)  
-**Date:** 2026-11-30  
-**Repo:** `C:\worldfamousdj`  
-**Companion archive:** [`wfdj-claude-handoff.zip`](wfdj-claude-handoff.zip) (same contents as this briefing pack)
+**Date:** 2026-12-01  
+**Repo:** `c:\worldfamousdj`  
+**PRD of Record:** [`WFDJ-PRD.md`](WFDJ-PRD.md) v2.1  
+**Master Implementation Plan:** [`docs/impl-plan.md`](docs/impl-plan.md) (8-wave gated plan)
 
-Read this file first. Then follow **Required reading order** below before writing code or inventing IDs.
+Read this file first, then read `WFDJ-PRD.md` v2.1 and `docs/impl-plan.md` before writing code. Do **not** invent production secrets or `T1`–`T11` identifiers.
+
+> **Live infra status & new-computer setup:** see [`docs/SESSION-HANDOFF-2026-12-01.md`](docs/SESSION-HANDOFF-2026-12-01.md) (Neon production migrated `0001`–`0018`, Tailscale `heliumsolutions.io` ACL applied, `ttt-ci` joined as `tag:wfdj-control`).
 
 ---
 
 ## What this project is
 
-World Famous DJ (WFDJ) is a Slack-first music + ops system for **Bryson** (curator) and **Grayson** (collaborator): ingest/review tracks → rubric grades → library → later on-demand GPU generate on RunPod. Always-on control lives on Hostinger **ttt-ci**; music GPU is on-demand only. Product vision is in `Main Stage PRD.md`; **when PRD and ADR conflict, ADR wins.**
+World Famous DJ (WFDJ) is a Slack-first bass-music brain and production pipeline for **Bryson** (curator) and **Grayson** (collaborator): capture tracks → 10-field rubric → library (`in_library`) → R2 presigned lossless hydration → on-demand RunPod RTX PRO 6000 deconstruction & REAPER creation → 9:16 video prep + Publish Gate → TikTok posting & measurement → recursive learning loop.
+
+- **Authoritative precedence:** `WFDJ-PRD.md` v2.1 + `docs/ADR.md` (including Amendments #1–#12) + `docs/impl-plan.md`. Legacy operational docs in `docs/` carry a top banner noting they are superseded on conflicts.
+- **Archived legacy PRD:** [`docs/archive/Main Stage PRD.md`](docs/archive/Main%20Stage%20PRD.md) (historical reference only; `wfdj-claude-handoff.zip` removed).
 
 ---
 
-## Locked stack (do not reopen casually)
+## Locked v2.1 Stack
 
-- **DB:** Neon Postgres + pgvector + PITR; roles intent `wfdj_app` / `wfdj_music` / `wfdj_readonly`
-- **AI Gateway / decisions:** Neon AI Gateway → **Jev 1.14** (gates/rerank/tool-gate; not a generator)
-- **Embeddings:** Google **`gemini-embedding-2`** @ **1536** (DB seed code `gemini-embedding-2-1536`)
-- **Control host:** Hostinger `srv2077148` / Tailscale **`ttt-ci`** (bot + queue + watchdog + Claude/Codex remotes)
-- **GPU:** RunPod **RTX PRO 6000** on-demand; network volume for weights
-- **Music LLM:** **Qwen3.8-27B** official **FP8 + MTP**, ≥256K, via **vLLM** on pod
-- **Agent harness:** DeepSeek Harness (**`dsh`**) on pod; REAPER via MCP/CLI tools
-- **Access:** Tailscale grants/ACL + Slack membership only (no Clerk)
-- **Cache:** No Redis; FS TTL under `/var/cache/wfdj`
-- **Secrets:** 1Password Environment `WorldFamousDJ` → `/etc/wfdj/env`
-
-### Grayson UX rule
-
-**Slack slash commands only** for the music GPU (`/music start|stop|status|make|extend`). No RunPod UI, no studio Tailscale SSH, no overnight GPU (idle 20m / warn 5m / hard cap 4h + required 02:00 `America/Chicago` force-stop).
+- **Database:** Neon Launch Postgres 18.7 + `pgvector` 0.8.7 (7-day PITR, scale-to-zero off). Frozen base `0001`–`0012` + forward migrations **`0013`–`0018`** applied via checksummed `migrations/run-migrations.ts` (`DATABASE_URL_DIRECT`). Three roles (`wfdj_app`, `wfdj_music`, `wfdj_readonly`) + RLS + append-only triggers on 6 tables.
+- **Media Store:** **Cloudflare R2** (`wfdj-media`, `wfdj-private`) via `MediaStore` interface and short-lived presigned URLs (Amendment #1). Eliminates Google Workspace Starter's 30 GB / no-Shared-Drive trap, removes standing media keys from RunPod, and protects Slack Free's 5 GB workspace file cap.
+- **Control Plane (`ttt-ci`):** Hostinger `srv2077148` (`tag:wfdj-control`), dedicated after TTT/CI wipe. Three systemd units running under **separate nologin service UIDs** (`wfdj-bot`, `wfdj-worker`, `wfdj-watchdog`, Amendment #7), `wfdj.slice` memory protection, static `/usr/local/sbin/wfdj-render-env` (`0755 root:root`) writing four `0600 root:root` env files (`/etc/wfdj/{bot,worker,watchdog,alert}.env`).
+- **Worker Concurrency:** Lane-bounded `wfdj-worker` (2 interactive slots + 1 batch slot + independent 1 s `tool_gate_requests` loop; `WORKER_POLL_MS=2000`, `WORKER_LEASE_TTL_SEC=120`; Amendment #10).
+- **GPU Studio (RunPod):** On-demand **RTX PRO 6000 Blackwell Server Edition** (96 GB VRAM, Secure Cloud, REST v2 `https://api.runpod.io/v2`) + 250 GB network volume (`wfdj-qwen-weights`) with persistent `/workspace/cache/{vllm,inductor}`.
+- **3-UID Pod Isolation (Amendment #12):**
+  - `wfdjsvc`: `wfdj-pod-worker`, `wfdj-reaper-proxy` (holds `DATABASE_URL_MUSIC` only; media via presigned URLs)
+  - `reaperd`: `Xvfb`, headless `reaper`, vendored stripped MCP bridge (zero credentials; isolated from `studio`)
+  - `studio`: `vllm` (`Qwen/Qwen3.8-27B-FP8` on `127.0.0.1:8000`, 262K ctx + MTP), `dsh` (all native bash/fs tools disabled), `wfdj-audio-qa`, subprocess-isolated analysis CLIs
+- **Bass-Music DAW Surface:** 4 MVP lanes (`L1`–`L4`), 4 templates (`BassHouse_126`, `Dubstep_140` with Kick+Clap_Snare sidechain, `TechHouse_126`, `OpenFormat_Mashup`) + clipper/limiter `Master_Finalize`, vendored stripped REAPER MCP (F-016 CI-verified, zero `lua.execute`), dual TS/Python `wfdj-theory-check`, `wfdj-audio-qa` + quantitative audio-critic revision turn.
+- **AI Decision & Retrieval:** Hybrid RAG in Neon (`vec_text` + `vec_audio` split subqueries + `search_tsv_simple` FTS, `gemini-embedding-2` @ 1536) + **Jev 1.14** via Neon AI Gateway (sequential J1 rerank → J2 answerability, J4 experiment fit, J8 tool gate). Music Qwen is **never** routed through Gateway; zero `:8000` Tailscale grant.
+- **MVP CI (Amendment #11):** `.github/workflows/ci.yml` runs Node 20 typecheck/build/tests, Postgres 16 + `pgvector` `0001`–`0018` + role/RLS tests, Python `pytest`/`ruff`, `DAW7` parity, and F-016 banned-tool audit.
 
 ---
 
-## Ownership split
+## 8-Wave Execution Plan (`docs/impl-plan.md`)
 
-| Owner | Owns | Does not own |
+| Wave | Focus | Milestone / Cut Line |
 | --- | --- | --- |
-| **Claude** (you) | Control plane + identity: ttt-ci bootstrap, Slack bot/queue/watchdog, RunPod lifecycle, Tailscale, secrets layout, single-active GPU + orphan reconciler, health timeout, idle/in-flight, slash 3s ack, accept≠make in control paths | Full DAW `/music make` golden path / REAPER as primary |
-| **Codex** | Music + data: pod image (vLLM/dsh/REAPER), Agent Manual 02–07, make I/O, RAG retrieve + Jev client, Neon roles SQL, embeddings, `commercial_track`, library/progression | Tailscale ACL / Slack app ownership without Claude/Bryson |
-| **Bryson** | Ops locks: BLOCKER TBD values, console clicks, licenses, billing/legal | Invented by agents |
+| **Wave 0** | Repo hygiene, monorepo configs, `contracts/`, local PG16 harness, MVP CI | Foundation |
+| **Wave 0.5** | De-risking spikes (`A-01`–`A-22`) + Week-1 hand-made Official Sounds | M0 |
+| **Wave 1** | Migrations `0001`–`0018`, checksummed runner, roles/RLS/append-only tests | M1 |
+| **Wave 2** | Hardened `ttt-ci`, Cloudflare R2 `MediaStore`, Slack bot/AuthZ, lane-bounded worker & watchdog | M2 |
+| **Wave 3** | SoundCloud capture, 10-field rubric, R2 presigned hydration, Gemini text RAG | M3 — **Cut Line 1: MVP-Alpha** |
+| **Wave 4** | RunPod REST v2 lifecycle + 5-layer billing guards (parallel with Wave 5) | M4a |
+| **Wave 5** | Lean pod image, 3-UID studio, Deconstruct, vendored REAPER proxy, bass templates, QA/Critic, Manual `00`–`09` | M4b |
+| **Wave 6** | Hybrid RAG, Jev gates, `make_plan`, `GP1`–`GP6` & Workflows A/B/C | M5 |
+| **Wave 7** | Official Sounds, Publish Gate, `video_prep` (WhisperX captions), Display API + OCR measurement | M6 |
+| **Wave 8** | Learning loop (Proof Law, synthesis, exports), Backup/DR, secret rotation, §15.2 sign-off | M7 — **Cut Line 2: MVP-Beta** |
 
 ---
 
-## Doc map (paths)
+## Ownership Split
 
-| Doc | Path |
+| Owner | Primary Responsibility |
 | --- | --- |
-| PRD | `Main Stage PRD.md` |
-| ADR (authoritative) | `docs/ADR.md` |
-| Gap audit final | `docs/gap-audit-final.md` |
-| Canonical names / TBD | `docs/canonical-names.md` |
-| Implementation plan | `docs/impl-plan.md` |
-| Access + CLI profiles | `docs/access-and-cli-profiles.md` |
-| Tailscale ACL | `docs/tailscale-acl.md` |
-| RunPod ops | `docs/runpod-ops.md` |
-| Slack ops | `docs/slack-ops.md` |
-| RAG embeddings | `docs/rag-embeddings.md` |
-| Jev decisions | `docs/jev-decisions.md` |
-| Agent DAW manual | `docs/agent-daw-manual.md` |
-| Progression pipeline | `docs/progression-pipeline.md` |
-| Learning + ledger | `docs/learning-and-ledger.md` |
-| Neon AI Gateway | `docs/neon-ai-gateway.md` |
-| ttt-ci bootstrap | `docs/ttt-ci-bootstrap.md` |
-| Agent Manual (dsh skills) | `docs/agent-manual/` |
-| Music brain (extra) | `docs/music-brain-spec.md` |
-| This handoff | `HANDOFF_CLAUDE.md` (repo root) |
+| **Bryson (Ops / Curator)** | `T1`–`T11` real IDs, SaaS accounts, 1Password secrets, RunPod prepaid setup, REAPER license, hand-made Week-1 Official Sounds, A-01/A-02 live tests, ear sign-off (A-18), legal review (OQ-13). |
+| **Claude (Control, Data Ops & Flywheel)** | Wave 0 housekeeping/CI, `ttt-ci` bootstrap/systemd/Tailscale, Cloudflare R2 `MediaStore`, Slack Bot + AuthZ + Modals, lane-bounded Worker + Watchdog, RunPod v2 lifecycle + 5-layer billing guards, Packaging (`video_prep`, Publish Gate, Display API, OCR), Learning Loop, Backup/DR. |
+| **Codex (Schema, RAG/Jev & Bass-Music Studio)** | Forward migrations `0013`–`0018` + checksummed runner, shared `contracts/`, Hybrid RAG + Jev client + E9 eval, Pod Dockerfile + 3-UID supervisord + `/workspace` cache, Deconstruct pipeline, `SP-REAPER` vendored MCP + `wfdj-reaper-proxy` + `wfdj-reaper` CLI, 4 bass templates + JSFX + `Master_Finalize`, dual TS/Py `wfdj-theory-check`, `wfdj-audio-qa` + audio critic, Agent Manual `00`–`09`, `GP1`–`GP6`. |
 
 ---
 
-## Required reading order (before coding)
+## Non-Negotiable Invariants
 
-1. **This file** (`HANDOFF_CLAUDE.md`)
-2. [`docs/gap-audit-final.md`](docs/gap-audit-final.md) — verdict + P0s
-3. [`docs/canonical-names.md`](docs/canonical-names.md) — locked names + BLOCKER TBD
-4. [`docs/ADR.md`](docs/ADR.md) — architecture locks
-5. [`docs/impl-plan.md`](docs/impl-plan.md) — phases; stay in −1 / 0.5
-6. Skim as needed for your spike: `access-and-cli-profiles.md`, `ttt-ci-bootstrap.md`, `tailscale-acl.md`, `slack-ops.md`, `runpod-ops.md`, `neon-ai-gateway.md`
-
-Do **not** invent artist name, Slack IDs, Tailscale emails, Neon region, SC playlist ID, GitHub org, Helium vs personal, or REAPER license — leave placeholders / ask Bryson.
-
----
-
-## Gap audit verdict
-
-**Can we fully build from the PRD today? NO.**
-
-| Severity | Count | Meaning |
-| --- | --- | --- |
-| **P0 blockers** | **14** | Close in docs/specs (Phase −1 / 0.5) before happy-path coding |
-| P1 silent failures | 11 | Spec before Phase 2–3 |
-| P2 contradictions | 8 | Several fixed; ADR wins remainder |
-| Human TBD | 11 | Bryson-only — `canonical-names.md` §4 |
-
-**Do not start Phase 1+ implementation** until Phase −1 closes P0s and Bryson fills BLOCKER TBD (or explicitly defers with placeholders).
-
-**Migration ceiling (locked):** apply `0001` → **`0012`** (`0012_learning_and_work_ledger.sql`). Neon roles may land as `0013` or ops runbook — that does **not** rename the ceiling.
-
----
-
-## Top P0 blockers (summary)
-
-From [`docs/gap-audit-final.md`](docs/gap-audit-final.md):
-
-| ID | Blocker | Claude relevance |
-| --- | --- | --- |
-| **B1** | No single-active GPU lock → dual pods / orphan billing | **Own** — one `gpu_sessions` ON; refuse start if ON/STARTING |
-| **B2** | No orphan reconciler if ttt-ci dies mid-session | **Own** — watchdog + RunPod tag reconcile → `#wfdj-ops` |
-| **B3** | `health_gate` no timeout | **Own** — `RUNPOD_HEALTH_TIMEOUT_SEC=300` |
-| **B4** | Idle vs in-flight race | **Own** — pause idle while jobs `claimed\|running` |
-| **B5** | accept ≠ make contradicted in places | **Own** — accept → library only; **never** enqueue GPU |
-| **B6** | `/music make` I/O contract | Codex primary; already locked in gap-audit |
-| **B7** | REAPER license / headless / null-audio | Bryson + Codex |
-| **B8** | `commercial_track='unknown'` forever | Codex |
-| **B9** | Neon roles not in migrations | Both / ops runbook or `0013` |
-| **B10** | `actor_type` triple conflict | **Own** identity — migration enum + canonical map |
-| **B11** | Migration ceiling inconsistent | **Own** — ceiling **0012** everywhere |
-| **B12** | Dual `QWEN_BASE_URL` unspecified | **Own** — `QWEN_BASE_URL_POD` + `QWEN_BASE_URL_CONTROL` |
-| **B13** | Jev outage matrix | Spec: fail-closed make/start; fail-open RRF retrieve |
-| **B14** | Human/SaaS IDs missing | **Bryson only** — do not invent |
-
-### Accept ≠ make (non-negotiable)
-
-Rubric **accept** promotes into `library_assets` / library state only. GPU starts **only** via `/music start` or `/music make`. Never enqueue a make job on accept.
-
----
-
-## Bryson TBD list (BLOCKER)
-
-From [`docs/canonical-names.md`](docs/canonical-names.md) §4 — agents use `.env.example` placeholders only:
-
-| # | Item |
-| --- | --- |
-| T1 | Artist name + TikTok / IG / YT / Mixcloud / SoundCloud handles |
-| T2 | Real Tailscale login emails for owners/crew |
-| T3 | Tailnet FQDN / org name if not default MagicDNS |
-| T4 | Slack Team ID + Channel IDs + User IDs (Bryson/Grayson) |
-| T5 | SoundCloud playlist ID for `WFDJ Review` |
-| T6 | SoundCloud OAuth callback production URL / host |
-| T7 | Neon region (+ AI Gateway available) |
-| T8 | GitHub org ownership: personal vs On Track |
-| T9 | Helium Solutions vs personal billing/legal for commercial releases |
-| T10 | REAPER license purchase/seat for cloud image |
-| T11 | Confirm overnight 02:00 force-stop hour OK (required; hour may move) |
-
----
-
-## How to use `docs/impl-plan.md`
-
-- Phases are **sequential gates** — do not start Phase N+1 until Phase N exit is green.
-- Each phase lists deliverables, owners (Eng / Ops / both), and exit criteria.
-- **Claude** = control + identity. **Codex** = music + data.
-- Current focus: **Phase −1** (close P0 + TBD) then **Phase 0.5** (billing/guard specs) before Phase 0 host wipe / Phase 1 Neon happy path.
-- Near-term spikes listed at end of impl-plan (single-active GPU, orphan reconciler, health timeout, Tailscale policy paste, actor map, doc drift).
-
----
-
-## First concrete tasks this session (Claude / eng-owned)
-
-Close **Phase −1 remediations that are engineering-owned**. Do **not** invent T1–T11 values.
-
-Suggested order:
-
-1. Confirm / fix remaining doc drift: **accept ≠ make**, migration ceiling **0012**, `QWEN_BASE_URL_*` split, `actor_type` map vs access-doc logging language.
-2. Draft Phase **0.5** control specs (or tighten existing ops docs) for: single-active GPU (B1), orphan reconciler (B2), health timeout (B3), idle vs in-flight (B4), stock retry / lease TTL pointers (S1–S2).
-3. Align `.env.example` + README acceptance language with ceiling **0012** and channel env keys (incl. `SLACK_CHANNEL_BRAIN`) if still drifting.
-4. Leave Bryson ops checklist items as asks — Tailscale emails, Slack IDs, artist name, etc.
-
-**Out of scope this session:** production DAW make, inventing secrets, committing real `.env`, starting Phase 1+ “full build.”
-
----
-
-## Zip contents (`wfdj-claude-handoff.zip`)
-
-Archive at repo root. Includes:
-
-- `HANDOFF_CLAUDE.md` (this file)
-- `Main Stage PRD.md`
-- `README.md`
-- `.env.example` (template only — **no** real secrets)
-- `package.json`, `package-lock.json`, `tsconfig.json` (if present)
-- `docs/**` (all markdown, including `docs/agent-manual/**`)
-- `migrations/**` (SQL + `apply.sh` / `apply.ps1`)
-- `src/**` (stubs)
-
-**Excluded:** `node_modules`, `.git`, real `.env`, secrets, large binaries, agent-transcripts.
-
----
-
-## Quick rules card
-
-- ADR > PRD on conflict; gap-audit + canonical-names > older ops prose on accept/make and migration ceiling.
-- Grayson = Slack slash only; no overnight GPU.
-- Accept ≠ make.
-- Migration ceiling = **0012**.
-- Claude = control + identity; Codex = music + data.
-- Never invent BLOCKER TBD.
-- Re-read gap-audit + canonical-names at the start of every coding session until Phase 0.5 is closed.
+1. **Accept ≠ Make (B5):** Rubric accept writes `library_assets` and text `embed_entity` jobs only. It **never** enqueues GPU work or touches `gpu_sessions`.
+2. **No Postgres TX across external HTTP:** Split TX1 → HTTP → TX2 (e.g., Gemini embeddings, RunPod calls, R2 transfers).
+3. **No `lua.execute` / arbitrary shell or path tools (F-015/F-016):** Stripped from vendored MCP and enforced in CI.
+4. **Never invent `T1`–`T11` or production secrets:** Use `.env.example` placeholders and strict Zod/Pydantic validation; support `WFDJ_STUB=1` for offline tests.
+5. **Grayson UX & AuthZ:** Slack slash commands only for GPU; no RunPod UI, no studio SSH, no curator-only overrides, no access to `/etc/wfdj/*.env`.
+6. **5-Layer Billing Safety:** Never rely on a single layer to stop GPU billing; every stop is a verified RunPod `terminate`.

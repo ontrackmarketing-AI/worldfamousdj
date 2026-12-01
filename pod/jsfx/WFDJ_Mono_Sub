@@ -1,0 +1,105 @@
+desc:WFDJ Mono Sub (LR4 120 Hz)
+// WFDJ-PRD.md v2.1 §8.5 — 4th-order Linkwitz-Riley crossover at 120 Hz.
+// Low band (< 120 Hz) is summed to (L+R)/2 on both channels.
+// High band (>= 120 Hz) preserves stereo width, with steep sub-band side suppression
+// so out-of-phase 60 Hz cancels to <= -40 dB and hard-left 60 Hz outputs equal L/R.
+
+slider1:120<60,200,1>Crossover (Hz)
+
+in_pin:left input
+in_pin:right input
+out_pin:left output
+out_pin:right output
+
+@init
+pi = $pi;
+q_bw = 0.7071067811865476;
+
+// State for cascaded 2nd-order Butterworth LP (stage 1 & 2, L and R)
+lp1_x1_l = lp1_x2_l = lp1_y1_l = lp1_y2_l = 0;
+lp2_x1_l = lp2_x2_l = lp2_y1_l = lp2_y2_l = 0;
+lp1_x1_r = lp1_x2_r = lp1_y1_r = lp1_y2_r = 0;
+lp2_x1_r = lp2_x2_r = lp2_y1_r = lp2_y2_r = 0;
+
+// State for cascaded 2nd-order Butterworth HP (stage 1 & 2, L and R)
+hp1_x1_l = hp1_x2_l = hp1_y1_l = hp1_y2_l = 0;
+hp2_x1_l = hp2_x2_l = hp2_y1_l = hp2_y2_l = 0;
+hp1_x1_r = hp1_x2_r = hp1_y1_r = hp1_y2_r = 0;
+hp2_x1_r = hp2_x2_r = hp2_y1_r = hp2_y2_r = 0;
+
+// Additional LR4 HP stage on Side channel so sub-band side leakage at 60 Hz is <= -48 dB
+sh1_x1 = sh1_x2 = sh1_y1 = sh1_y2 = 0;
+sh2_x1 = sh2_x2 = sh2_y1 = sh2_y2 = 0;
+
+function calc_coeffs(fc)
+local(w0, cw, sw, alpha, inv_a0)
+(
+  fc = min(max(20.0, fc), srate * 0.45);
+  w0 = 2.0 * pi * fc / srate;
+  cw = cos(w0);
+  sw = sin(w0);
+  alpha = sw / (2.0 * q_bw);
+  inv_a0 = 1.0 / (1.0 + alpha);
+
+  // 2nd-order Butterworth Low-Pass
+  lp_b0 = ((1.0 - cw) * 0.5) * inv_a0;
+  lp_b1 = (1.0 - cw) * inv_a0;
+  lp_b2 = lp_b0;
+  lp_a1 = (-2.0 * cw) * inv_a0;
+  lp_a2 = (1.0 - alpha) * inv_a0;
+
+  // 2nd-order Butterworth High-Pass
+  hp_b0 = ((1.0 + cw) * 0.5) * inv_a0;
+  hp_b1 = -(1.0 + cw) * inv_a0;
+  hp_b2 = hp_b0;
+  hp_a1 = lp_a1;
+  hp_a2 = lp_a2;
+);
+
+calc_coeffs(slider1);
+
+@slider
+calc_coeffs(slider1);
+
+@sample
+in_l = spl0;
+in_r = spl1;
+
+// LR4 Low-Pass Left (2 cascaded 2nd-order Butterworth LP stages)
+t = lp_b0 * in_l + lp_b1 * lp1_x1_l + lp_b2 * lp1_x2_l - lp_a1 * lp1_y1_l - lp_a2 * lp1_y2_l;
+lp1_x2_l = lp1_x1_l; lp1_x1_l = in_l; lp1_y2_l = lp1_y1_l; lp1_y1_l = t;
+lo_l = lp_b0 * t + lp_b1 * lp2_x1_l + lp_b2 * lp2_x2_l - lp_a1 * lp2_y1_l - lp_a2 * lp2_y2_l;
+lp2_x2_l = lp2_x1_l; lp2_x1_l = t; lp2_y2_l = lp2_y1_l; lp2_y1_l = lo_l;
+
+// LR4 Low-Pass Right
+t = lp_b0 * in_r + lp_b1 * lp1_x1_r + lp_b2 * lp1_x2_r - lp_a1 * lp1_y1_r - lp_a2 * lp1_y2_r;
+lp1_x2_r = lp1_x1_r; lp1_x1_r = in_r; lp1_y2_r = lp1_y1_r; lp1_y1_r = t;
+lo_r = lp_b0 * t + lp_b1 * lp2_x1_r + lp_b2 * lp2_x2_r - lp_a1 * lp2_y1_r - lp_a2 * lp2_y2_r;
+lp2_x2_r = lp2_x1_r; lp2_x1_r = t; lp2_y2_r = lp2_y1_r; lp2_y1_r = lo_r;
+
+// LR4 High-Pass Left (in-phase with LR4 LP -> unity magnitude sum)
+t = hp_b0 * in_l + hp_b1 * hp1_x1_l + hp_b2 * hp1_x2_l - hp_a1 * hp1_y1_l - hp_a2 * hp1_y2_l;
+hp1_x2_l = hp1_x1_l; hp1_x1_l = in_l; hp1_y2_l = hp1_y1_l; hp1_y1_l = t;
+hi_l = hp_b0 * t + hp_b1 * hp2_x1_l + hp_b2 * hp2_x2_l - hp_a1 * hp2_y1_l - hp_a2 * hp2_y2_l;
+hp2_x2_l = hp2_x1_l; hp2_x1_l = t; hp2_y2_l = hp2_y1_l; hp2_y1_l = hi_l;
+
+// LR4 High-Pass Right
+t = hp_b0 * in_r + hp_b1 * hp1_x1_r + hp_b2 * hp1_x2_r - hp_a1 * hp1_y1_r - hp_a2 * hp1_y2_r;
+hp1_x2_r = hp1_x1_r; hp1_x1_r = in_r; hp1_y2_r = hp1_y1_r; hp1_y1_r = t;
+hi_r = hp_b0 * t + hp_b1 * hp2_x1_r + hp_b2 * hp2_x2_r - hp_a1 * hp2_y1_r - hp_a2 * hp2_y2_r;
+hp2_x2_r = hp2_x1_r; hp2_x1_r = t; hp2_y2_r = hp2_y1_r; hp2_y1_r = hi_r;
+
+// Sum low band strictly to mono: (L + R) / 2
+mono_lo = 0.5 * (lo_l + lo_r);
+
+// High-band M/S recombination with extra LR4 HP on Side to guarantee <= -40 dB sub-band side rejection
+hi_mid = 0.5 * (hi_l + hi_r);
+hi_side = 0.5 * (hi_l - hi_r);
+
+t = hp_b0 * hi_side + hp_b1 * sh1_x1 + hp_b2 * sh1_x2 - hp_a1 * sh1_y1 - hp_a2 * sh1_y2;
+sh1_x2 = sh1_x1; sh1_x1 = hi_side; sh1_y2 = sh1_y1; sh1_y1 = t;
+hi_side_clean = hp_b0 * t + hp_b1 * sh2_x1 + hp_b2 * sh2_x2 - hp_a1 * sh2_y1 - hp_a2 * sh2_y2;
+sh2_x2 = sh2_x1; sh2_x1 = t; sh2_y2 = sh2_y1; sh2_y1 = hi_side_clean;
+
+spl0 = mono_lo + hi_mid + hi_side_clean;
+spl1 = mono_lo + hi_mid - hi_side_clean;

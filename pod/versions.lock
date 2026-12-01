@@ -1,0 +1,46 @@
+# WFDJ v2.1 Pod Runtime Version Pins (WFDJ-PRD.md §8.1, WR7, GS7)
+# Sourceable by bash (Dockerfile, build.sh, entrypoint.sh, seed_volume.sh) and parsed by Python.
+# Update only via reviewed PR that re-runs GP1-GP6 golden paths.
+
+CUDA_BASE_IMAGE="nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04"
+PYTHON_VERSION="3.11"
+NODE_MAJOR="20"
+
+# LLM inference & agent harness
+VLLM_VERSION="0.17.1"
+QWEN_MODEL="Qwen/Qwen3.8-27B-FP8"
+QWEN_MODEL_REVISION="main"
+QWEN_MAX_MODEL_LEN="262144"
+QWEN_GPU_MEMORY_UTILIZATION="0.80"
+QWEN_MTP_TOKENS="3"
+DSH_PACKAGE="@deepseek-ai/dsh"
+DSH_VERSION="0.2.0"
+
+# DAW & audio plugins (bass-music stack per SP-REAPER / §8.1)
+REAPER_VERSION="7.35"
+REAPER_SHA256="PLACEHOLDER_VERIFY_IN_SP_REAPER"
+SURGE_XT_VERSION="1.3.4"
+VITAL_VERSION="1.5.5"
+SFIZZ_UI_COMMIT="9b2b5e4d9a3e7f1c2e6b8a0d4c3f5a7e1b9d2c4f"
+LSP_PLUGINS_VERSION="1.2.21"
+AIRWINDOWS_CONSOLIDATED_VERSION="2025.04"
+
+# Mastering & media tooling
+MATCHERING_VERSION="2.0.6"
+FFMPEG_MIN_VERSION="7.0"
+LIBROSA_VERSION="0.10.2.post1"
+SOUNDFILE_VERSION="0.13.1"
+
+# Deconstruction / MIR models (checkpoints stored on /workspace/hf, never baked into image)
+AUDIO_SEPARATOR_VERSION="0.30.2"
+BS_ROFORMER_CKPT="model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+DEMUCS_VERSION="4.0.1"
+HTDEMUCS_MODEL="htdemucs_ft"
+ALLIN1_VERSION="1.1.0"
+BTC_REPO_COMMIT="56962a42f01e1c6b77f809b3e1b5c3481a9a5e78"
+WHISPERX_VERSION="3.3.1"
+WHISPERX_MODEL="large-v3-turbo"
+
+# Pod ops, networking & Layer-4 billing guard
+RUNPODCTL_VERSION="1.14.10"
+TAILSCALE_VERSION="1.80.3"

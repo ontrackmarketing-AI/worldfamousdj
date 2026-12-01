@@ -1,0 +1,462 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wfdj.local/contracts/job-payloads.schema.json",
+  "title": "WFDJ Queue Job Payloads (All 21 Job Types)",
+  "description": "Discriminated union of all 21 WFDJ job types from WFDJ-PRD.md v2.1 §5.4 and §10.3.",
+  "oneOf": [
+    { "$ref": "#/$defs/sc_poll" },
+    { "$ref": "#/$defs/ingest_track" },
+    { "$ref": "#/$defs/hydrate_track" },
+    { "$ref": "#/$defs/embed_entity" },
+    { "$ref": "#/$defs/make_plan" },
+    { "$ref": "#/$defs/gpu_start" },
+    { "$ref": "#/$defs/video_prep" },
+    { "$ref": "#/$defs/deliver_generation" },
+    { "$ref": "#/$defs/ocr_stats" },
+    { "$ref": "#/$defs/stats_pull" },
+    { "$ref": "#/$defs/score_posts" },
+    { "$ref": "#/$defs/nightly_rollup" },
+    { "$ref": "#/$defs/lesson_synthesis" },
+    { "$ref": "#/$defs/monthly_hygiene" },
+    { "$ref": "#/$defs/export_dataset" },
+    { "$ref": "#/$defs/sound_status_check" },
+    { "$ref": "#/$defs/cache_prune" },
+    { "$ref": "#/$defs/backup_dump" },
+    { "$ref": "#/$defs/token_refresh" },
+    { "$ref": "#/$defs/deconstruct_track" },
+    { "$ref": "#/$defs/music_make" }
+  ],
+  "$defs": {
+    "actorType": {
+      "type": "string",
+      "enum": ["curator", "collaborator", "crowd", "system", "agent"]
+    },
+    "sc_poll": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "sc_poll" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "playlist_id": { "type": "string" },
+            "scheduled_for": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    },
+    "ingest_track": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "ingest_track" },
+        "payload": {
+          "type": "object",
+          "required": ["song_id"],
+          "additionalProperties": false,
+          "properties": {
+            "song_id": { "type": "string", "format": "uuid" },
+            "source_event_id": { "type": "string", "format": "uuid" },
+            "source_url": { "type": ["string", "null"] },
+            "write_back_soundcloud": { "type": "boolean", "default": false }
+          }
+        }
+      }
+    },
+    "hydrate_track": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "hydrate_track" },
+        "payload": {
+          "type": "object",
+          "required": ["song_id", "upload_source"],
+          "additionalProperties": false,
+          "properties": {
+            "song_id": { "type": "string", "format": "uuid" },
+            "upload_source": { "type": "string", "enum": ["r2_staging", "slack_file"] },
+            "staging_uri": { "type": ["string", "null"] },
+            "slack_file_id": { "type": ["string", "null"] },
+            "slack_url_private": { "type": ["string", "null"], "format": "uri" },
+            "original_filename": { "type": ["string", "null"] },
+            "slack_channel_id": { "type": ["string", "null"] },
+            "slack_thread_ts": { "type": ["string", "null"] },
+            "ignore_duration_mismatch": { "type": "boolean", "default": false }
+          }
+        }
+      }
+    },
+    "embed_entity": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "embed_entity" },
+        "payload": {
+          "type": "object",
+          "required": ["source_table", "source_id", "modality"],
+          "additionalProperties": false,
+          "properties": {
+            "source_table": {
+              "type": "string",
+              "enum": [
+                "songs",
+                "library_assets",
+                "lessons",
+                "playbooks",
+                "genre_cards",
+                "owned_element_versions",
+                "generations"
+              ]
+            },
+            "source_id": { "type": "string", "format": "uuid" },
+            "modality": { "type": "string", "enum": ["text", "audio"] },
+            "expected_content_hash": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "make_plan": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "make_plan" },
+        "payload": {
+          "type": "object",
+          "required": ["actor_type", "actor_id"],
+          "additionalProperties": false,
+          "properties": {
+            "brief": { "type": "string", "maxLength": 500 },
+            "gear": { "type": "integer", "enum": [1, 2] },
+            "sound_edit": { "type": "boolean", "default": false },
+            "owned_element_id": { "type": ["string", "null"], "format": "uuid" },
+            "pinned_song_ids": {
+              "type": "array",
+              "items": { "type": "string", "format": "uuid" }
+            },
+            "pinned_asset_ids": {
+              "type": "array",
+              "items": { "type": "string", "format": "uuid" }
+            },
+            "resume_planning_session_id": { "type": ["string", "null"], "format": "uuid" },
+            "override_kind": {
+              "type": ["string", "null"],
+              "enum": ["unanswerable", "jev_degraded", null]
+            },
+            "actor_type": { "$ref": "#/$defs/actorType" },
+            "actor_id": { "type": "string" },
+            "slack_channel_id": { "type": ["string", "null"] },
+            "slack_message_ts": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "gpu_start": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "gpu_start" },
+        "payload": {
+          "type": "object",
+          "required": ["actor_type", "actor_id", "origin_command"],
+          "additionalProperties": false,
+          "properties": {
+            "actor_type": { "$ref": "#/$defs/actorType" },
+            "actor_id": { "type": "string" },
+            "origin_command": { "type": "string", "enum": ["music_start", "music_make"] },
+            "slack_channel_id": { "type": ["string", "null"] },
+            "slack_message_ts": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "video_prep": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "video_prep" },
+        "payload": {
+          "type": "object",
+          "required": ["generation_id"],
+          "additionalProperties": false,
+          "properties": {
+            "generation_id": { "type": "string", "format": "uuid" },
+            "broll_media_object_id": { "type": ["string", "null"], "format": "uuid" }
+          }
+        }
+      }
+    },
+    "deliver_generation": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "deliver_generation" },
+        "payload": {
+          "type": "object",
+          "required": ["generation_id", "trigger"],
+          "additionalProperties": false,
+          "properties": {
+            "generation_id": { "type": "string", "format": "uuid" },
+            "trigger": {
+              "type": "string",
+              "enum": ["sound_live", "curator_override", "refresh_links"]
+            },
+            "override_reason": { "type": ["string", "null"] },
+            "actor_id": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "ocr_stats": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "ocr_stats" },
+        "payload": {
+          "type": "object",
+          "required": ["scope", "slack_file_id"],
+          "additionalProperties": false,
+          "properties": {
+            "scope": { "type": "string", "enum": ["post", "sound"] },
+            "post_id": { "type": ["string", "null"], "format": "uuid" },
+            "official_sound_id": { "type": ["string", "null"], "format": "uuid" },
+            "slack_file_id": { "type": "string" },
+            "slack_url_private": { "type": ["string", "null"], "format": "uri" },
+            "slack_channel_id": { "type": ["string", "null"] },
+            "slack_thread_ts": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "stats_pull": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "stats_pull" },
+        "payload": {
+          "type": "object",
+          "required": ["mode"],
+          "additionalProperties": false,
+          "properties": {
+            "mode": { "type": "string", "enum": ["nightly_reconcile", "post_horizon"] },
+            "platform": { "type": "string", "enum": ["tiktok"], "default": "tiktok" },
+            "post_id": { "type": ["string", "null"], "format": "uuid" },
+            "horizon": { "type": ["string", "null"], "enum": ["24h", "72h", "7d", null] },
+            "scheduled_for": { "type": ["string", "null"], "format": "date-time" }
+          }
+        }
+      }
+    },
+    "score_posts": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "score_posts" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "post_id": { "type": ["string", "null"], "format": "uuid" },
+            "official_sound_id": { "type": ["string", "null"], "format": "uuid" },
+            "chain_nightly_rollup": { "type": "boolean", "default": false },
+            "scheduled_for": { "type": ["string", "null"], "format": "date-time" }
+          }
+        }
+      }
+    },
+    "nightly_rollup": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "nightly_rollup" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "run_date": { "type": "string", "format": "date" },
+            "evaluate_proof_law": { "type": "boolean", "default": false }
+          }
+        }
+      }
+    },
+    "lesson_synthesis": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "lesson_synthesis" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "week_ending": { "type": "string", "format": "date" },
+            "post_scoreboard": { "type": "boolean", "default": true }
+          }
+        }
+      }
+    },
+    "monthly_hygiene": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "monthly_hygiene" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "run_month": { "type": "string", "pattern": "^\\d{4}-\\d{2}$" }
+          }
+        }
+      }
+    },
+    "export_dataset": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "export_dataset" },
+        "payload": {
+          "type": "object",
+          "required": ["version_label"],
+          "additionalProperties": false,
+          "properties": {
+            "version_label": { "type": "string", "pattern": "^v?\\d+\\.\\d+\\.\\d+$" },
+            "manifests": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["preferences", "accept_reject", "audio_pairs", "lesson_outcomes"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "sound_status_check": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "sound_status_check" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "run_date": { "type": "string", "format": "date" }
+          }
+        }
+      }
+    },
+    "cache_prune": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "cache_prune" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dry_run": { "type": "boolean", "default": false }
+          }
+        }
+      }
+    },
+    "backup_dump": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "backup_dump" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "run_date": { "type": "string", "format": "date" },
+            "monthly_snapshot": { "type": "boolean", "default": false }
+          }
+        }
+      }
+    },
+    "token_refresh": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "token_refresh" },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "providers": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["soundcloud", "tiktok", "instagram", "youtube", "mixcloud"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "deconstruct_track": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "deconstruct_track" },
+        "payload": {
+          "type": "object",
+          "required": ["song_id", "master_uri", "master_sha256"],
+          "additionalProperties": false,
+          "properties": {
+            "song_id": { "type": "string", "format": "uuid" },
+            "master_uri": { "type": "string" },
+            "master_sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+            "master_download_url": { "type": ["string", "null"], "format": "uri" },
+            "slice_only": { "type": "boolean", "default": false },
+            "asset_ids": {
+              "type": "array",
+              "items": { "type": "string", "format": "uuid" }
+            },
+            "upload_urls": {
+              "type": "object",
+              "additionalProperties": { "type": "string", "format": "uri" }
+            }
+          }
+        }
+      }
+    },
+    "music_make": {
+      "type": "object",
+      "required": ["job_type", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "job_type": { "const": "music_make" },
+        "payload": {
+          "type": "object",
+          "required": ["planning_session_id", "generation_id", "plan"],
+          "additionalProperties": false,
+          "properties": {
+            "planning_session_id": { "type": "string", "format": "uuid" },
+            "generation_id": { "type": "string", "format": "uuid" },
+            "plan": { "$ref": "make-plan.schema.json" }
+          }
+        }
+      }
+    }
+  }
+}

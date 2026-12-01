@@ -1,3 +1,6 @@
+> [!NOTE]
+> Superseded on conflicts by WFDJ-PRD.md v2.1 and docs/impl-plan.md.
+
 # Jev + CDMs — decision layer for World Famous DJ
 
 **Locked (MVP):** TypeSafe **Jev 1.14** via **Neon AI Gateway** (`typesafeai-jev-1-14-0`) — Gateway is the project’s **universal cloud-model entry** ([`neon-ai-gateway.md`](neon-ai-gateway.md)).  

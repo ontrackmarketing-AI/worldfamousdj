@@ -1,3 +1,6 @@
+> [!NOTE]
+> Superseded on conflicts by WFDJ-PRD.md v2.1 and docs/impl-plan.md.
+
 # Access profiles + CLI-Anything wiring (granular)
 
 **Purpose:** Nail the high-technical details that turn ADR locks into a **buildable** system: how CLI-Anything commands get rewritten/registered, which OS/agent profiles exist on each host, and who can touch what.

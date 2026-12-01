@@ -1,19 +1,25 @@
 {
   "name": "worldfamousdj",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "private": true,
-  "description": "World Famous DJ — Slack ingest, Neon music brain, generate loop",
+  "description": "World Famous DJ (WFDJ v2.1) — Bass-music brain, Slack control plane, R2 media store, and on-demand RunPod DAW studio",
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "dev:bot": "tsx watch src/slack/bot.ts",
-    "dev:worker": "tsx watch src/workers/queue-worker.ts",
-    "job:export": "tsx src/jobs/export-dataset.ts",
-    "db:migrate": "powershell -ExecutionPolicy Bypass -File ./migrations/apply.ps1"
+    "test": "tsx --test \"tests/**/*.test.ts\"",
+    "start:bot": "node dist/bot/main.js",
+    "start:worker": "node dist/worker/main.js",
+    "start:watchdog": "node dist/watchdog/main.js",
+    "dev:bot": "tsx watch src/bot/main.ts",
+    "dev:worker": "tsx watch src/worker/main.ts",
+    "dev:watchdog": "tsx watch src/watchdog/main.ts",
+    "db:migrate": "tsx migrations/run-migrations.ts",
+    "sync:playbooks": "tsx src/rag/sync-playbooks.ts",
+    "job:export": "tsx src/learning/export-dataset.ts"
   },
   "dependencies": {
     "@slack/bolt": "^4.4.0",
@@ -23,7 +29,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
-    "@types/pg": "^8.15.0",
+    "@types/pg": "^8.16.0",
     "tsx": "^4.19.0",
     "typescript": "^5.8.0"
   }

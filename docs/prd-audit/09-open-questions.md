@@ -1,6 +1,6 @@
 # 09 — Open questions for Bryson
 
-**Date:** 2026-12-01 · **PRD:** [`WFDJ-PRD.md`](../../WFDJ-PRD.md) v2.0
+**Date:** 2026-12-01 · **PRD:** [`WFDJ-PRD.md`](../../WFDJ-PRD.md) v2.1 · **Implementation Plan:** [`docs/impl-plan.md`](../impl-plan.md)
 
 Each item is a business, taste, money, legal-risk or personal-account decision. The PRD is already written around the **recommended default**, so nothing here blocks reading or planning. Confirm or override each one. Items marked **blocks MVP** must be answered before the related component is built; the rest can wait.
 
@@ -8,32 +8,32 @@ T1–T11 from `canonical-names.md` are still open and are not repeated here, exc
 
 ## Summary
 
-| ID | Question | Default in the PRD | Blocks MVP |
+| ID | Question | Default / Decision in the PRD | Blocks MVP |
 | --- | --- | --- | --- |
-| OQ-01 | Media store: Shared Drive or R2 | **DECIDED 2026-12-01:** Google Workspace Shared Drive | Yes |
+| OQ-01 | Media store: Shared Drive or R2 | **DECIDED 2026-12-01 (v2.1, Amendment #1):** **Cloudflare R2** (`wfdj-media` + `wfdj-private`) + short-lived presigned URLs (supersedes earlier Shared Drive pick; avoids Workspace Starter 30 GB / no-Shared-Drive trap, removes standing pod SA secret, bypasses Slack Free 5 GB cap) | Yes |
 | OQ-02 | GPU spend caps | **DECIDED 2026-12-01:** $25/day, $300/month | Yes |
 | OQ-03 | Prepaid RunPod balance ceiling | **DECIDED 2026-12-01:** $60, auto-recharge off | Yes |
 | OQ-04 | Dead-man alert provider and phone number | **DECIDED 2026-12-01:** Slack (`#wfdj-alerts`) fed by an external heartbeat monitor (healthchecks.io), with email as backup | Yes |
 | OQ-05 | Embed SoundCloud-returned titles? | No; embed human-typed text only | No |
-| OQ-06 | Distributor for sound edits and releases | **DECIDED 2026-12-01:** DistroKid (sound edits and releases) | Yes |
+| OQ-06 | Distributor for sound edits and releases | **DECIDED 2026-12-01:** DistroKid (sound edits uploaded TikTok/IG/Meta-only; full releases all stores) | Yes |
 | OQ-07 | Owned-sound buffer size | Target 5, warn below 3, never blocks posting | No |
-| OQ-08 | Starting genre lanes | **DECIDED 2026-12-01:** Bass music: rap × bass house, rap × dubstep/riddim, pop × dubstep, country × tech house | Yes (templates) |
+| OQ-08 | Starting genre lanes | **DECIDED 2026-12-01:** Bass music: rap × bass house (`BassHouse_126`), rap × dubstep/riddim (`Dubstep_140`), pop × dubstep (`Dubstep_140`), country × tech house (`TechHouse_126`), plus deepened bass-music DAW/mastering/audio-critic stack (Amendment #12) | Yes (templates) |
 | OQ-09 | RunPod data centre for the volume | **DECIDED 2026-12-01:** Pick by PRO 6000 stock at setup; US | Yes |
-| OQ-10 | Behaviour when Jev is down | Start allowed; make needs a human confirm | No |
+| OQ-10 | Behaviour when Jev is down | Start allowed; make needs a curator confirm | No |
 | OQ-11 | TikTok account type | **DECIDED 2026-12-01:** Personal / creator | Yes |
 | OQ-12 | Can Grayson's accept approve a clip for posting? | No; curator only | No |
-| OQ-13 | Legal review of Gear 1 and vendor terms | Proceed; consult a lawyer before the first Gear 2 release | No (your risk call) |
-| OQ-14 | Strike governor thresholds | Pause a platform after 2 removals in 90 days | No |
+| OQ-13 | Legal review of Gear 1 and vendor terms | Proceed; consult a lawyer before the first Gear 2 release (include Gemini copyrighted-audio & Matchering reference review) | No (your risk call) |
+| OQ-14 | Strike governor thresholds | Pause a platform after 2 removals/mutes in 90 days + curator artist/label denylist | No |
 | OQ-15 | Sample sources for owned material | Self-made and CC0 only at first | No |
 | OQ-16 | Release entity (T9) | Personal until decided; field left blank | Before first release |
 | OQ-17 | AI disclosure policy | Label AI vocals; bio line; truthful distributor answers | No |
 | OQ-18 | Succession and break-glass | Offline emergency kit; Grayson can stop, not administer | No |
-| OQ-19 | Separate Linux users per service | Not now (keeps the ADR) | No |
+| OQ-19 | Separate Linux users per service | **DECIDED 2026-12-01 (v2.1, Amendment #7):** Yes — separate `ttt-ci` UIDs (`wfdj-bot`, `wfdj-worker`, `wfdj-watchdog`) + 3-UID pod (`wfdjsvc`, `reaperd`, `studio`) + lane-bounded worker + minimal MVP CI (Amendments #10–#12) | Yes (CP2/RP7) |
 | OQ-20 | Accept residual pod egress risk | Accept | No |
-| OQ-21 | Build our own REAPER tool layer | **DECIDED 2026-12-01:** Wrap a vetted, vendored open-source REAPER MCP server behind our proxy | Yes |
+| OQ-21 | Build our own REAPER tool layer | **DECIDED 2026-12-01:** Wrap a vetted, vendored open-source REAPER MCP server behind `wfdj-reaper-proxy` (stripped of Lua/shell/path tools, CI-enforced) | Yes |
 | OQ-22 | Signature element | Defer; schema supports it | No |
-| OQ-23 | Repo housekeeping | Commit the new PRD; retire the old one and the zip | No |
-| OQ-24 | Club/social loudness target | −8.8 LUFS, ±1.0 | No |
+| OQ-23 | Repo housekeeping | Commit `WFDJ-PRD.md` v2.1 + `docs/impl-plan.md`; archive `Main Stage PRD.md` and delete zip (Wave 0) | No |
+| OQ-24 | Club/social loudness target | **DECIDED 2026-12-01 (v2.1):** Per-lane targets (`BassHouse_126` −7.5, `Dubstep_140` −6.5, `TechHouse_126` −8.8 LUFS ± 1.0) with soft-clipper + LSP/ReaLimit in `Master_Finalize` | No |
 | OQ-25 | Exploration share and proof thresholds | 17.5%; N ≥ 8 per variant, 2 weeks, 1.25×, p < 0.10 | No |
 | OQ-26 | Pop-trigger thresholds | 2.5× median, ≥ 1,000 views, 15-post floor, 60-post pivot at 5× | No |
 | OQ-27 | Nightly stop hour (T11) and drain | **DECIDED 2026-12-01:** 02:00 America/Chicago, 15-minute drain | Yes |
@@ -52,9 +52,8 @@ T1–T11 from `canonical-names.md` are still open and are not repeated here, exc
 ## Details
 
 ### OQ-01 Media store
-- **Why it matters.** The ADR says Google Drive with a service account. A service account has no storage quota, so shared folders will not work. A Workspace Shared Drive does. Cloudflare R2 is cheaper and safer for the pod (short-lived presigned URLs instead of a standing credential) but is outside the ADR.
-- **Options.** (a) Workspace Shared Drive, about $7–9 a month for one seat. (b) R2, near zero at this size, needs an ADR amendment. (c) Consumer Drive through your own OAuth login: no extra cost, but the system then acts as you and uses your personal quota.
-- **Default.** (a). The code has a storage interface, so switching later is a config change and a copy.
+- **Why it matters.** Google Workspace Business Starter ($7–9/mo) does not include Shared Drives and caps storage at 30 GB (overflowing in ~1 month of lossless masters + stems + backups). Meanwhile Slack Free caps workspace file storage at 5 GB. Cloudflare R2 (~$3/mo for 200 GB, zero egress) gives short-lived presigned URLs so RunPod holds zero standing media credentials and lossless hydration bypasses Slack's 5 GB cap.
+- **Decision (2026-12-01, Amendment #1):** **Cloudflare R2** (`wfdj-media` + `wfdj-private` buckets) via `MediaStore` interface (optional `gdrive` fallback retained).
 
 ### OQ-02 GPU spend caps
 - **Why it matters.** These are hard refusals in code. Too low and makes are blocked mid-day; too high and a bad day costs more.
@@ -68,8 +67,7 @@ T1–T11 from `canonical-names.md` are still open and are not repeated here, exc
 
 ### OQ-04 Dead-man alert
 - **Why it matters.** If the watchdog dies while a pod is on, someone has to know.
-- **Options.** healthchecks.io, Better Stack, or a cron on a second machine you own.
-- **Default.** healthchecks.io free tier with email and SMS to you. Needs your phone number.
+- **Decision (2026-12-01):** `healthchecks.io` free tier posting into dedicated Slack channel `#wfdj-alerts` (with mobile push set to "all messages" on Bryson's phone) plus email backup. SMS optional.
 
 ### OQ-05 SoundCloud titles in embeddings
 - **Why it matters.** SoundCloud's API terms bar using its content as input to AI. A title string is probably harmless, but it is their content returned by their API.
@@ -88,8 +86,7 @@ T1–T11 from `canonical-names.md` are still open and are not repeated here, exc
 
 ### OQ-08 Starting genre lanes
 - **Why it matters.** Templates, references, genre cards and the first experiments are per lane. "Every genre" is not buildable for MVP.
-- **Options.** Any two or three of: country × tech house, pop × festival EDM, hip-hop × house, Latin × tech, rock × melodic bass.
-- **Default.** Country × tech house and pop × festival EDM (they match the five existing template names). Everything else uses the open-format template.
+- **Decision (2026-12-01, v2.1 Amendment #12):** Bass music act with four MVP lanes (`L1` rap × bass house `BassHouse_126`, `L2` rap × dubstep/riddim `Dubstep_140`, `L3` pop × dubstep `Dubstep_140`, `L4` country × tech house `TechHouse_126`, plus `OpenFormat_Mashup` fallback). Deepened with Vital/LSP/Airwindows evaluation, `Dubstep_140` kick+snare sidechain, Phrygian/D1 theory rules, extended DAW verbs, and a quantitative draft audio-critic loop.
 
 ### OQ-09 Data centre
 - **Why it matters.** The weights volume is tied to one data centre. If that site is out of PRO 6000 cards, you cannot start.
@@ -141,10 +138,9 @@ T1–T11 from `canonical-names.md` are still open and are not repeated here, exc
 - **Options.** Offline emergency kit only; or add Grayson as a second owner on some services.
 - **Default.** Offline kit. Grayson can stop the GPU from Slack and nothing else.
 
-### OQ-19 Separate service users
-- **Why it matters.** The three services share one Linux user, so a bug in the bot could read the worker's keys.
-- **Options.** Keep one user (ADR); or one user per service.
-- **Default.** Keep one user for MVP with systemd hardening. Revisit at Scale.
+### OQ-19 Separate service users & MVP hardening
+- **Why it matters.** Sharing one UID on `ttt-ci` lets a bug in the bot read the worker's RunPod/R2 secrets via `/proc`; sharing UID `studio` on the pod lets an untrusted plugin/agent `ptrace` REAPER or tamper with `__startup.lua`.
+- **Decision (2026-12-01, Amendments #7, #10, #11, #12):** Separate `ttt-ci` UIDs (`wfdj-bot`, `wfdj-worker`, `wfdj-watchdog`), 3-UID pod isolation (`wfdjsvc`, `reaperd`, `studio`), lane-bounded `wfdj-worker` concurrency, and minimal GitHub Actions CI baked directly into MVP.
 
 ### OQ-20 Pod egress
 - **Why it matters.** The pod cannot be firewalled from inside. A hostile plugin could send out borrowed stems. It cannot reach credentials.
@@ -153,8 +149,7 @@ T1–T11 from `canonical-names.md` are still open and are not repeated here, exc
 
 ### OQ-21 Build the REAPER tool layer
 - **Why it matters.** The ADR says to start from `dsh-reaper-mcp` and `cli-anything-reaper`. Neither could be found as a published package.
-- **Options.** Build `wfdj-reaper-proxy` and the bridge ourselves; or evaluate an existing REAPER MCP server and wrap it.
-- **Default.** Build. A wrapped upstream server can come later, always behind our proxy.
+- **Decision (2026-12-01, Amendment #3):** Wrap a vetted, vendored open-source REAPER MCP server behind `wfdj-reaper-proxy` (evaluated in Wave 0.5 spike `SP-REAPER`, stripped of all Lua/shell/path tools with a mandatory MVP CI check; hand-written Lua bridge fallback if no upstream passes).
 
 ### OQ-22 Signature element
 - **Why it matters.** A recurring sound makes clips recognizable; locking it early could lock in a weak one.
@@ -167,9 +162,8 @@ T1–T11 from `canonical-names.md` are still open and are not repeated here, exc
 - **Default.** Commit the new one, archive the old one, delete the zip, extend `.gitignore`. Not done in this phase.
 
 ### OQ-24 Loudness target
-- **Why it matters.** Neither TikTok nor Instagram publishes one. Too loud sounds crushed; too quiet sounds weak next to commercial tracks.
-- **Options.** −7.5, −8.8, −10, or −14 everywhere.
-- **Default.** −8.8 LUFS ± 1.0 for clips, −14 for the streaming master. Tune by ear.
+- **Why it matters.** Neither TikTok nor Instagram publishes one, and bass house / dubstep / riddim masters run louder than −8.8 LUFS house.
+- **Decision (2026-12-01, v2.1):** Per-lane club/social targets in `genre_cards` / `rules` (`BassHouse_126` −7.5 ± 1.0, `Dubstep_140` −6.5 ± 1.0, `TechHouse_126` −8.8 ± 1.0 LUFS) using a soft-clipper + LSP Limiter / ReaLimit chain in `Master_Finalize.rpp`, plus −14.0 LUFS for streaming masters. Tune by ear (A-18) and A/B test in SC1.
 
 ### OQ-25 Exploration and proof
 - **Why it matters.** Higher thresholds mean fewer false lessons and far fewer lessons.

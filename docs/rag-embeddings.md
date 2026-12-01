@@ -1,3 +1,6 @@
+> [!NOTE]
+> Superseded on conflicts by WFDJ-PRD.md v2.1 and docs/impl-plan.md.
+
 # True RAG — Google multimodal embeddings + where vectors live
 
 **Locked embedding model:** Google **`gemini-embedding-2`** (multimodal)  

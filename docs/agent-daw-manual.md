@@ -1,3 +1,6 @@
+> [!NOTE]
+> Superseded on conflicts by WFDJ-PRD.md v2.1 and docs/impl-plan.md.
+
 # Day-1 agent DAW manual — REAPER + CLI-Anything
 
 **Goal:** From day one, Qwen (and Claude/Codex for ops) must not only *call* REAPER — they must **fully understand how to use it**: inspect state, plan legal moves, execute tools, verify renders, undo mistakes. That requires a **full agent manual** + a **machine-native control surface**, not screenshots/clicks.

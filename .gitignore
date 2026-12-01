@@ -3,18 +3,45 @@
 .env.local
 .env.*.local
 !.env.example
+*-sa.json
+*.pem
+*.key
+*.age
+bot.env
+worker.env
+watchdog.env
+alert.env
+/etc/wfdj/*.env
 
-# Dependencies
+# Node / TypeScript
 node_modules/
 dist/
 build/
 coverage/
 *.tsbuildinfo
 
-# Media & models (local / Drive sync — do not commit)
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# REAPER / DAW artifacts
+*.rpp-bak
+*.reapeaks
+*.rk
+
+# Media & model weights (do not commit)
 media/
 models/
 datasets/
+*.mp4
+*.mov
 *.wav
 *.mp3
 *.flac
@@ -27,12 +54,13 @@ datasets/
 *.pth
 *.onnx
 
-# OS / editor
+# OS / editor / local tooling
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+.claude/
 
 # Logs
 logs/
@@ -40,9 +68,11 @@ logs/
 npm-debug.log*
 
 # Neon / local postgres dumps
+.neon
 *.dump
 *.sql.gz
 
 # RunPod / temp
 .tmp/
 .cache/
+.neon
