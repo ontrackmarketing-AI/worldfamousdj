@@ -1,0 +1,30 @@
+{
+  "name": "worldfamousdj",
+  "version": "0.1.0",
+  "private": true,
+  "description": "World Famous DJ — Slack ingest, Neon music brain, generate loop",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev:bot": "tsx watch src/slack/bot.ts",
+    "dev:worker": "tsx watch src/workers/queue-worker.ts",
+    "job:export": "tsx src/jobs/export-dataset.ts",
+    "db:migrate": "powershell -ExecutionPolicy Bypass -File ./migrations/apply.ps1"
+  },
+  "dependencies": {
+    "@slack/bolt": "^4.4.0",
+    "dotenv": "^16.5.0",
+    "pg": "^8.16.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/pg": "^8.15.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0"
+  }
+}

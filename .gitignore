@@ -1,0 +1,48 @@
+# Secrets & env
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Dependencies
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Media & models (local / Drive sync — do not commit)
+media/
+models/
+datasets/
+*.wav
+*.mp3
+*.flac
+*.aiff
+*.m4a
+*.ogg
+*.ckpt
+*.safetensors
+*.pt
+*.pth
+*.onnx
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Neon / local postgres dumps
+*.dump
+*.sql.gz
+
+# RunPod / temp
+.tmp/
+.cache/
