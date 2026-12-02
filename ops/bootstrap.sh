@@ -107,7 +107,7 @@ if id -u grayson >/dev/null 2>&1; then
 fi
 
 echo "=== [5/9] Creating WFDJ directory layout ==="
-install -d -m 0755 -o root -g root /opt/wfdj
+install -d -m 2775 -o root -g wfdj-deploy /opt/wfdj
 install -d -m 2775 -o root -g wfdj-deploy /opt/wfdj/releases
 install -d -m 0750 -o root -g root /etc/wfdj
 install -d -m 0700 -o root -g root /root/.config/op
