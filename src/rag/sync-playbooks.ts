@@ -133,7 +133,11 @@ function derivePlaybookCode(filename: string, prefix = 'manual'): string {
 
 function shouldSkipCorpusFile(filename: string): boolean {
   const upper = filename.toUpperCase();
-  return upper.endsWith('-PROMPTS.MD') || upper.endsWith('-REVIEW-BRIEF.MD');
+  return (
+    upper.endsWith('-PROMPTS.MD') ||
+    upper.endsWith('-REVIEW-BRIEF.MD') ||
+    upper.endsWith('-ARCHITECTURE.MD')
+  );
 }
 
 export interface SyncPlaybooksOptions {
