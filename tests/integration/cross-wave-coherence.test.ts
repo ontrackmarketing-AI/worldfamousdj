@@ -212,7 +212,8 @@ for name, spec in targets:
     assert callable(fn), f"{name} -> {spec} is not callable"
 print("OK:" + str(len(targets)))
 `;
-    const out = execFileSync('python', ['-c', pyCode], { encoding: 'utf8' }).trim();
+    const pyBin = process.platform === 'win32' ? 'python' : 'python3';
+    const out = execFileSync(pyBin, ['-c', pyCode], { encoding: 'utf8' }).trim();
     assert.equal(out, 'OK:6');
 
     // Verify pod/assets/still.png exists, is a valid PNG, and is 1080x1920
