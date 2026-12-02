@@ -9,6 +9,7 @@
  * - `WFDJ_STUB=1` safe offline mode (zero Slack socket / Neon network calls)
  */
 
+import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import bolt from '@slack/bolt';
@@ -186,10 +187,18 @@ export async function startBot(env: NodeJS.ProcessEnv = process.env): Promise<Bo
   };
 }
 
-// Direct process entrypoint (`node dist/bot/main.js`)
+// Direct process entrypoint (`node dist/bot/main.js` — resolves /opt/wfdj/app symlinks)
+function canonicalPath(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+}
+
 const isDirectRun =
   process.argv[1] !== undefined &&
-  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+  canonicalPath(process.argv[1]) === canonicalPath(fileURLToPath(import.meta.url));
 
 if (isDirectRun) {
   startBot()

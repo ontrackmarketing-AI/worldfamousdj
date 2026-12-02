@@ -7,6 +7,7 @@
  * stale heartbeat monitor, Neon-down webhook fallback, and 60 s dead-man ping.
  */
 
+import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
@@ -263,9 +264,17 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   runtime.start();
 }
 
+function canonicalPath(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+}
+
 const isEntrypoint =
   process.argv[1] !== undefined &&
-  resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1]);
+  canonicalPath(fileURLToPath(import.meta.url)) === canonicalPath(process.argv[1]);
 
 if (isEntrypoint) {
   void main().catch((err) => {

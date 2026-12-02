@@ -243,8 +243,10 @@ class PathJail:
             raise PathJailError("Empty or NUL-containing path rejected")
 
         norm_slashes = raw_str.replace("\\", "/")
+        studio_root_norm = str(self.studio_root).replace("\\", "/")
+        under_studio_root = norm_slashes == studio_root_norm or norm_slashes.startswith(studio_root_norm + "/")
         for forbidden in self.FORBIDDEN_PREFIXES:
-            if norm_slashes == forbidden or norm_slashes.startswith(forbidden + "/"):
+            if (norm_slashes == forbidden or norm_slashes.startswith(forbidden + "/")) and not under_studio_root:
                 raise PathJailError(f"Forbidden root path rejected: {raw_str}")
 
         # Map /studio/<subpath> alias onto canonical studio_root
