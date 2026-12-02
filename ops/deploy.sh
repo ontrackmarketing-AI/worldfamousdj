@@ -18,7 +18,7 @@ if [[ "${2:-}" == "--force" ]]; then
   FORCE=1
 fi
 
-readonly REPO_URL="${WFDJ_REPO_URL:-$(git rev-parse --show-toplevel 2>/dev/null || echo 'git@github.com:<T8>/worldfamousdj.git')}"
+readonly REPO_URL="${WFDJ_REPO_URL:-$(git rev-parse --show-toplevel 2>/dev/null || echo 'https://github.com/ontrackmarketing-AI/worldfamousdj.git')}"
 readonly RELEASES_DIR="/opt/wfdj/releases"
 readonly APP_LINK="/opt/wfdj/app"
 readonly LOCK_FILE="/var/lock/wfdj/deploy.lock"

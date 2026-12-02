@@ -197,7 +197,10 @@ op run --no-masking --environment "${OP_ENVIRONMENT}" -- bash -euo pipefail -c '
     TIKTOK_REDIRECT_URI? \
     WFDJ_TOKEN_ENC_KEY \
     WFDJ_TOKEN_ENC_KEY_PREV? \
-    GEMINI_API_KEY \
+    GEMINI_API_KEY? \
+    VERTEX_PROJECT_ID? \
+    VERTEX_LOCATION? \
+    VERTEX_SA_JSON_B64? \
     GOOGLE_EMBEDDING_MODEL? \
     GOOGLE_EMBEDDING_DIM? \
     GEMINI_OCR_MODEL? \

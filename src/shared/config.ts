@@ -264,7 +264,10 @@ const workerConfigBaseSchema = z.object({
   TIKTOK_REDIRECT_URI: optionalNonEmpty,
   WFDJ_TOKEN_ENC_KEY: base64Key32Schema,
   WFDJ_TOKEN_ENC_KEY_PREV: optionalBase64Key32Schema,
-  GEMINI_API_KEY: requiredNonEmpty,
+  GEMINI_API_KEY: optionalNonEmpty,
+  VERTEX_PROJECT_ID: optionalNonEmpty,
+  VERTEX_LOCATION: z.string().min(1).default('global'),
+  VERTEX_SA_JSON_B64: optionalNonEmpty,
   GOOGLE_EMBEDDING_MODEL: z.string().min(1).default('gemini-embedding-2'),
   GOOGLE_EMBEDDING_DIM: z.coerce.number().int().positive().default(1536),
   GEMINI_OCR_MODEL: z.string().min(1).default('gemini-2.5-flash'),
@@ -305,18 +308,37 @@ const workerConfigBaseSchema = z.object({
   WFDJ_STUB: envBool(false),
 });
 
-const workerConfigSchema = workerConfigBaseSchema.transform((data) => ({
-  ...data,
-  NEON_AI_GATEWAY_CHAT_BASE_URL:
-    data.NEON_AI_GATEWAY_CHAT_BASE_URL ??
-    `${data.NEON_AI_GATEWAY_BASE_URL.replace(/\/+$/, '')}/v1`,
-}));
+const workerConfigSchema = workerConfigBaseSchema
+  .superRefine((data, ctx) => {
+    if (!data.WFDJ_STUB && !data.VERTEX_PROJECT_ID && !data.GEMINI_API_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['VERTEX_PROJECT_ID'],
+        message: 'Either VERTEX_PROJECT_ID (Vertex AI) or GEMINI_API_KEY is required',
+      });
+    }
+  })
+  .transform((data) => ({
+    ...data,
+    NEON_AI_GATEWAY_CHAT_BASE_URL:
+      data.NEON_AI_GATEWAY_CHAT_BASE_URL ??
+      `${data.NEON_AI_GATEWAY_BASE_URL.replace(/\/+$/, '')}/v1`,
+  }));
 
 const workerConfigR2Schema = workerConfigBaseSchema
   .extend({
     R2_ACCOUNT_ID: requiredNonEmpty,
     R2_ACCESS_KEY_ID: requiredNonEmpty,
     R2_SECRET_ACCESS_KEY: requiredNonEmpty,
+  })
+  .superRefine((data, ctx) => {
+    if (!data.WFDJ_STUB && !data.VERTEX_PROJECT_ID && !data.GEMINI_API_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['VERTEX_PROJECT_ID'],
+        message: 'Either VERTEX_PROJECT_ID (Vertex AI) or GEMINI_API_KEY is required',
+      });
+    }
   })
   .transform((data) => ({
     ...data,
