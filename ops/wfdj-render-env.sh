@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # /usr/local/sbin/wfdj-render-env
 # Installed statically as 0755 root:root (OUTSIDE /opt/wfdj/releases) by ops/bootstrap.sh.
-# Renders four least-privilege 0600 root:root env files from 1Password Environment
-# `WorldFamousDJ` using a headless service account token in /root/.config/op/token.
+# Renders four least-privilege 0600 root:root env files from 1Password (either vault
+# `worldfamousdj` [default] or 1Password Environment `WorldFamousDJ`) using a headless
+# read-only service account token in /root/.config/op/token.
+#
+# Usage:
+#   sudo /usr/local/sbin/wfdj-render-env          # render /etc/wfdj/{bot,worker,watchdog,alert}.env
+#   sudo /usr/local/sbin/wfdj-render-env --check  # dry-run: report SET vs MISSING variable names only
 #
 # Reference: WFDJ-PRD.md v2.1 §4.3 & §18 (Amendment #2 & #7).
-# Requires 1Password CLI >= 2.41 (uses `op run --environment`, NOT deprecated `op environment read`).
+# Requires 1Password CLI >= 2.41 when using WFDJ_OP_SOURCE=environment.
 
 set -euo pipefail
 umask 077
@@ -15,8 +20,15 @@ if [[ "${EUID}" -ne 0 ]]; then
   exit 1
 fi
 
+CHECK_ONLY=0
+if [[ "${1:-}" == "--check" ]]; then
+  CHECK_ONLY=1
+fi
+
 readonly OP_TOKEN_FILE="/root/.config/op/token"
 readonly ENV_DIR="/etc/wfdj"
+readonly OP_SOURCE="${WFDJ_OP_SOURCE:-vault}"
+readonly OP_VAULT="${WFDJ_OP_VAULT:-worldfamousdj}"
 readonly OP_ENVIRONMENT="${WFDJ_OP_ENVIRONMENT:-WorldFamousDJ}"
 readonly MIN_OP_MAJOR=2
 readonly MIN_OP_MINOR=41
@@ -26,12 +38,14 @@ if ! command -v op >/dev/null 2>&1; then
   exit 1
 fi
 
-# Verify op version >= 2.41
-OP_VERSION="$(op --version | tr -d '[:space:]')"
-IFS='.' read -r OP_MAJ OP_MIN _ <<< "${OP_VERSION}"
-if (( OP_MAJ < MIN_OP_MAJOR || (OP_MAJ == MIN_OP_MAJOR && OP_MIN < MIN_OP_MINOR) )); then
-  echo "ERROR: 1Password CLI >= ${MIN_OP_MAJOR}.${MIN_OP_MINOR} required (found ${OP_VERSION})" >&2
-  exit 1
+# Verify op version >= 2.41 when using 1Password Environments
+if [[ "${OP_SOURCE}" == "environment" ]]; then
+  OP_VERSION="$(op --version | tr -d '[:space:]')"
+  IFS='.' read -r OP_MAJ OP_MIN _ <<< "${OP_VERSION}"
+  if (( OP_MAJ < MIN_OP_MAJOR || (OP_MAJ == MIN_OP_MAJOR && OP_MIN < MIN_OP_MINOR) )); then
+    echo "ERROR: 1Password CLI >= ${MIN_OP_MAJOR}.${MIN_OP_MINOR} required (found ${OP_VERSION})" >&2
+    exit 1
+  fi
 fi
 
 if [[ ! -f "${OP_TOKEN_FILE}" ]]; then
@@ -60,16 +74,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Execute a subshell inside `op run --environment` so secrets stay in memory and are
-# partitioned strictly into each service's own 0600 root:root env file.
-op run --no-masking --environment "${OP_ENVIRONMENT}" -- bash -euo pipefail -c '
+RENDER_BODY='
   TMP_DIR="$1"
+  CHECK_ONLY="$2"
   umask 077
+
+  ANY_MISSING=0
 
   write_env_file() {
     local target="$1"
     shift
     local missing=()
+    local present_count=0
+    local total_req=0
     : > "${target}"
     chmod 0600 "${target}"
     for spec in "$@"; do
@@ -78,6 +95,8 @@ op run --no-masking --environment "${OP_ENVIRONMENT}" -- bash -euo pipefail -c '
       if [[ "${spec}" == *"?" ]]; then
         required=0
         var_name="${spec%?}"
+      else
+        total_req=$((total_req + 1))
       fi
       local val="${!var_name:-}"
       if [[ -z "${val}" ]]; then
@@ -86,11 +105,22 @@ op run --no-masking --environment "${OP_ENVIRONMENT}" -- bash -euo pipefail -c '
         fi
         continue
       fi
-      # Quote safely for systemd EnvironmentFile
-      local escaped="${val//\\/\\\\}"
-      escaped="${escaped//\"/\\\"}"
-      printf "%s=\"%s\"\n" "${var_name}" "${escaped}" >> "${target}"
+      present_count=$((present_count + 1))
+      if (( CHECK_ONLY == 0 )); then
+        # Quote safely for systemd EnvironmentFile
+        local escaped="${val//\\/\\\\}"
+        escaped="${escaped//\"/\\\"}"
+        printf "%s=\"%s\"\n" "${var_name}" "${escaped}" >> "${target}"
+      fi
     done
+    if (( CHECK_ONLY == 1 )); then
+      echo "$(basename "${target}"): ${present_count} vars set, ${#missing[@]}/${total_req} required missing"
+      if (( ${#missing[@]} > 0 )); then
+        echo "  MISSING: ${missing[*]}"
+        ANY_MISSING=1
+      fi
+      return 0
+    fi
     if (( ${#missing[@]} > 0 )); then
       echo "ERROR: Missing required variables for $(basename "${target}"): ${missing[*]}" >&2
       exit 1
@@ -282,7 +312,92 @@ op run --no-masking --environment "${OP_ENVIRONMENT}" -- bash -euo pipefail -c '
   # 4. /etc/wfdj/alert.env (wfdj-alert@%n.service — webhook URL ONLY)
   write_env_file "${TMP_DIR}/alert.env" \
     SLACK_ALERT_WEBHOOK_URL
-' _ "${TMP_DIR}"
+
+  if (( CHECK_ONLY == 1 )); then
+    exit "${ANY_MISSING}"
+  fi
+'
+
+# Execute the render body with secrets injected strictly in memory (never written to
+# intermediate files or command-line args).
+if [[ "${OP_SOURCE}" == "environment" ]]; then
+  op run --no-masking --environment "${OP_ENVIRONMENT}" -- \
+    bash -euo pipefail -c "${RENDER_BODY}" _ "${TMP_DIR}" "${CHECK_ONLY}"
+elif [[ "${OP_SOURCE}" == "vault" ]]; then
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "ERROR: python3 is required when WFDJ_OP_SOURCE=vault" >&2
+    exit 1
+  fi
+  RENDER_BODY_ENV="${RENDER_BODY}" python3 - "${OP_VAULT}" "${TMP_DIR}" "${CHECK_ONLY}" <<'PYEOF'
+import json
+import os
+import re
+import subprocess
+import sys
+
+vault, tmp_dir, check_only = sys.argv[1], sys.argv[2], sys.argv[3]
+render_body = os.environ["RENDER_BODY_ENV"]
+
+items_raw = subprocess.check_output(
+    ["op", "item", "list", "--vault", vault, "--format", "json"],
+    text=True,
+)
+items = json.loads(items_raw)
+
+# Normalized label aliases for legacy/human-named 1Password fields (e.g. wfdj-control-r2)
+LABEL_ALIASES = {
+    "r2 account id": "R2_ACCOUNT_ID",
+    "access key id": "R2_ACCESS_KEY_ID",
+    "secret access key": "R2_SECRET_ACCESS_KEY",
+}
+ENV_VAR_RE = re.compile(r"^[A-Z][A-Z0-9_]+$")
+
+child_env = {
+    "PATH": os.environ.get("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
+    "HOME": os.environ.get("HOME", "/root"),
+    "LANG": os.environ.get("LANG", "C.UTF-8"),
+}
+
+for item in items:
+    item_id = item.get("id")
+    if not item_id:
+        continue
+    detail_raw = subprocess.check_output(
+        ["op", "item", "get", item_id, "--vault", vault, "--format", "json"],
+        text=True,
+    )
+    detail = json.loads(detail_raw)
+    for field in detail.get("fields", []):
+        val = field.get("value")
+        if val is None or val == "":
+            continue
+        label = str(field.get("label") or "").strip()
+        fid = str(field.get("id") or "").strip()
+        norm_label = re.sub(r"\s+", " ", label).lower()
+        target_var = None
+        if ENV_VAR_RE.match(label):
+            target_var = label
+        elif ENV_VAR_RE.match(fid):
+            target_var = fid
+        elif norm_label in LABEL_ALIASES:
+            target_var = LABEL_ALIASES[norm_label]
+        if target_var:
+            child_env[target_var] = str(val)
+
+proc = subprocess.run(
+    ["bash", "-euo", "pipefail", "-c", render_body, "_", tmp_dir, check_only],
+    env=child_env,
+)
+sys.exit(proc.returncode)
+PYEOF
+else
+  echo "ERROR: Unsupported WFDJ_OP_SOURCE=${OP_SOURCE} (expected vault or environment)" >&2
+  exit 1
+fi
+
+if (( CHECK_ONLY == 1 )); then
+  exit 0
+fi
 
 # Atomically install rendered env files as 0600 root:root
 for f in bot.env worker.env watchdog.env alert.env; do
