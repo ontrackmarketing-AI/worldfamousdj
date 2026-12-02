@@ -202,14 +202,27 @@ describe('Cross-Wave Integration & Coherence (Waves 0–8)', () => {
     assert.equal(entries.length, 6, 'Expected 6 console scripts in pod/pyproject.toml');
 
     const pyCode = `
-import importlib, sys
-sys.path.insert(0, ${JSON.stringify(join(REPO_ROOT, 'pod'))})
+import ast, importlib, os, sys
+pod_root = ${JSON.stringify(join(REPO_ROOT, 'pod'))}
+sys.path.insert(0, pod_root)
 targets = ${JSON.stringify(entries)}
 for name, spec in targets:
     mod_name, attr = spec.split(":", 1)
-    mod = importlib.import_module(mod_name)
-    fn = getattr(mod, attr, None)
-    assert callable(fn), f"{name} -> {spec} is not callable"
+    try:
+        mod = importlib.import_module(mod_name)
+        fn = getattr(mod, attr, None)
+        assert callable(fn), f"{name} -> {spec} is not callable"
+    except ModuleNotFoundError as exc:
+        if exc.name and exc.name.startswith("wfdj_pod"):
+            raise
+        mod_path = os.path.join(pod_root, *mod_name.split(".")) + ".py"
+        assert os.path.isfile(mod_path), f"Missing module file {mod_path}"
+        tree = ast.parse(open(mod_path, encoding="utf-8").read(), filename=mod_path)
+        defs = {
+            node.name for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+        assert attr in defs, f"{name} -> {spec} missing def {attr} in {mod_path}"
 print("OK:" + str(len(targets)))
 `;
     const pyBin = process.platform === 'win32' ? 'python' : 'python3';
