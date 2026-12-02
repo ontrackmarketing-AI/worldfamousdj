@@ -796,8 +796,8 @@ export function createProgressionHandlers(deps: ProgressionHandlerDeps): {
     const payload = job.payload as {
       song_id?: string;
       songId?: string;
-      source?: 'r2_staging' | 'slack_file';
-      upload_source?: 'r2_staging' | 'slack_file';
+      source?: 'r2_staging' | 'slack_file' | 'presign_request';
+      upload_source?: 'r2_staging' | 'slack_file' | 'presign_request';
       staging_uri?: string;
       stagingUri?: string;
       url_private?: string;
@@ -839,6 +839,54 @@ export function createProgressionHandlers(deps: ProgressionHandlerDeps): {
     const ignoreDurationMismatch = Boolean(
       payload.ignore_duration_mismatch ?? payload.ignoreDurationMismatch,
     );
+
+    // Presign-only request from least-privilege wfdj-bot (which holds zero R2 creds per §4.3)
+    if ((payload.source ?? payload.upload_source) === 'presign_request') {
+      const targetStagingUri =
+        stagingUri ??
+        formatMediaUri(
+          deps.config.R2_BUCKET_MEDIA ?? 'wfdj-media',
+          `media/masters/${songId}/staging/${job.id.slice(0, 12)}`,
+        );
+      const putUrl = await deps.mediaStore.presignPut(targetStagingUri, { expiresInSec: 900 });
+      const blocks: Record<string, unknown>[] = [
+        {
+          type: 'section',
+          text: {
+            type: 'mrkdwn',
+            text:
+              `*15-minute R2 Lossless Upload Link* (WAV / AIFF / FLAC, ≤ 400 MB):\n` +
+              `\`\`\`\ncurl -X PUT --upload-file /path/to/track.wav "${putUrl}"\n\`\`\`\n` +
+              `Once the upload finishes, click *Uploaded to R2* below.`,
+          },
+        },
+        {
+          type: 'actions',
+          elements: [
+            {
+              type: 'button',
+              action_id: 'hydration_uploaded_r2',
+              style: 'primary',
+              text: { type: 'plain_text', text: 'Uploaded to R2' },
+              value: JSON.stringify({
+                songId,
+                stagingUri: targetStagingUri,
+                channelId,
+                threadTs: threadTs ?? null,
+              }),
+            },
+          ],
+        },
+      ];
+      await deps.slack?.chat.postMessage({
+        channel: channelId,
+        thread_ts: threadTs,
+        text: `15-minute R2 lossless upload link for song ${songId}.`,
+        blocks,
+      });
+      logger.info('hydrate_track_presign_posted', { songId, stagingUri: targetStagingUri });
+      return { presigned: true, songId, stagingUri: targetStagingUri };
+    }
 
     const songRes = await pool.query<{
       id: string;
@@ -883,7 +931,7 @@ export function createProgressionHandlers(deps: ProgressionHandlerDeps): {
     if (!validation.ok) {
       if (validation.kind === 'duration_mismatch') {
         if (deps.slack) {
-          await deps.slack.chat.postMessage({
+          await deps.slack?.chat.postMessage({
             channel: channelId,
             thread_ts: threadTs,
             text: validation.promptMessage ?? validation.reason,
@@ -926,7 +974,7 @@ export function createProgressionHandlers(deps: ProgressionHandlerDeps): {
         await deps.mediaStore.delete(stagingUri).catch(() => undefined);
       }
       if (deps.slack) {
-        await deps.slack.chat.postMessage({
+        await deps.slack?.chat.postMessage({
           channel: channelId,
           thread_ts: threadTs,
           text: `Hydration rejected: ${validation.reason}`,
@@ -952,7 +1000,7 @@ export function createProgressionHandlers(deps: ProgressionHandlerDeps): {
       }
       const msg = `Duplicate audio file (SHA-256 \`${digest.slice(0, 12)}\`) already stored on song \`${dupRes.rows[0].id}\` (${dupRes.rows[0].title ?? 'Untitled'}).`;
       if (deps.slack) {
-        await deps.slack.chat.postMessage({
+        await deps.slack?.chat.postMessage({
           channel: channelId,
           thread_ts: threadTs,
           text: msg,
@@ -1049,7 +1097,7 @@ export function createProgressionHandlers(deps: ProgressionHandlerDeps): {
 
     // 7. Ask human for 5-option master_source (`beatport | bandcamp | dj_pool | own_recording | other`).
     if (deps.slack) {
-      await deps.slack.chat.postMessage({
+      await deps.slack?.chat.postMessage({
         channel: channelId,
         thread_ts: threadTs,
         text: 'Lossless master stored in R2. Please select the master source.',

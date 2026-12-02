@@ -249,10 +249,29 @@ export async function handleButtonAction(
     const stagingUri = formatMediaUri(bucket, `media/masters/${songId}/staging/${uploadToken}`);
 
     if (!deps.mediaStore) {
+      const channelId = ctx.channelId ?? deps.config.SLACK_CHANNEL_GRADES;
+      const threadTs = ctx.threadTs ?? ctx.messageTs ?? null;
+      const enq = await enqueueJob(deps.pool, {
+        jobType: 'hydrate_track',
+        payload: {
+          song_id: songId,
+          source: 'presign_request',
+          staging_uri: stagingUri,
+          channel_id: channelId,
+          thread_ts: threadTs,
+          uploaded_by: actor.actorId,
+        },
+        idempotencyKey: `presign:${songId}:${uploadToken}`,
+        slackChannelId: channelId,
+        slackMessageTs: threadTs,
+        actorType: actor.actorType,
+        actorId: actor.actorId,
+      });
       return {
-        ok: false,
+        ok: true,
         ephemeral: true,
-        text: 'R2 presign service unavailable on this bot process; drop the lossless file directly in this thread as fallback.',
+        text: `Minting 15-minute R2 lossless upload link (job \`${enq.job.id.slice(0, 8)}\`) — posting in this thread in a few seconds...`,
+        data: { jobId: enq.job.id, stagingUri },
       };
     }
 
