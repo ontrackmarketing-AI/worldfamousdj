@@ -4,6 +4,7 @@
  * enqueues `embed_entity` jobs for new/updated playbooks (WFDJ-PRD.md §6.5).
  */
 
+import { existsSync, realpathSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { basename, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -122,16 +123,22 @@ function extractTitle(markdown: string, fallbackName: string): string {
   return fallbackName.replace(/\.md$/i, '');
 }
 
-function derivePlaybookCode(filename: string): string {
+function derivePlaybookCode(filename: string, prefix = 'manual'): string {
   const base = basename(filename, '.md')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return `manual.${base}`;
+  return `${prefix}.${base}`;
+}
+
+function shouldSkipCorpusFile(filename: string): boolean {
+  const upper = filename.toUpperCase();
+  return upper.endsWith('-PROMPTS.MD') || upper.endsWith('-REVIEW-BRIEF.MD');
 }
 
 export interface SyncPlaybooksOptions {
   manualDir?: string;
+  extraDirs?: Array<{ dir: string; prefix: string }>;
   repoRoot?: string;
   maxTokensPerChunk?: number;
 }
@@ -148,22 +155,38 @@ export async function syncPlaybooks(
   options: SyncPlaybooksOptions = {},
 ): Promise<SyncPlaybooksResult> {
   const repoRoot = options.repoRoot ?? resolve(process.cwd());
-  const manualDir = options.manualDir ?? join(repoRoot, 'docs', 'agent-manual');
   const maxTokens = options.maxTokensPerChunk ?? 1800;
 
-  const entries = (await readdir(manualDir))
-    .filter((f) => f.toLowerCase().endsWith('.md'))
-    .sort((a, b) => a.localeCompare(b));
+  const sources: Array<{ dir: string; prefix: string }> = options.manualDir
+    ? [{ dir: options.manualDir, prefix: 'manual' }]
+    : [
+        { dir: join(repoRoot, 'docs', 'agent-manual'), prefix: 'manual' },
+        { dir: join(repoRoot, 'docs', 'knowledge-base'), prefix: 'kb' },
+        { dir: join(repoRoot, 'docs', 'whitepapers'), prefix: 'wp' },
+      ];
+  if (options.extraDirs) {
+    sources.push(...options.extraDirs);
+  }
+
+  const filesToSync: Array<{ absPath: string; filename: string; prefix: string }> = [];
+  for (const src of sources) {
+    if (!existsSync(src.dir)) continue;
+    const entries = (await readdir(src.dir))
+      .filter((f) => f.toLowerCase().endsWith('.md') && !shouldSkipCorpusFile(f))
+      .sort((a, b) => a.localeCompare(b));
+    for (const filename of entries) {
+      filesToSync.push({ absPath: join(src.dir, filename), filename, prefix: src.prefix });
+    }
+  }
 
   let upserted = 0;
   let unchanged = 0;
   const enqueuedJobIds: string[] = [];
 
-  for (const filename of entries) {
-    const absPath = join(manualDir, filename);
+  for (const { absPath, filename, prefix } of filesToSync) {
     const body = await readFile(absPath, 'utf8');
     const contentHash = sha256Hex(body);
-    const code = derivePlaybookCode(filename);
+    const code = derivePlaybookCode(filename, prefix);
     const title = extractTitle(body, filename);
     const sourcePath = relative(repoRoot, absPath).replace(/\\/g, '/');
     const chunks = splitMarkdownIntoChunks(body, maxTokens);
@@ -222,17 +245,25 @@ export async function syncPlaybooks(
   }
 
   return {
-    scanned: entries.length,
+    scanned: filesToSync.length,
     upserted,
     unchanged,
     enqueuedJobIds,
   };
 }
 
+function canonicalPath(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+}
+
 // CLI entrypoint (`npm run sync:playbooks`)
 const isDirectRun =
   process.argv[1] !== undefined &&
-  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+  canonicalPath(process.argv[1]) === canonicalPath(fileURLToPath(import.meta.url));
 
 if (isDirectRun) {
   const logger = createLogger('sync-playbooks');
