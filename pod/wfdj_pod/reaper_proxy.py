@@ -262,9 +262,10 @@ class PathJail:
 
         # First check lexical path for symlinks before resolution
         resolved = Path(os.path.realpath(str(raw_candidate)))
+        res_posix = resolved.as_posix()
+        res_under_studio = res_posix == studio_root_norm or res_posix.startswith(studio_root_norm + "/")
         for forbidden in self.FORBIDDEN_PREFIXES:
-            res_posix = resolved.as_posix()
-            if res_posix == forbidden or res_posix.startswith(forbidden + "/"):
+            if (res_posix == forbidden or res_posix.startswith(forbidden + "/")) and not res_under_studio:
                 raise PathJailError(f"Resolved path escapes into forbidden prefix: {resolved}")
 
         matching_root = next((r for r in roots if self._is_within(resolved, r)), None)

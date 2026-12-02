@@ -228,9 +228,9 @@ const workerConfigBaseSchema = z.object({
   TAILSCALE_OAUTH_CLIENT_SECRET: optionalNonEmpty,
   RUNPOD_API_KEY: requiredNonEmpty,
   RUNPOD_API_BASE: z.string().url().default('https://api.runpod.io/v2'),
-  RUNPOD_TEMPLATE_ID: requiredNonEmpty,
-  RUNPOD_NETWORK_VOLUME_ID: requiredNonEmpty,
-  RUNPOD_DATACENTER_ID: requiredNonEmpty,
+  RUNPOD_TEMPLATE_ID: z.string().trim().default(''),
+  RUNPOD_NETWORK_VOLUME_ID: z.string().trim().default(''),
+  RUNPOD_DATACENTER_ID: z.string().trim().default(''),
   RUNPOD_REGISTRY_AUTH_ID: optionalNonEmpty,
   RUNPOD_GPU_TYPE: z
     .string()
