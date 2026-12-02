@@ -28,11 +28,9 @@ from wfdj_pod.audio_qa import build_audio_critic_report, measure_master_metrics,
 from wfdj_pod.config import load_pod_config
 from wfdj_pod.db import InMemoryPodDatabase
 from wfdj_pod.deconstruct import (
-    DeconstructStageRunner,
     SectionEnvelope,
     detect_drops,
     resolve_tempo_sanity,
-    run_deconstruct_job,
     snap_asset_bounds,
 )
 from wfdj_pod.keydetect import detect_key
@@ -47,6 +45,8 @@ from wfdj_pod.theory import (
     check_single_bass,
     check_single_lead_vocal,
     check_tempo_ratio,
+)
+from wfdj_pod.theory import (
     main as theory_cli_main,
 )
 from wfdj_pod.worker import PodWorker, StubAgentHarness, prune_studio_scratch

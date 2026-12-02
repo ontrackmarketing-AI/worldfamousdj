@@ -15,7 +15,7 @@ import os
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -963,7 +963,7 @@ class InMemoryPodDatabase:
             touch_neon_heartbeat_file(self.heartbeat_file)
 
     def record_service_heartbeat(self, session_id: str, detail: dict[str, Any]) -> None:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         self.heartbeats.append({"session_id": session_id, "at": now, "detail": detail})
         sess = self.sessions.setdefault(session_id, {"status": "starting", "meta": {}})
         sess["pod_heartbeat_at"] = now
@@ -976,7 +976,7 @@ class InMemoryPodDatabase:
         model: str,
         mtp_enabled: bool = True,
     ) -> None:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         sess = self.sessions.setdefault(session_id, {"status": "starting", "meta": {}})
         sess.setdefault("vllm_ready_at", now)
         sess["pod_heartbeat_at"] = now
@@ -986,7 +986,7 @@ class InMemoryPodDatabase:
         self._touch()
 
     def set_reaper_ready(self, session_id: str) -> None:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         sess = self.sessions.setdefault(session_id, {"status": "starting", "meta": {}})
         sess.setdefault("reaper_ready_at", now)
         sess["pod_heartbeat_at"] = now
@@ -1048,7 +1048,7 @@ class InMemoryPodDatabase:
     ) -> None:
         job = self.jobs[job_id]
         if job.get("claimed_by") == worker_id:
-            now = datetime.now(timezone.utc).isoformat()
+            now = datetime.now(UTC).isoformat()
             job["heartbeat_at"] = now
             if bump_progress:
                 job["progress_at"] = now

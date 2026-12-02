@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import errno
+
 try:
     import grp
 except ImportError:  # Windows
@@ -34,9 +35,10 @@ import sys
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 # ---------------------------------------------------------------------------
 # Load vendored stripped REAPER MCP adapter (F-016)
@@ -206,7 +208,7 @@ class PathJail:
 
     READ_SUBDIRS: tuple[str, ...] = ("templates", "samples", "references", "scratch", "manuals")
     WRITE_SUBDIRS: tuple[str, ...] = ("projects", "renders", "scratch")
-    FORBIDDEN_PREFIXES: tuple[str, ...] = ("/tmp", "/run/wfdj", "/home/reaperd", "/home/wfdjsvc", "/etc")
+    FORBIDDEN_PREFIXES: tuple[str, ...] = ("/tmp", "/run/wfdj", "/home/reaperd", "/home/wfdjsvc", "/etc")  # noqa: S108
 
     def __init__(self, studio_root: str | Path = "/workspace/studio") -> None:
         self.studio_root = Path(os.path.realpath(str(studio_root)))
@@ -467,7 +469,7 @@ def check_midi_theory(
 
     # 2. Sub_Bass floor (MIDI >= 25, C#1/D1) and monophony (<= 1/16 bar = 0.25 beats legato overlap)
     if track_name == "Sub_Bass":
-        for s_b, _e_b, pitch, _length in events:
+        for _s_b, _e_b, pitch, _length in events:
             if pitch < 25:
                 return {
                     "rule": "hard.midi_scale",

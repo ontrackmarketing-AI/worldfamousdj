@@ -14,9 +14,9 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Iterable
 
 DEFAULT_SURGE_ROOTS = (
     "/usr/share/surge-xt/patches_factory",

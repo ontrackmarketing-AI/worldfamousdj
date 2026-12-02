@@ -196,9 +196,9 @@ RENDER_BODY='
     TAILSCALE_OAUTH_CLIENT_SECRET? \
     RUNPOD_API_KEY \
     RUNPOD_API_BASE? \
-    RUNPOD_TEMPLATE_ID \
-    RUNPOD_NETWORK_VOLUME_ID \
-    RUNPOD_DATACENTER_ID \
+    RUNPOD_TEMPLATE_ID? \
+    RUNPOD_NETWORK_VOLUME_ID? \
+    RUNPOD_DATACENTER_ID? \
     RUNPOD_REGISTRY_AUTH_ID? \
     RUNPOD_GPU_TYPE? \
     RUNPOD_GPU_FALLBACKS? \
@@ -367,6 +367,8 @@ for item in items:
         text=True,
     )
     detail = json.loads(detail_raw)
+    item_title_norm = re.sub(r"\s+", " ", str(detail.get("title") or "")).strip().lower()
+    is_tailscale_oauth = ("tailscale" in item_title_norm and "oauth" in item_title_norm)
     for field in detail.get("fields", []):
         val = field.get("value")
         if val is None or val == "":
@@ -381,6 +383,10 @@ for item in items:
             target_var = fid
         elif norm_label in LABEL_ALIASES:
             target_var = LABEL_ALIASES[norm_label]
+        elif is_tailscale_oauth and norm_label == "username":
+            target_var = "TAILSCALE_OAUTH_CLIENT_ID"
+        elif is_tailscale_oauth and norm_label == "password":
+            target_var = "TAILSCALE_OAUTH_CLIENT_SECRET"
         if target_var:
             child_env[target_var] = str(val)
 

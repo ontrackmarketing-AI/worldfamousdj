@@ -159,14 +159,16 @@ jobs:
             echo "ERROR (F-016): Banned Lua/shell execution tool or call found in pod/vendor/"
             exit 1
           fi
-          python3 -c '
-            import json
-            m = json.load(open("pod/vendor/reaper-mcp/manifest.json"))
-            banned = ("lua", "eval", "exec", "shell", "bash", "subprocess", "popen", "reascript", "script_path")
-            bad = [t for t in m["exposed_tools"] if any(b in t.lower() for b in banned)]
-            assert not bad, f"Banned exposed tools: {bad}"
-            print(f"F-016 vendored MCP audit passed ({len(m[\"exposed_tools\"])} safe exposed tools).")
-          '
+          python3 - <<'PY'
+          import json
+          with open("pod/vendor/reaper-mcp/manifest.json", encoding="utf-8") as fh:
+              m = json.load(fh)
+          banned = ("lua", "eval", "exec", "shell", "bash", "subprocess", "popen", "reascript", "script_path")
+          bad = [t for t in m["exposed_tools"] if any(b in t.lower() for b in banned)]
+          assert not bad, f"Banned exposed tools: {bad}"
+          count = len(m["exposed_tools"])
+          print(f"F-016 vendored MCP audit passed ({count} safe exposed tools).")
+          PY
 
       - name: Audit active code & .env.example for retired v2.0 variables and lua.execute
         run: |

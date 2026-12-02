@@ -481,7 +481,7 @@ class PodWorker:
                         progress_note=note,
                         bump_progress=bump,
                     )
-                except Exception:
+                except Exception:  # noqa: S110
                     pass
 
         thread = threading.Thread(target=_loop, daemon=True)

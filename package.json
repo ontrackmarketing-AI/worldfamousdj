@@ -10,7 +10,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test \"tests/**/*.test.ts\"",
+    "test": "node scripts/run-tests.mjs",
     "start:bot": "node dist/bot/main.js",
     "start:worker": "node dist/worker/main.js",
     "start:watchdog": "node dist/watchdog/main.js",

@@ -18,7 +18,8 @@ import json
 import os
 import socket
 import sys
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 DEFAULT_SOCKET = "/run/wfdj-proxy/mcp.sock"
 

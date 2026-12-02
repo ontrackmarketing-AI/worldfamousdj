@@ -29,7 +29,7 @@ POD_ROOT = REPO_ROOT / "pod"
 if str(POD_ROOT) not in sys.path:
     sys.path.insert(0, str(POD_ROOT))
 
-from wfdj_pod import reaper_cli, reaper_proxy  # noqa: E402
+from wfdj_pod import reaper_cli  # noqa: E402
 from wfdj_pod.reaper_proxy import (  # noqa: E402
     ALLOWED_VERBS,
     GATED_VERBS,
