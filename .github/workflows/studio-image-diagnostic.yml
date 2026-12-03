@@ -6,11 +6,11 @@ permissions:
   contents: read
 jobs:
   linux-build:
-    if: ${{ !contains(github.event.head_commit.message, '[layer-only]') && !contains(github.event.head_commit.message, '[plugins-only]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[layer-only]') && !contains(github.event.head_commit.message, '[plugins-only]') && !contains(github.event.head_commit.message, '[mir-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SOURCE_SHA: b565908d03ea4b4e0b40f46e9419e346be2d34e6
+      SOURCE_SHA: 439f6e3e39197cbaf87e7ac6a2220b23b9718328
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b565908d03ea4b4e0b40f46e9419e346be2d34e6
+          ref: 439f6e3e39197cbaf87e7ac6a2220b23b9718328
           persist-credentials: false
       - name: Build the isolated analysis layer on Linux
         run: |
@@ -64,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b565908d03ea4b4e0b40f46e9419e346be2d34e6
+          ref: 439f6e3e39197cbaf87e7ac6a2220b23b9718328
           persist-credentials: false
       - name: Build the public studio plugins and load them in REAPER
         run: |
@@ -79,7 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b565908d03ea4b4e0b40f46e9419e346be2d34e6
+          ref: 439f6e3e39197cbaf87e7ac6a2220b23b9718328
           persist-credentials: false
       - name: Install and probe the separate Linux MIR environment
         run: |
