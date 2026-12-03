@@ -7,7 +7,14 @@ import uuid
 from pathlib import Path
 
 from wfdj_pod.reaper_mcp_stdio import serve
-from wfdj_pod.reaper_proxy import VERB_SPECS, PathJail, ProxyEngine, MockBridgeBackend, ReaperMCPAdapter, FileIPCBridge
+from wfdj_pod.reaper_proxy import (
+    VERB_SPECS,
+    FileIPCBridge,
+    MockBridgeBackend,
+    PathJail,
+    ProxyEngine,
+    ReaperMCPAdapter,
+)
 
 
 def test_bound_job_rejects_new_bridge_instance(tmp_path: Path):
