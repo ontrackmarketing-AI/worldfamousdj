@@ -50,6 +50,7 @@ def test_missing_ffmpeg_is_not_a_stub(tmp_path: Path, monkeypatch: pytest.Monkey
 
 def test_whisper_script_calls_alignment_and_preserves_measured_scores(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('WFDJ_MIR_PYTHON', sys.executable)
+    monkeypatch.setenv('WFDJ_WHISPER_DEVICE', 'cpu')
     (tmp_path / 'torch').mkdir()
     (tmp_path / 'torch' / '__init__.py').write_text(
         'from contextlib import nullcontext\nclass Cuda:\n def empty_cache(self): pass\n'
@@ -74,7 +75,9 @@ def test_whisper_script_calls_alignment_and_preserves_measured_scores(tmp_path: 
     (tmp_path / 'whisperx.py').write_text("""def load_audio(path): return path
 class Model:
  def transcribe(self, audio): return {'language': 'en', 'segments': [{'text': 'hello'}]}
-def load_model(*args, **kwargs): return Model()
+def load_model(*args, **kwargs):
+ assert kwargs == {'device': 'cpu', 'compute_type': 'int8'}
+ return Model()
 def load_align_model(*args, **kwargs): return object(), {}
 def align(segments, model, metadata, audio, device, return_char_alignments=False):
  return {'segments': [{'words': [{'start': 0.25, 'word': 'hello', 'score': 0.8}]}]}
@@ -110,7 +113,7 @@ def test_whisper_uses_seeded_snapshot(tmp_path: Path, monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(deconstruct, 'run_isolated_stage', fake_stage)
     DeconstructStageRunner().transcribe_whisperx(tmp_path / 'voice.wav', tmp_path)
-    assert seen[0][-3] == str(model)
+    assert seen[0][-4] == str(model)
 
 
 def test_allin1_uses_pinned_offline_checkpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

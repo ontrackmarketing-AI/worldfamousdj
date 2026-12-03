@@ -591,6 +591,9 @@ class DeconstructStageRunner:
             (Path(model) / filename).is_file() for filename in ("model.bin", "config.json", "tokenizer.json")
         ):
             raise RuntimeError(f"WhisperX seeded model is missing: {model}")
+        whisper_device = os.environ.get("WFDJ_WHISPER_DEVICE", "cuda")
+        if whisper_device not in {"cpu", "cuda"}:
+            raise ValueError("WFDJ_WHISPER_DEVICE must be cpu or cuda")
         out_json = out_dir / "whisperx.json"
         run_isolated_stage(
             "whisperx",
@@ -611,19 +614,20 @@ if hashlib.sha256(vad_path.read_bytes()).hexdigest() != sys.argv[4]:
     raise RuntimeError('WhisperX VAD checkpoint digest mismatch')
 
 audio = whisperx.load_audio(sys.argv[1])
+device = sys.argv[5]
 allowed = [builtins.dict, builtins.int, builtins.list, collections.defaultdict,
            ContainerMetadata, Metadata, ListConfig, AnyNode, Introspection,
            Problem, Resolution, Specifications, TorchVersion, typing.Any]
 with torch.serialization.safe_globals(allowed):
-    model = whisperx.load_model(sys.argv[2], device='cuda', compute_type='float16')
+    model = whisperx.load_model(sys.argv[2], device=device, compute_type='float16' if device == 'cuda' else 'int8')
 result = model.transcribe(audio)
 language = result.get('language')
 if not language:
     raise RuntimeError('WhisperX did not detect a language for alignment')
 del model
 torch.cuda.empty_cache()
-align_model, metadata = whisperx.load_align_model(language_code=language, device='cuda')
-aligned = whisperx.align(result.get('segments', []), align_model, metadata, audio, 'cuda', return_char_alignments=False)
+align_model, metadata = whisperx.load_align_model(language_code=language, device=device)
+aligned = whisperx.align(result.get('segments', []), align_model, metadata, audio, device, return_char_alignments=False)
 words = []
 for segment in aligned.get('segments', []):
     for word in segment.get('words', []):
@@ -640,6 +644,7 @@ with open(sys.argv[3], 'w', encoding='utf-8') as output:
                 model,
                 str(out_json),
                 self.versions.get("WHISPERX_VAD_SHA256", "0b5b3216d60a2d32fc086b47ea8c67589aaeb26b7e07fcbe620d6d0b83e209ea"),
+                whisper_device,
             ],
             timeout_sec=240,
         )
