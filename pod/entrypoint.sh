@@ -153,6 +153,12 @@ fi
 # Step 4: Atomic sync of read-only image assets & directory permissions (§4.4 step 4)
 # ---------------------------------------------------------------------------
 log "Step 4/6: Syncing /opt/studio read-only assets into /workspace/studio"
+if [[ ! -x /opt/REAPER/reaper ]]; then
+  log "Installing the private, digest-pinned REAPER archive"
+  reaper_archive_sha="$(bash -c 'source /opt/studio/versions.lock; printf %s "$REAPER_SHA256"')"
+  bash /opt/wfdj/tools/install-private-reaper.sh /workspace/private-vendor/reaper-linux.tar.xz "$reaper_archive_sha"
+  unset reaper_archive_sha
+fi
 if [[ -n "${WFDJ_VITAL_ARCHIVE_SHA256:-}" ]]; then
   log "Installing the private, digest-pinned Vital bundle"
   vital_module_sha="$(bash -c 'source /opt/studio/versions.lock; printf %s "$VITAL_SHA256"')"

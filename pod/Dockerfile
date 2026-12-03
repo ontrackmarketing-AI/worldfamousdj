@@ -74,6 +74,7 @@ ARG QWEN_MODEL_REVISION=c3a462cc3d38cf351f3b26cbd763469eeb74ef81
 ARG DSH_VERSION=0.2.0-rc.2
 ARG REAPER_VERSION=7.35
 ARG REAPER_SHA256=543d95513654622fbbac3086d63a0495a8db7f12e2ada990c30ad48030e9b8f2
+ARG REAPER_EMBED_FOR_DIAGNOSTIC=0
 ARG SURGE_XT_VERSION=1.3.4
 ARG SURGE_XT_SHA256=a6e55064487f624147d515b9ae5fc79a568b69746675b2083abde628ca7bb151
 ARG VITAL_VERSION=1.0.7
@@ -200,15 +201,15 @@ RUN chown -R root:root /etc/wfdj/dsh-headless /etc/wfdj/dsh-candidate.patch.yml 
 # 4. Headless REAPER 7.x + Bass-Music VST3 Plugin Directories
 #    (Surge XT, Vital, sfizz, LSP Plugins, Airwindows; installed read-only)
 # ---------------------------------------------------------------------------
+COPY pod/tools/install-private-reaper.sh /opt/wfdj/tools/
 RUN mkdir -p /opt/REAPER /usr/local/lib/vst3 /opt/studio \
-    && REAPER_VER_NODOT="$(echo "${REAPER_VERSION}" | tr -d '.')" \
-    && curl -fsSL "https://www.reaper.fm/files/7.x/reaper${REAPER_VER_NODOT}_linux_x86_64.tar.xz" \
-      -o /tmp/reaper.tar.xz \
-    && echo "${REAPER_SHA256}  /tmp/reaper.tar.xz" | sha256sum -c - \
-    && tar -xJf /tmp/reaper.tar.xz -C /tmp \
-    && cp -a /tmp/reaper_linux_x86_64/REAPER/* /opt/REAPER/ \
-    && rm -rf /tmp/reaper.tar.xz /tmp/reaper_linux_x86_64 \
-    && chmod -R a+rX,go-w /opt/REAPER
+    && if [ "${REAPER_EMBED_FOR_DIAGNOSTIC}" = 1 ]; then \
+      REAPER_VER_NODOT="$(echo "${REAPER_VERSION}" | tr -d '.')"; \
+      curl -fsSL "https://www.reaper.fm/files/7.x/reaper${REAPER_VER_NODOT}_linux_x86_64.tar.xz" \
+        -o /tmp/reaper.tar.xz \
+        && bash /opt/wfdj/tools/install-private-reaper.sh /tmp/reaper.tar.xz "${REAPER_SHA256}" \
+        && rm -f /tmp/reaper.tar.xz; \
+    fi
 
 # Install the official Surge package, including its factory data and dependencies.
 # The checksum records the upstream release bytes observed on 2026-12-03.

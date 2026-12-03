@@ -40,6 +40,11 @@ fi
 IMAGE_REPO="ghcr.io/${GHCR_OWNER}/wfdj-pro6000-qwen-dsh"
 IMAGE_TAG="${IMAGE_REPO}:${GIT_SHA}"
 RUNPOD_API_BASE="${RUNPOD_API_BASE:-https://api.runpod.io/v2}"
+REAPER_EMBED_FOR_DIAGNOSTIC="${REAPER_EMBED_FOR_DIAGNOSTIC:-0}"
+if [[ "$REAPER_EMBED_FOR_DIAGNOSTIC" != 0 && ( "$REAPER_EMBED_FOR_DIAGNOSTIC" != 1 || "$NO_PUSH" != 1 ) ]]; then
+  echo 'REAPER_EMBED_FOR_DIAGNOSTIC=1 requires --no-push' >&2
+  exit 2
+fi
 
 echo "[wfdj-build] Building ${IMAGE_TAG} from ${REPO_ROOT}"
 
@@ -54,6 +59,7 @@ BUILD_CMD=(
   --build-arg "DSH_VERSION=${DSH_VERSION}"
   --build-arg "REAPER_VERSION=${REAPER_VERSION}"
   --build-arg "REAPER_SHA256=${REAPER_SHA256}"
+  --build-arg "REAPER_EMBED_FOR_DIAGNOSTIC=${REAPER_EMBED_FOR_DIAGNOSTIC}"
   --build-arg "SURGE_XT_VERSION=${SURGE_XT_VERSION}"
   --build-arg "SURGE_XT_SHA256=${SURGE_XT_SHA256}"
   --build-arg "VITAL_VERSION=${VITAL_VERSION}"
@@ -69,6 +75,13 @@ BUILD_CMD=(
 )
 
 PREFLIGHT_MOUNTS=()
+if [[ -n "${WFDJ_REAPER_ARCHIVE:-}" ]]; then
+  [[ -f "$WFDJ_REAPER_ARCHIVE" && "$WFDJ_REAPER_ARCHIVE" = /* ]] || { echo 'ERROR: WFDJ_REAPER_ARCHIVE must be an absolute file path' >&2; exit 2; }
+  PREFLIGHT_MOUNTS+=(--mount "type=bind,src=${WFDJ_REAPER_ARCHIVE},dst=/run/wfdj-reaper-archive.tar.xz,readonly")
+elif [[ "$NO_PUSH" == 0 ]]; then
+  echo 'Set WFDJ_REAPER_ARCHIVE to the approved private archive before publishing' >&2
+  exit 2
+fi
 if [[ -n "${WFDJ_VITAL_VST3_DIR:-}" ]]; then
   [[ -d "${WFDJ_VITAL_VST3_DIR}" && "${WFDJ_VITAL_VST3_DIR}" = /* ]] || { echo 'ERROR: WFDJ_VITAL_VST3_DIR must be an absolute directory' >&2; exit 2; }
   PREFLIGHT_MOUNTS+=(--mount "type=bind,src=${WFDJ_VITAL_VST3_DIR},dst=/usr/local/lib/vst3/Vital.vst3,readonly")
@@ -91,18 +104,25 @@ if [[ "${NO_PUSH}" -eq 0 ]]; then
 fi
 
 if [[ "${NO_PUSH}" -eq 0 && -n "${RUNPOD_API_KEY:-}" && -n "${RUNPOD_TEMPLATE_ID:-}" ]]; then
-  echo "[wfdj-build] Updating RunPod template ${RUNPOD_TEMPLATE_ID} via REST v2 -> ${IMAGE_TAG}"
-  PAYLOAD="$(printf '{"imageName":"%s"}' "${IMAGE_TAG}")"
   if [[ "${DRY_RUN}" -eq 1 ]]; then
+    PAYLOAD="$(printf '{"image":"%s@sha256:<pushed-manifest-digest>"}' "${IMAGE_REPO}")"
     echo "[DRY-RUN] curl -fsSL -X PATCH ${RUNPOD_API_BASE}/templates/${RUNPOD_TEMPLATE_ID} -d '${PAYLOAD}'"
   else
+    IMAGE_REF="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "${IMAGE_TAG}" \
+      | awk -v prefix="${IMAGE_REPO}@sha256:" 'index($0, prefix) == 1 { print; exit }')"
+    if [[ "${IMAGE_REF}" != "${IMAGE_REPO}"@sha256:* || ! "${IMAGE_REF##*@sha256:}" =~ ^[0-9a-f]{64}$ ]]; then
+      echo 'ERROR: Posted image manifest digest could not be determined' >&2
+      exit 2
+    fi
+    PAYLOAD="$(printf '{"image":"%s"}' "${IMAGE_REF}")"
+    echo "[wfdj-build] Updating RunPod template ${RUNPOD_TEMPLATE_ID} via REST v2 -> ${IMAGE_REF}"
     curl -fsSL \
       -X PATCH \
       -H "Authorization: Bearer ${RUNPOD_API_KEY}" \
       -H "Content-Type: application/json" \
       -d "${PAYLOAD}" \
       "${RUNPOD_API_BASE}/templates/${RUNPOD_TEMPLATE_ID}" >/dev/null
-    echo "[wfdj-build] RunPod template ${RUNPOD_TEMPLATE_ID} updated to ${IMAGE_TAG}"
+    echo "[wfdj-build] RunPod template ${RUNPOD_TEMPLATE_ID} updated to ${IMAGE_REF}"
   fi
 else
   echo "[wfdj-build] Skipping template API update."

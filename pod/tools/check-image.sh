@@ -9,6 +9,10 @@ missing() {
   failed=1
 }
 
+if [[ ! -x /opt/REAPER/reaper && -f /run/wfdj-reaper-archive.tar.xz ]]; then
+  bash /opt/wfdj/tools/install-private-reaper.sh /run/wfdj-reaper-archive.tar.xz "$REAPER_SHA256" \
+    || missing 'private REAPER archive installation failed'
+fi
 for binary in /opt/REAPER/reaper /usr/local/bin/wfdj-dsh /usr/local/bin/wfdj-master-reaper runpodctl tailscale tailscaled ffmpeg ffprobe; do
   command -v "${binary}" >/dev/null || missing "missing executable ${binary}"
 done
@@ -81,4 +85,7 @@ done
 /opt/wfdj/python311/venv/bin/python -c 'import allin1, madmom, torch, natten; from importlib.metadata import version; from natten.functional import natten1dav, natten1dqkrpb, natten2dav, natten2dqkrpb; assert torch.__version__ == "2.0.0+cpu" and version("allin1") == "1.1.0" and version("natten") == "0.14.6+torch200cpu"' \
   || missing 'isolated allin1 CPU dependencies are incomplete'
 
+if (( failed == 0 )); then
+  WFDJ_REAPER_PROBE_VITAL=1 bash /opt/wfdj/tools/probe-reaper-vst3.sh || missing 'offline REAPER plugin scan/load failed'
+fi
 exit "${failed}"
