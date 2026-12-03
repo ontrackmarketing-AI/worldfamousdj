@@ -1688,6 +1688,11 @@ export async function runMakePlan(
     explicitCamelot = saved.explicitCamelot ?? null;
     explicitBars = saved.explicitBars ?? null;
     keptAssets = Array.isArray(saved.keptAssets) ? saved.keptAssets : [];
+    if (keptAssets.length === 0) {
+      const msg = 'The saved planning session has no usable assets. Hydrate tracks and start a new plan.';
+      await notifyCard(`:warning: ${msg}`);
+      return { ok: false, status: 'guard_blocked', guard: 'resume_empty_assets', planning_session_id: existing.id, reason: msg };
+    }
     lessons = Array.isArray(saved.lessons) ? saved.lessons : [];
     playbookCodes = Array.isArray(saved.playbookCodes) ? saved.playbookCodes : [];
     genreCard = saved.genreCard ?? null;
@@ -1891,7 +1896,8 @@ export async function runMakePlan(
         candidates: mergedCandidates,
         answerableProb: 0,
       });
-      await notifyCard(msg, blocks);
+      // A session with zero candidates cannot become viable through an override.
+      await notifyCard(msg, mergedCandidates.length === 0 ? undefined : blocks);
       return {
         ok: false,
         status: 'blocked_unanswerable',

@@ -719,6 +719,7 @@ interface InMemoryPlanDbState {
   decisionLogs: Array<Record<string, unknown>>;
   lessonApplications: Array<Record<string, unknown>>;
   denylistArtists: string[];
+  emptyAssets: boolean;
 }
 
 function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
@@ -733,6 +734,7 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
     decisionLogs: initial.decisionLogs ?? [],
     lessonApplications: initial.lessonApplications ?? [],
     denylistArtists: initial.denylistArtists ?? [],
+    emptyAssets: initial.emptyAssets ?? false,
   };
 
   const fixtureAssets = [
@@ -843,7 +845,7 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
     // Assets hybrid retrieval
     if (s.includes('WITH eligible AS')) {
       return {
-        rows: fixtureAssets.map((a, idx) => ({
+        rows: (state.emptyAssets ? [] : fixtureAssets).map((a, idx) => ({
           source_table: 'library_assets',
           id: a.id,
           rrf: String(0.03 - idx * 0.002),
@@ -1073,6 +1075,26 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
 }
 
 describe('`make_plan` Handler (src/worker/handlers/make-plan.ts)', () => {
+  it('never starts GPU for empty retrieval, including a forged or stale resume', async () => {
+    const { pool, state } = createInMemoryMakePlanDb({ emptyAssets: true });
+    const cards: SlackCardUpdateArgs[] = [];
+    let gpuCalls = 0;
+    const handler = createMakePlanHandler({pool, cfg: makeStubConfig(), logger: makeTestLogger(),
+      gemini: new StubGeminiClient(), jev: new StubJevClient(), mediaStore: new MemoryMediaStore(),
+      runpod: new StubRunPodClient(), tailscale: new StubTailscaleOAuthClient(),
+      updateCard: async args => { cards.push(args); },
+      ensureGpuSessionFn: async () => { gpuCalls++; throw new Error('GPU must not be started'); },
+      now: () => new Date('2026-12-01T18:00:00Z')});
+    const first = await handler(makeJobContext(pool, makeJobRow({payload: {brief: 'bass house drop'}}))) as MakePlanResult;
+    assert.equal(first.status, 'blocked_unanswerable');
+    assert.equal(JSON.stringify(cards).includes('make_override_answerability'), false);
+    const resumed = await handler(makeJobContext(pool, makeJobRow({payload: {
+      resume_planning_session_id: first.planning_session_id, override_kind: 'low_answerability', overridden_by: 'U_STUB_BRYSON'
+    }}))) as MakePlanResult;
+    assert.equal(resumed.status, 'guard_blocked');
+    assert.equal(gpuCalls, 0); assert.equal(state.jobs.size, 0); assert.equal(state.generations.size, 0);
+  });
+
   it('blocks on low answerability (< 0.50) without touching GPU, then resumes cleanly via resume_planning_session_id', async () => {
     const { pool, state } = createInMemoryMakePlanDb();
     const cards: SlackCardUpdateArgs[] = [];
