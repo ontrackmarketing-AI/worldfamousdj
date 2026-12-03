@@ -50,4 +50,3 @@ try {
   assert.equal(db.rows[0]?.checksum,result.checksum);
   console.log(JSON.stringify({exportId:result.exportId,checksum:result.checksum,rowCounts:result.rowCounts,media:'in-memory',database:'isolated PostgreSQL'}));
 } finally { await pool.end(); }
-
