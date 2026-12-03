@@ -155,8 +155,10 @@ fi
 log "Step 4/6: Syncing /opt/studio read-only assets into /workspace/studio"
 if [[ -n "${WFDJ_VITAL_ARCHIVE_SHA256:-}" ]]; then
   log "Installing the private, digest-pinned Vital bundle"
+  vital_module_sha="$(bash -c 'source /opt/studio/versions.lock; printf %s "$VITAL_SHA256"')"
   /opt/wfdj/venv/bin/python /opt/wfdj/tools/install_private_vital.py \
-    /workspace/private-vendor/Vital.vst3.tar.gz "${WFDJ_VITAL_ARCHIVE_SHA256}" /usr/local/lib/vst3/Vital.vst3
+    /workspace/private-vendor/Vital.vst3.tar.gz "${WFDJ_VITAL_ARCHIVE_SHA256}" /usr/local/lib/vst3/Vital.vst3 "${vital_module_sha}"
+  unset vital_module_sha
 else
   log "Private Vital bundle not configured; generation qualification remains incomplete"
 fi

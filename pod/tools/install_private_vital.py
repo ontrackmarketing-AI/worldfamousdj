@@ -29,8 +29,8 @@ def inventory(bundle: Path, *, check_access: bool = False) -> dict[str, tuple[st
     return result
 
 
-def install(archive: Path, expected: str, destination: Path) -> None:
-    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+def install(archive: Path, expected: str, destination: Path, module_sha256: str) -> None:
+    if not re.fullmatch(r"[0-9a-f]{64}", expected) or not re.fullmatch(r"[0-9a-f]{64}", module_sha256):
         raise ValueError("expected lowercase archive SHA-256")
     if not archive.is_file() or archive.stat().st_size > 1_073_741_824:
         raise ValueError("archive missing or larger than 1 GiB")
@@ -60,6 +60,9 @@ def install(archive: Path, expected: str, destination: Path) -> None:
         binary = bundle / "Contents/x86_64-linux/Vital.so"
         if not binary.is_file() or not binary.stat().st_size:
             raise ValueError("missing Vital Linux module")
+        with binary.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != module_sha256:
+                raise ValueError("Vital module does not match the approved pin")
         for root, dirs, files in os.walk(bundle):
             os.chmod(root, 0o755)  # noqa: S103 - REAPER runs as a separate unprivileged UID; no write access.
             for name in dirs:
@@ -85,5 +88,6 @@ if __name__ == "__main__":
     parser.add_argument("archive", type=Path)
     parser.add_argument("sha256")
     parser.add_argument("destination", type=Path)
+    parser.add_argument("module_sha256")
     args = parser.parse_args()
-    install(args.archive, args.sha256, args.destination)
+    install(args.archive, args.sha256, args.destination, args.module_sha256)
