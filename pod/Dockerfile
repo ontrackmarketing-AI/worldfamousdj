@@ -120,6 +120,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=ffmpeg-builder /out/bin/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=ffmpeg-builder /out/bin/ffprobe /usr/local/bin/ffprobe
+COPY --from=ffmpeg-builder /tmp/ffmpeg-7.1.3/COPYING.GPLv2 /usr/share/doc/wfdj-ffmpeg/COPYING.GPLv2
 
 # ---------------------------------------------------------------------------
 # 2. Tailscale (userspace-networking + --ssh) & runpodctl (Layer-4 guard)
