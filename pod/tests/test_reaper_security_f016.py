@@ -80,8 +80,10 @@ class BridgeInstanceFenceTest(unittest.TestCase):
                     if files:
                         req = json.loads(files[0].read_text(encoding="utf-8"))
                         seen.append(req)
-                        (root / "res" / files[0].name).write_text(
-                            json.dumps({"ok": False, "error": "stale_bridge_instance"}), encoding="utf-8")
+                        response = root / "res" / files[0].name
+                        temporary = response.with_suffix(".tmp")
+                        temporary.write_text(json.dumps({"ok": False, "error": "stale_bridge_instance"}), encoding="utf-8")
+                        os.replace(temporary, response)
                         return
                     time.sleep(0.01)
 
