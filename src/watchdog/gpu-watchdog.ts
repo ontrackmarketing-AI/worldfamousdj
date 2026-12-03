@@ -93,9 +93,7 @@ function toMs(val: Date | string | null | undefined): number | null {
 }
 
 function isPodGone(pod: RunPodPod | null): boolean {
-  if (!pod) return true;
-  const st = pod.status.toUpperCase();
-  return st === 'TERMINATED';
+  return pod === null;
 }
 
 function roundUsd(val: number): number {
@@ -131,15 +129,14 @@ export class GpuWatchdog {
 
   /**
    * Terminates a pod and polls `GET /pods/{id}` every `stopVerifyPollMs` (default 5 s)
-   * until 404 or `TERMINATED`, up to `RUNPOD_STOP_VERIFY_SEC` (default 120 s).
+   * until GET returns 404, up to `RUNPOD_STOP_VERIFY_SEC` (default 120 s).
    */
   async terminateAndVerify(
     podId: string,
     maxWaitSec = this.cfg.RUNPOD_STOP_VERIFY_SEC,
   ): Promise<boolean> {
     try {
-      const res = await this.runpod.terminatePod(podId);
-      if (res.alreadyGone) return true;
+      await this.runpod.terminatePod(podId);
     } catch (err) {
       this.logger.error('gpu_terminate_call_failed', { podId, err });
     }
@@ -221,8 +218,8 @@ export class GpuWatchdog {
           const matches = pods.filter((p) => p.name === session.pod_name && !isPodGone(p));
           if (matches.length === 1) {
             await this.pool.query(
-              `UPDATE gpu_sessions SET pod_id = $2, status = 'stopping', stop_reason = 'provision_timeout', updated_at = $3 WHERE id = $1 AND status = 'starting'`,
-              [session.id, matches[0]!.id, nowUtc.toISOString()],
+              `UPDATE gpu_sessions SET pod_id = $2, status = 'stopping', stop_reason = 'provision_timeout', updated_at = $3, pod_created_at = $4 WHERE id = $1 AND status = 'starting'`,
+              [session.id, matches[0]!.id, nowUtc.toISOString(), matches[0]!.createdAt ?? session.started_at],
             );
           }
         } catch (err) {
@@ -266,31 +263,18 @@ export class GpuWatchdog {
 
     // 3. Poll RunPod pod status
     const pod = await this.runpod.getPod(session.pod_id);
-    if (!pod || pod.status === 'EXITED' || pod.status === 'TERMINATED') {
-      await this.pool.query(
-        `UPDATE gpu_sessions
-            SET status = 'failed',
-                stop_reason = 'error',
-                fail_reason = $2,
-                stopped_at = $3,
-                stop_verified_at = $3,
-                updated_at = $3
-          WHERE id = $1
-            AND status = 'starting'`,
-        [
-          session.id,
-          `Pod ${session.pod_id} disappeared or exited during startup (status=${pod?.status ?? '404'})`,
-          nowUtc.toISOString(),
-        ],
-      );
-      await recordIncident(this.pool, {
-        severity: 'error',
-        source: 'watchdog',
-        gpuSessionId: session.id,
-        dedupeKey: `gpu:start_exited:${session.id}`,
-        message: `GPU session \`${session.id}\` pod \`${session.pod_id}\` exited/missing during startup.`,
-      });
-      return { action: 'pod_lost_error', sessionId: session.id, stopReason: 'error' };
+    if (!pod) {
+      // A newly created pod may not yet be visible in GET. Never unlock on a
+      // single early 404; allow provisioning time before attempting cleanup.
+      if (nowMs - startedAtMs <= provisionTimeoutMs) {
+        return { action: 'waiting_starting', sessionId: session.id };
+      }
+      return this.failAndTerminateSession(session, nowUtc, 'health_fail',
+        `Pod ${session.pod_id} remained unavailable past the provisioning deadline`);
+    }
+    if (pod.status === 'EXITED' || pod.status === 'TERMINATED') {
+      return this.failAndTerminateSession(session, nowUtc, 'error',
+        `Pod ${session.pod_id} exited during startup (status=${pod.status})`);
     }
 
     let podRunningAtMs = toMs(session.pod_running_at);
@@ -357,7 +341,8 @@ export class GpuWatchdog {
       }
     }
 
-    const estimatedCostUsd = this.computeSessionCost(session, nowUtc);
+    const verifiedAt = this.now();
+    const estimatedCostUsd = this.computeSessionCost(session, verifiedAt);
     await this.pool.query(
       `UPDATE gpu_sessions
           SET status = 'failed',
@@ -369,7 +354,7 @@ export class GpuWatchdog {
               updated_at = $4
         WHERE id = $1
           AND status IN ('starting', 'on', 'draining')`,
-      [session.id, stopReason, failReason, nowUtc.toISOString(), estimatedCostUsd],
+      [session.id, stopReason, failReason, verifiedAt.toISOString(), estimatedCostUsd],
     );
 
     await recordIncident(this.pool, {

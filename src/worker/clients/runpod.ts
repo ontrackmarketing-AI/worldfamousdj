@@ -315,6 +315,7 @@ export class HttpRunPodClient implements RunPodClient {
       throw new RunPodApiError('RunPod POST /pods returned empty or malformed response', {
         status: res.status,
         isStockout: false,
+        isRetryable: true, // A successful but malformed response can conceal an allocated pod.
       });
     }
     const pod = normalizeRunPodPod(res.data);

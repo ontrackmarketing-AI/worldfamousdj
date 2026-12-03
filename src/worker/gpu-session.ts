@@ -533,6 +533,7 @@ export async function ensureGpuSession(
   const podEnv: Record<string, string> = {
     DATABASE_URL_MUSIC: cfg.DATABASE_URL_MUSIC,
     WFDJ_SESSION_ID: sessionId,
+    POD_SESSION_STARTED_AT_EPOCH: String(Math.floor(startNow.getTime() / 1000)),
     VLLM_API_KEY: vllmApiKey,
     NIGHTLY_BOUNDARY_AT: nightlyBoundaryAt.toISOString(),
     TAILSCALE_AUTHKEY_STUDIO: tailscaleAuthKey,
@@ -587,8 +588,16 @@ export async function ensureGpuSession(
         await sleepFn(delay * 1000);
         continue;
       }
-      // Preserve the active session lock: unknown inventory cannot authorize another allocation.
-      return { ok: false, reason: 'error', sessionId, message: 'Runpod inventory unavailable; allocation blocked pending reconciliation' };
+      // No create with an uncertain outcome occurred in this invocation: such
+      // failures return immediately below. Release this session after discovery
+      // failure rather than permanently blocking a retry that can start afresh.
+      const message = 'Runpod inventory unavailable; no create was attempted or accepted';
+      await pool.query(
+        `UPDATE gpu_sessions SET status = 'failed', stop_reason = 'error', fail_reason = $2,
+                stopped_at = now(), updated_at = now() WHERE id = $1 AND status = 'starting'`,
+        [sessionId, message],
+      );
+      return { ok: false, reason: 'error', sessionId, message };
     }
 
     // 4c. Create pod if not adopted

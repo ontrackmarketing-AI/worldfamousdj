@@ -20,6 +20,7 @@ RUN_ONCE=0
 OVERRIDE_UPTIME_SEC=""
 OVERRIDE_NOW_EPOCH=""
 POLL_SEC=30
+TRIGGER_REASON=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -90,7 +91,11 @@ parse_iso_to_epoch() {
 }
 
 NIGHTLY_EPOCH="$(parse_iso_to_epoch "${NIGHTLY_BOUNDARY_AT:-}")"
-SESSION_START_EPOCH="$(get_now_epoch)"
+SESSION_START_EPOCH="${POD_SESSION_STARTED_AT_EPOCH:-$(get_now_epoch)}"
+if ! [[ "${SESSION_START_EPOCH}" =~ ^[0-9]+$ ]]; then
+  log "ERROR: invalid pod session start; immediately triggering the guard"
+  SESSION_START_EPOCH=0
+fi
 
 terminate_self() {
   local reason="$1"
@@ -105,24 +110,35 @@ terminate_self() {
     log "ERROR: RUNPOD_POD_ID is empty; cannot run runpodctl remove pod"
     return 1
   fi
-  runpodctl remove pod "${pod_id}"
+  if ! runpodctl remove pod "${pod_id}"; then
+    log "ERROR: termination command failed for pod_id=${pod_id}; will retry"
+    return 1
+  fi
+  log "Termination requested for pod_id=${pod_id}; still running, will retry"
 }
 
 check_once() {
   local now_epoch uptime_sec hb_epoch hb_age
   now_epoch="$(get_now_epoch)"
   uptime_sec="$(get_uptime_sec)"
+  if [[ -n "${TRIGGER_REASON}" ]]; then
+    terminate_self "${TRIGGER_REASON}" || return 1
+    [[ "${DRY_RUN}" -eq 1 ]] && return 0
+    return 1
+  fi
 
   # Check 1: Hard uptime ceiling (>= 250 min)
   if (( uptime_sec >= MAX_UPTIME_SEC )); then
-    terminate_self "uptime_exceeded:${uptime_sec}s>=${MAX_UPTIME_SEC}s" || return 1
+    TRIGGER_REASON="uptime_exceeded:${uptime_sec}s>=${MAX_UPTIME_SEC}s"
+    terminate_self "${TRIGGER_REASON}" || return 1
     [[ "${DRY_RUN}" -eq 1 ]] && return 0
     return 1
   fi
 
   # Check 2: Neon heartbeat freshness (< 15 min)
   if [[ ! -f "${HEARTBEAT_FILE}" ]]; then
-    terminate_self "heartbeat_missing:${HEARTBEAT_FILE}" || return 1
+    TRIGGER_REASON="heartbeat_missing:${HEARTBEAT_FILE}"
+    terminate_self "${TRIGGER_REASON}" || return 1
     [[ "${DRY_RUN}" -eq 1 ]] && return 0
     return 1
   fi
@@ -132,14 +148,16 @@ check_once() {
   fi
   hb_age=$(( now_epoch - hb_epoch ))
   if (( hb_age >= HEARTBEAT_LOSS_SEC )); then
-    terminate_self "heartbeat_stale:${hb_age}s>=${HEARTBEAT_LOSS_SEC}s" || return 1
+    TRIGGER_REASON="heartbeat_stale:${hb_age}s>=${HEARTBEAT_LOSS_SEC}s"
+    terminate_self "${TRIGGER_REASON}" || return 1
     [[ "${DRY_RUN}" -eq 1 ]] && return 0
     return 1
   fi
 
   # Check 3: UTC time past NIGHTLY_BOUNDARY_AT + 10 min
   if [[ -n "${NIGHTLY_EPOCH}" ]] && (( now_epoch > NIGHTLY_EPOCH + NIGHTLY_GRACE_SEC )); then
-    terminate_self "nightly_boundary_exceeded:${now_epoch}>$(( NIGHTLY_EPOCH + NIGHTLY_GRACE_SEC ))" || return 1
+    TRIGGER_REASON="nightly_boundary_exceeded:${now_epoch}>$(( NIGHTLY_EPOCH + NIGHTLY_GRACE_SEC ))"
+    terminate_self "${TRIGGER_REASON}" || return 1
     [[ "${DRY_RUN}" -eq 1 ]] && return 0
     return 1
   fi
