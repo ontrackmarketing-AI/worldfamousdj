@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
-      CANDIDATE_SHA: 3cc3ad6e1930a7ee6f9d0c257012b48805b45ccf
+      CANDIDATE_SHA: 8226676d9fb0a43eec1319b3e27ee164de379fca
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -46,3 +46,23 @@ jobs:
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           npm ci
           bash ../scripts/ci-data-fixtures.sh
+          for db in wfdj_export_fixture wfdj_legal_fixture; do
+            createdb -h 127.0.0.1 -U postgres "$db"
+            DATABASE_URL_DIRECT="postgresql://postgres:${PGPASSWORD}@127.0.0.1:5432/$db" npm run db:migrate
+          done
+          EXPORT_FIXTURE_DATABASE_URL="postgresql://postgres:${PGPASSWORD}@127.0.0.1:5432/wfdj_export_fixture" npx tsx tests/learning/export-real.ts
+          LEGAL_FIXTURE_DATABASE_URL="postgresql://postgres:${PGPASSWORD}@127.0.0.1:5432/wfdj_legal_fixture" node --import tsx --test tests/packaging/legal-handler-pg.test.ts
+  dsh-wrapper:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CANDIDATE_SHA: 8226676d9fb0a43eec1319b3e27ee164de379fca
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - name: Verify the pinned DSH binary via the production wrapper as studio
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          bash pod/tests/test_dsh_real_wrapper.sh
