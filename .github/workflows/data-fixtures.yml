@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
-      CANDIDATE_SHA: dcf86492889498b4e3310fd261abd6319829fc02
+      CANDIDATE_SHA: 692b7f48edd959bb4da826e0d07abf20748a5749
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -50,14 +50,14 @@ jobs:
             createdb -h 127.0.0.1 -U postgres "$db"
             DATABASE_URL_DIRECT="postgresql://postgres:${PGPASSWORD}@127.0.0.1:5432/$db" npm run db:migrate
           done
-          EXPORT_FIXTURE_DATABASE_URL="postgresql://postgres:${PGPASSWORD}@127.0.0.1:5432/wfdj_export_fixture" npx tsx tests/learning/export-real.ts
+          EXPORT_FIXTURE_APP_URL="postgresql://wfdj_app:wfdj_app_dev_password@127.0.0.1:5432/wfdj_export_fixture" EXPORT_FIXTURE_DATABASE_URL="postgresql://postgres:${PGPASSWORD}@127.0.0.1:5432/wfdj_export_fixture" npx tsx tests/learning/export-real.ts
           LEGAL_FIXTURE_DATABASE_URL="postgresql://postgres:${PGPASSWORD}@127.0.0.1:5432/wfdj_legal_fixture" node --import tsx --test tests/packaging/legal-handler-pg.test.ts
-          STATS_FIXTURE_DATABASE_URL="postgresql://postgres:${PGPASSWORD}@127.0.0.1:5432/wfdj_stats_fixture" npx tsx tests/learning/stats-clock-real.ts
+          STATS_FIXTURE_APP_URL="postgresql://wfdj_app:wfdj_app_dev_password@127.0.0.1:5432/wfdj_stats_fixture" STATS_FIXTURE_DATABASE_URL="postgresql://postgres:${PGPASSWORD}@127.0.0.1:5432/wfdj_stats_fixture" npx tsx tests/learning/stats-clock-real.ts
   dsh-wrapper:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      CANDIDATE_SHA: dcf86492889498b4e3310fd261abd6319829fc02
+      CANDIDATE_SHA: 692b7f48edd959bb4da826e0d07abf20748a5749
     steps:
       - uses: actions/checkout@v4
         with:
