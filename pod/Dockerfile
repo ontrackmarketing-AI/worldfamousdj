@@ -6,6 +6,21 @@
 # and are NEVER baked into this image.
 
 ARG CUDA_BASE_IMAGE=nvidia/cuda:13.0.2-cudnn-runtime-ubuntu24.04@sha256:14d94b039cb94bbd5da559f303b46bc4b0d5d6c24ab1a9d7b186e566ed3400dc
+FROM ${CUDA_BASE_IMAGE} AS sfizz-builder
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl build-essential cmake pkg-config \
+    libsndfile1-dev libx11-dev libfreetype-dev libxcb1-dev libxcb-util-dev libxcb-cursor-dev \
+    libxcb-keysyms1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libglib2.0-dev \
+    libcairo2-dev libpango1.0-dev libfontconfig1-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL https://github.com/sfztools/sfizz-ui/releases/download/1.2.3/sfizz-1.2.3.tar.gz -o /tmp/sfizz.tar.gz \
+    && echo 'ae1a0ea014eae9923b2b8e7b90d35dcebc309301fd82abaf13cbb55f01581c76  /tmp/sfizz.tar.gz' | sha256sum -c - \
+    && tar -xzf /tmp/sfizz.tar.gz -C /tmp \
+    && cmake -S /tmp/sfizz-1.2.3 -B /tmp/sfizz-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/tmp/sfizz-install -DPLUGIN_LV2=OFF -DPLUGIN_VST3=ON \
+    && cmake --build /tmp/sfizz-build --parallel 2 \
+    && cmake --install /tmp/sfizz-build \
+    && bundle="$(find /tmp/sfizz-install -type d -name 'sfizz.vst3' -print -quit)" \
+    && test -n "${bundle}" && mkdir -p /out && cp -a "${bundle}" /out/sfizz.vst3 \
+    && cp /tmp/sfizz-1.2.3/LICENSE /out/LICENSE
 FROM ${CUDA_BASE_IMAGE}
 
 ARG VLLM_VERSION=0.26.0
@@ -71,6 +86,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libxi6 \
       libxcb1 \
       libxkbcommon0 \
+      libxcb-util1 \
+      libxcb-cursor0 \
+      libxcb-keysyms1 \
+      libxcb-xkb1 \
+      libxkbcommon-x11-0 \
+      libpango-1.0-0 \
+      libpangocairo-1.0-0 \
       libcurl4t64 \
       python3 \
       python3-venv \
@@ -78,6 +100,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-pip \
       git \
       unzip \
+      p7zip-full \
       xz-utils \
       tini \
     && rm -rf /var/lib/apt/lists/*
@@ -145,13 +168,31 @@ RUN curl -fsSL "https://github.com/surge-synthesizer/releases-xt/releases/downlo
     && ln -s "${surge_bundle}" /usr/local/lib/vst3/SurgeXT.vst3 \
     && rm -rf /tmp/surge.deb /var/lib/apt/lists/*
 
-# Remaining plugin staging hook: real binaries still required before qualification.
+# Install pinned public LSP and Airwindows releases. Archive hashes are observed
+# release bytes; preserve their upstream GPL notices when distributing images.
+RUN curl -fsSL "https://github.com/lsp-plugins/lsp-plugins/releases/download/${LSP_PLUGINS_VERSION}/lsp-plugins-${LSP_PLUGINS_VERSION}-Linux-x86_64.7z" -o /tmp/lsp.7z \
+    && echo "383d039021c5abde58c175ccf0eb3c9b5e41055091f261742507dd78d1dafb77  /tmp/lsp.7z" | sha256sum -c - \
+    && 7z x -y -o/tmp/lsp /tmp/lsp.7z >/dev/null \
+    && cp -a "/tmp/lsp/lsp-plugins-${LSP_PLUGINS_VERSION}-Linux-x86_64/VST3/lsp-plugins.vst3" /usr/local/lib/vst3/ \
+    && mkdir -p /usr/share/doc/wfdj-lsp \
+    && cp /tmp/lsp/lsp-plugins-${LSP_PLUGINS_VERSION}-Linux-x86_64/COPYING*.txt /tmp/lsp/lsp-plugins-${LSP_PLUGINS_VERSION}-Linux-x86_64/LICENSE_OFL.txt /usr/share/doc/wfdj-lsp/ \
+    && test -s /usr/local/lib/vst3/lsp-plugins.vst3/Contents/x86_64-linux/lsp-plugins.so \
+    && rm -rf /tmp/lsp /tmp/lsp.7z
+RUN curl -fsSL "https://github.com/baconpaul/airwin2rack/releases/download/DAWPlugin/AirwindowsConsolidated-2026-12-02-51e04a4-Linux.zip" -o /tmp/air.zip \
+    && echo "28ac4e9125b2aafdf12f00003bebc2bdd6ce1b7e06bbd3e8405d7dd06079f679  /tmp/air.zip" | sha256sum -c - \
+    && unzip -q /tmp/air.zip -d /tmp/air \
+    && cp -a '/tmp/air/awcons-products/Airwindows Consolidated.vst3' /usr/local/lib/vst3/AirwindowsConsolidated.vst3 \
+    && install -Dm644 /tmp/air/awcons-products/LICENSE.gpl3 /usr/share/doc/wfdj-airwindows/LICENSE.gpl3 \
+    && test -s '/usr/local/lib/vst3/AirwindowsConsolidated.vst3/Contents/x86_64-linux/Airwindows Consolidated.so' \
+    && rm -rf /tmp/air /tmp/air.zip
+
+COPY --from=sfizz-builder /out/sfizz.vst3 /usr/local/lib/vst3/sfizz.vst3
+COPY --from=sfizz-builder /out/LICENSE /usr/share/doc/wfdj-sfizz/LICENSE
+
+# Vital is supplied privately and remains required for qualification.
 # Keep /usr/local/lib/vst3 read-only to all non-root users; REAPER scans this path.
 RUN mkdir -p \
       /usr/local/lib/vst3/Vital.vst3 \
-      /usr/local/lib/vst3/sfizz.vst3 \
-      /usr/local/lib/vst3/lsp-plugins.vst3 \
-      /usr/local/lib/vst3/AirwindowsConsolidated.vst3 \
     && chmod -R 0755 /usr/local/lib/vst3
 
 # ---------------------------------------------------------------------------
