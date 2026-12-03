@@ -15,6 +15,7 @@ ARG DSH_VERSION=0.2.0-rc.2
 ARG REAPER_VERSION=7.35
 ARG REAPER_SHA256=543d95513654622fbbac3086d63a0495a8db7f12e2ada990c30ad48030e9b8f2
 ARG SURGE_XT_VERSION=1.3.4
+ARG SURGE_XT_SHA256=a6e55064487f624147d515b9ae5fc79a568b69746675b2083abde628ca7bb151
 ARG VITAL_VERSION=1.5.5
 ARG LSP_PLUGINS_VERSION=1.2.21
 ARG RUNPODCTL_VERSION=1.14.12
@@ -133,10 +134,20 @@ RUN mkdir -p /opt/REAPER /usr/local/lib/vst3 /opt/studio \
     && rm -rf /tmp/reaper.tar.xz /tmp/reaper_linux_x86_64 \
     && chmod -R a+rX,go-w /opt/REAPER
 
-# Plugin staging hook: real binaries/debs installed from pinned release archives during SP-REAPER build.
+# Install the official Surge package, including its factory data and dependencies.
+# The checksum records the upstream release bytes observed on 2026-12-03.
+RUN curl -fsSL "https://github.com/surge-synthesizer/releases-xt/releases/download/${SURGE_XT_VERSION}/surge-xt-linux-x64-${SURGE_XT_VERSION}.deb" -o /tmp/surge.deb \
+    && echo "${SURGE_XT_SHA256}  /tmp/surge.deb" | sha256sum -c - \
+    && apt-get update && apt-get install -y --no-install-recommends /tmp/surge.deb \
+    && surge_bundle="$(find /usr/lib/vst3 -maxdepth 1 -type d -iname '*surge*.vst3' -print -quit)" \
+    && test -n "${surge_bundle}" \
+    && test -n "$(find "${surge_bundle}" -type f -name '*.so' -print -quit)" \
+    && ln -s "${surge_bundle}" /usr/local/lib/vst3/SurgeXT.vst3 \
+    && rm -rf /tmp/surge.deb /var/lib/apt/lists/*
+
+# Remaining plugin staging hook: real binaries still required before qualification.
 # Keep /usr/local/lib/vst3 read-only to all non-root users; REAPER scans this path.
 RUN mkdir -p \
-      /usr/local/lib/vst3/SurgeXT.vst3 \
       /usr/local/lib/vst3/Vital.vst3 \
       /usr/local/lib/vst3/sfizz.vst3 \
       /usr/local/lib/vst3/lsp-plugins.vst3 \

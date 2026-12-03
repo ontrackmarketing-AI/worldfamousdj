@@ -19,7 +19,7 @@ if [[ ! "${ffmpeg_release}" =~ ^[0-9]+$ ]] || (( ffmpeg_release < ${FFMPEG_MIN_V
 fi
 
 for plugin in SurgeXT Vital sfizz lsp-plugins AirwindowsConsolidated; do
-  binary="$(find "/usr/local/lib/vst3/${plugin}.vst3" -type f -name '*.so' -print -quit 2>/dev/null || true)"
+  binary="$(find -L "/usr/local/lib/vst3/${plugin}.vst3" -type f -name '*.so' -print -quit 2>/dev/null || true)"
   if [[ -z "${binary}" || ! -s "${binary}" ]]; then
     missing "missing VST3 binary for ${plugin}"
   elif ! ldd "${binary}" > /tmp/wfdj-vst3-ldd.txt 2>&1 || grep -q 'not found' /tmp/wfdj-vst3-ldd.txt; then
