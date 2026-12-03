@@ -296,10 +296,8 @@ export class HttpTikTokDisplayClient implements TikTokDisplayClient {
   private parseTokenPayload(rawJson: unknown, endpoint: string, status: number): TikTokTokenResponse {
     const obj = rawJson as Record<string, unknown> | null;
     if (obj && typeof obj.error === 'string' && obj.error.length > 0 && obj.error !== 'ok') {
-      throw new TikTokApiError(
-        `TikTok ${endpoint} OAuth error '${obj.error}': ${String(obj.error_description ?? '')}`,
-        { code: obj.error, httpStatus: status },
-      );
+      const code = /^[a-z_]{1,80}$/.test(obj.error) ? obj.error : 'oauth_error';
+      throw new TikTokApiError(`TikTok ${endpoint} OAuth error '${code}'`, { code, httpStatus: status });
     }
     const parsed = tiktokTokenResponseRawSchema.parse(rawJson);
     return {
