@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 STATE = Path("/run/wfdj-reaper-events.json")
@@ -38,16 +41,34 @@ def main() -> None:
             state["healthy"] = False
     else:
         state = {"supervisor_pid": supervisor_pid, "starts": 0, "poolserial": None, "healthy": True}
+    state["heartbeat_epoch_ms"] = int(time.time() * 1000)
     write_state(state)
+    incoming: queue.Queue[tuple[dict[str, str], dict[str, str]] | None] = queue.Queue()
+
+    def read_events() -> None:
+        try:
+            while header := sys.stdin.buffer.readline():
+                event = fields(header.decode("utf-8"))
+                body = fields(sys.stdin.buffer.read(int(event["len"])).decode("utf-8"))
+                incoming.put((event, body))
+        finally:
+            incoming.put(None)
+
+    threading.Thread(target=read_events, daemon=True).start()
     while True:
         sys.stdout.write("READY\n")
         sys.stdout.flush()
-        header = sys.stdin.buffer.readline()
-        if not header:
-            return
         try:
-            event = fields(header.decode("utf-8"))
-            body = fields(sys.stdin.buffer.read(int(event["len"])).decode("utf-8"))
+            while True:
+                try:
+                    incoming_event = incoming.get(timeout=1)
+                    break
+                except queue.Empty:
+                    state["heartbeat_epoch_ms"] = int(time.time() * 1000)
+                    write_state(state)
+            if incoming_event is None:
+                return
+            event, body = incoming_event
             serial = int(event["poolserial"])
             previous = state.get("poolserial")
             if (previous is None and serial != 0) or (previous is not None and serial != previous + 1):
@@ -56,6 +77,7 @@ def main() -> None:
             if (event.get("eventname") == "PROCESS_STATE_STARTING"
                     and body.get("groupname") == "reaperd" and body.get("processname") == "reaper"):
                 state["starts"] += 1
+            state["heartbeat_epoch_ms"] = int(time.time() * 1000)
             write_state(state)
         except Exception as exc:
             print(f"reaper event counter: {exc}", file=sys.stderr, flush=True)
