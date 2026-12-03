@@ -31,7 +31,11 @@ fi
 rm -rf "${probe_dir}"
 
 for plugin in SurgeXT Vital sfizz lsp-plugins AirwindowsConsolidated; do
-  binary="$(find -L "/usr/local/lib/vst3/${plugin}.vst3" -type f -name '*.so' -print -quit 2>/dev/null || true)"
+  bundle="/usr/local/lib/vst3/${plugin}.vst3"
+  if [[ "${plugin}" == SurgeXT ]]; then
+    bundle='/usr/local/lib/vst3/Surge XT.vst3'
+  fi
+  binary="$(find -L "${bundle}" -type f -name '*.so' -print -quit 2>/dev/null || true)"
   if [[ "${plugin}" == lsp-plugins ]]; then
     binary=/usr/local/lib/vst3/lsp-plugins.vst3/Contents/x86_64-linux/lsp-plugins.so
   fi
