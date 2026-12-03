@@ -70,4 +70,3 @@ test('key rotation waits for in-flight token refresh', {skip: !url}, async () =>
     assert.equal((await loadDecryptedOAuthToken(pool, 'soundcloud', newKey))?.refreshToken, 'new-refresh');
   } finally { await pool.end(); }
 });
-

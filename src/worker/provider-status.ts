@@ -12,4 +12,3 @@ export async function alertDisabledProvider(db: Queryable, provider: string, rea
       JSON.stringify({provider, reason}), key],
   );
 }
-

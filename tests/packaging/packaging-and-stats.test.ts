@@ -1300,4 +1300,3 @@ it('disabled TikTok nightly run chains OCR scoring and rollup without synthetic 
   assert.equal(result.ocr_only, true);
   assert.equal(writes.some(sql => sql.includes('post_stat_snapshots')), false);
 });
-
