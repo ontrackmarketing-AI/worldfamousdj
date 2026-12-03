@@ -95,7 +95,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: c62433c2cf9ad33a401e1cbb4f4a4949e1fb2519
+          ref: 94f65ee319abb62d63befd29fffe8f52656f3420
           persist-credentials: false
       - name: Build MIR and generate original synthetic speech
         run: |
@@ -110,4 +110,4 @@ jobs:
           docker run --rm -v "$RUNNER_TEMP/wfdj-whisper:/workspace" -v "$PWD/pod:/src/pod:ro" --entrypoint /bin/bash wfdj-mir-probe /src/pod/tools/seed_volume.sh --alignment-en-only
       - name: Load VAD, transcribe and align with network disabled
         run: |
-          docker run --rm --network none -v "$RUNNER_TEMP/wfdj-whisper:/workspace" -e HF_HOME=/workspace/hf -e TORCH_HOME=/workspace/hf/checkpoints/demucs -e HF_HUB_OFFLINE=1 -e OMP_NUM_THREADS=2 --entrypoint /opt/wfdj/mir/bin/python wfdj-mir-probe -c 'import whisperx; audio=whisperx.load_audio("/workspace/voice.wav"); model=whisperx.load_model("/workspace/hf/checkpoints/whisperx/large-v3-turbo",device="cpu",compute_type="int8"); result=model.transcribe(audio,language="en"); print("segments", result.get("segments")); assert result.get("segments"); align,meta=whisperx.load_align_model(language_code="en",device="cpu"); out=whisperx.align(result["segments"],align,meta,audio,"cpu"); print("aligned",out); assert any(s.get("words") for s in out["segments"])'
+          docker run --rm --network none -v "$RUNNER_TEMP/wfdj-whisper:/workspace" -v "$PWD/pod:/src/pod:ro" -e PYTHONPATH=/src/pod -e HF_HOME=/workspace/hf -e TORCH_HOME=/workspace/hf/checkpoints/demucs -e HF_HUB_OFFLINE=1 -e OMP_NUM_THREADS=2 -e WFDJ_WHISPER_MODEL_PATH=/workspace/hf/checkpoints/whisperx/large-v3-turbo -e WFDJ_WHISPER_DEVICE=cpu -e WFDJ_MIR_PYTHON=/opt/wfdj/mir/bin/python --entrypoint /opt/wfdj/mir/bin/python wfdj-mir-probe -c 'from pathlib import Path; from wfdj_pod.deconstruct import DeconstructStageRunner; r=DeconstructStageRunner().transcribe_whisperx(Path("/workspace/voice.wav"),Path("/workspace")); print(r); assert r["words"]'
