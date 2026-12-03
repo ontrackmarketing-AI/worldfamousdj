@@ -16,9 +16,11 @@ Key features:
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -269,7 +271,7 @@ class DeconstructStageRunner:
 
     def normalize_wav(self, src: Path, dst: Path) -> tuple[float, int]:
         """Step 1: Resample to stereo 44.1 kHz 24-bit WAV (soxr) & measure LUFS + duration_ms."""
-        if self.stub_mode or shutil.which("ffmpeg") is None:
+        if self.stub_mode:
             shutil.copy2(src, dst)
             return -8.5, 32_000
         run_isolated_stage(
@@ -296,7 +298,7 @@ class DeconstructStageRunner:
             ["ffmpeg", "-i", str(dst), "-af", "ebur128=peak=true", "-f", "null", "-"],
             timeout_sec=120,
         )
-        lufs = -9.0
+        lufs: float | None = None
         for line in proc.stderr.splitlines():
             if "I:" in line and "LUFS" in line:
                 parts = line.split("I:", 1)[1].strip().split()
@@ -305,12 +307,12 @@ class DeconstructStageRunner:
                         lufs = float(parts[0])
                     except ValueError:
                         pass
+        if lufs is None or not math.isfinite(lufs):
+            raise RuntimeError("ffmpeg did not report finite integrated loudness")
         dur_ms = self._probe_duration_ms(dst)
         return lufs, dur_ms
 
     def _probe_duration_ms(self, audio_path: Path) -> int:
-        if shutil.which("ffprobe") is None:
-            return 32_000
         proc = run_isolated_stage(
             "ffprobe_duration",
             [
@@ -326,9 +328,12 @@ class DeconstructStageRunner:
             timeout_sec=30,
         )
         try:
-            return int(round(float(proc.stdout.strip()) * 1000.0))
-        except ValueError:
-            return 32_000
+            duration = float(proc.stdout.strip())
+            if not math.isfinite(duration) or duration <= 0:
+                raise ValueError("duration must be positive and finite")
+            return int(round(duration * 1000.0))
+        except ValueError as exc:
+            raise RuntimeError("ffprobe did not report a valid duration") from exc
 
     def separate_vocals_roformer(self, wav_path: Path, out_dir: Path) -> dict[str, Path]:
         """Step 2: BS-RoFormer subprocess -> vocals.wav + instrumental.wav."""
@@ -340,28 +345,30 @@ class DeconstructStageRunner:
             return {"vocals": vocals, "instrumental": inst}
 
         ckpt = self.versions.get("BS_ROFORMER_CKPT", "model_bs_roformer_ep_317_sdr_12.9755.ckpt")
-        run_isolated_stage(
-            "bs_roformer",
-            [
-                sys.executable,
-                "-m",
-                "audio_separator.utils.cli",
-                str(wav_path),
-                "--model_filename",
-                ckpt,
-                "--output_dir",
-                str(out_dir),
-                "--output_format",
-                "WAV",
-            ],
-            timeout_sec=300,
-        )
-        for candidate in out_dir.glob("*Vocals*.wav"):
-            candidate.replace(vocals)
-            break
-        for candidate in out_dir.glob("*Instrumental*.wav"):
-            candidate.replace(inst)
-            break
+        with tempfile.TemporaryDirectory(prefix="roformer-", dir=out_dir) as raw_dir:
+            run_isolated_stage(
+                "bs_roformer",
+                [
+                    sys.executable,
+                    "-c",
+                    "from audio_separator.utils.cli import main; main()",
+                    str(wav_path),
+                    "--model_filename",
+                    ckpt,
+                    "--output_dir",
+                    raw_dir,
+                    "--output_format",
+                    "WAV",
+                ],
+                timeout_sec=300,
+            )
+            raw = Path(raw_dir)
+            vocal_candidates = list(raw.glob("*Vocals*.wav"))
+            inst_candidates = list(raw.glob("*Instrumental*.wav"))
+            if len(vocal_candidates) != 1 or len(inst_candidates) != 1:
+                raise RuntimeError("BS-RoFormer did not produce exactly one vocals and instrumental file")
+            vocal_candidates[0].replace(vocals)
+            inst_candidates[0].replace(inst)
         return {"vocals": vocals, "instrumental": inst}
 
     def separate_demucs(self, wav_path: Path, out_dir: Path) -> dict[str, Path]:
@@ -376,25 +383,19 @@ class DeconstructStageRunner:
             return {"drums": drums, "bass": bass, "other": other}
 
         model = self.versions.get("HTDEMUCS_MODEL", "htdemucs_ft")
-        run_isolated_stage(
-            "htdemucs_ft",
-            [
-                sys.executable,
-                "-m",
-                "demucs.separate",
-                "-n",
-                model,
-                "-o",
-                str(out_dir / "demucs_raw"),
-                str(wav_path),
-            ],
-            timeout_sec=300,
-        )
-        stem_dir = out_dir / "demucs_raw" / model / wav_path.stem
-        for name, target in (("drums", drums), ("bass", bass), ("other", other)):
-            src = stem_dir / f"{name}.wav"
-            if src.is_file():
-                src.replace(target)
+        with tempfile.TemporaryDirectory(prefix="demucs-", dir=out_dir) as raw_dir:
+            run_isolated_stage(
+                "htdemucs_ft",
+                [sys.executable, "-m", "demucs.separate", "-n", model, "-o", raw_dir, str(wav_path)],
+                timeout_sec=300,
+            )
+            stem_dir = Path(raw_dir) / model / wav_path.stem
+            sources = [(stem_dir / f"{name}.wav", target) for name, target in
+                       (("drums", drums), ("bass", bass), ("other", other))]
+            if not all(source.is_file() for source, _ in sources):
+                raise RuntimeError("HTDemucs did not produce drums, bass, and other")
+            for source, target in sources:
+                source.replace(target)
         return {"drums": drums, "bass": bass, "other": other}
 
     def analyze_structure_allin1(self, wav_path: Path, out_dir: Path) -> dict[str, Any]:
@@ -478,17 +479,31 @@ class DeconstructStageRunner:
             [
                 sys.executable,
                 "-c",
-                (
-                    "import json, sys, whisperx; "
-                    "m = whisperx.load_model(sys.argv[2], device='cuda', compute_type='float16'); "
-                    "res = m.transcribe(sys.argv[1]); "
-                    "words = []; full = []; "
-                    "for seg in res.get('segments', []): "
-                    "  full.append(seg.get('text','').strip()); "
-                    "  for w in seg.get('words', []): "
-                    "    words.append({'t_ms': int(round(w.get('start',0)*1000)), 'word': w.get('word',''), 'conf': float(w.get('score',0.5))}); "
-                    "json.dump({'language': res.get('language'), 'full_text': ' '.join(full), 'words': words, 'confidence': 0.8}, open(sys.argv[3], 'w'))"
-                ),
+                """import json, sys, whisperx
+import torch
+
+audio = whisperx.load_audio(sys.argv[1])
+model = whisperx.load_model(sys.argv[2], device='cuda', compute_type='float16')
+result = model.transcribe(audio)
+language = result.get('language')
+if not language:
+    raise RuntimeError('WhisperX did not detect a language for alignment')
+del model
+torch.cuda.empty_cache()
+align_model, metadata = whisperx.load_align_model(language_code=language, device='cuda')
+aligned = whisperx.align(result.get('segments', []), align_model, metadata, audio, 'cuda', return_char_alignments=False)
+words = []
+for segment in aligned.get('segments', []):
+    for word in segment.get('words', []):
+        if 'start' in word:
+            words.append({'t_ms': int(round(word['start'] * 1000)), 'word': word.get('word', ''), 'conf': word.get('score')})
+text = ' '.join(segment.get('text', '').strip() for segment in result.get('segments', [])).strip()
+scores = [word['conf'] for word in words if word['conf'] is not None]
+if not scores:
+    raise RuntimeError('WhisperX produced no scored aligned words')
+with open(sys.argv[3], 'w', encoding='utf-8') as output:
+    json.dump({'language': language, 'full_text': text, 'words': words, 'confidence': sum(scores) / len(scores)}, output)
+""",
                 str(vocals_wav),
                 model,
                 str(out_json),
@@ -498,7 +513,7 @@ class DeconstructStageRunner:
         return json.loads(out_json.read_text(encoding="utf-8"))
 
     def mix_two_wavs(self, a: Path, b: Path, out_path: Path) -> Path:
-        if self.stub_mode or shutil.which("ffmpeg") is None:
+        if self.stub_mode:
             shutil.copy2(a, out_path)
             return out_path
         run_isolated_stage(
@@ -523,7 +538,7 @@ class DeconstructStageRunner:
         return out_path
 
     def encode_flac(self, src: Path, dst: Path) -> Path:
-        if self.stub_mode or shutil.which("ffmpeg") is None:
+        if self.stub_mode:
             shutil.copy2(src, dst)
             return dst
         run_isolated_stage(
@@ -542,7 +557,7 @@ class DeconstructStageRunner:
         pre_fade_ms: float = PRE_TRANSIENT_FADE_MS,
     ) -> Path:
         """Cut slice with 2–5 ms pre-transient fade (preserving bar-1 kick punch) into FLAC."""
-        if self.stub_mode or shutil.which("ffmpeg") is None:
+        if self.stub_mode:
             shutil.copy2(src, dst)
             return dst
         fade_sec = max(0.002, min(0.005, pre_fade_ms / 1000.0))
