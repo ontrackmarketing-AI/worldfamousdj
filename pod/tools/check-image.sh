@@ -20,11 +20,19 @@ fi
 
 for plugin in SurgeXT Vital sfizz lsp-plugins AirwindowsConsolidated; do
   binary="$(find -L "/usr/local/lib/vst3/${plugin}.vst3" -type f -name '*.so' -print -quit 2>/dev/null || true)"
+  if [[ "${plugin}" == lsp-plugins ]]; then
+    binary=/usr/local/lib/vst3/lsp-plugins.vst3/Contents/x86_64-linux/lsp-plugins.so
+  fi
   if [[ -z "${binary}" || ! -s "${binary}" ]]; then
     missing "missing VST3 binary for ${plugin}"
   elif ! ldd "${binary}" > /tmp/wfdj-vst3-ldd.txt 2>&1 || grep -q 'not found' /tmp/wfdj-vst3-ldd.txt; then
     cat /tmp/wfdj-vst3-ldd.txt >&2
     missing "unresolved VST3 shared libraries for ${plugin}"
+  fi
+  if [[ "${plugin}" == Vital && -n "${binary}" && -s "${binary}" ]]; then
+    if [[ ! "${WFDJ_VITAL_SHA256:-}" =~ ^[0-9a-f]{64}$ ]] || ! printf '%s  %s\n' "${WFDJ_VITAL_SHA256}" "${binary}" | sha256sum --check --status; then
+      missing 'Vital module checksum missing or mismatched'
+    fi
   fi
 done
 
