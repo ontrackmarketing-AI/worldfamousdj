@@ -3,7 +3,7 @@
 
 - **Topic ID:** `KB-17` (`NB-04 — Mashups, Vocals & Mixing 2 Songs Cleanly`)
 - **ChatGPT Report:** `docs/knowledge-base/KB-17-stem-separation-artifact-repair.chatgpt.md` (`https://chatgpt.com/c/6b10bbce-94a4-83e9-b98e-d0a7c33e0dc3`)
-- **Gemini Report:** `docs/knowledge-base/KB-17-stem-separation-artifact-repair.gemini.md` *(queued for Gemini reset)*
+- **Gemini Report:** `docs/knowledge-base/KB-17-stem-separation-artifact-repair.gemini.md` (https://docs.google.com/document/d/1Epi5tnyV3CvUZrvS4kD54UtuXKgdWEXPu5XPriWo1Gc/edit)
 
 ---
 
@@ -33,6 +33,45 @@
 
 ---
 
-## Gemini Deep Research Sources
+## Gemini Deep Research Sources (40)
 
-*(Queued for Gemini Deep Research reset.)*
+- [https\://www\.researchgate.net/publication/373715027\_Music\_Source\_Separation\_with\_Band-Split\_RoPE\_Transformer](https://www.researchgate.net/publication/373715027_Music_Source_Separation_with_Band-Split_RoPE_Transformer)
+- [https\://arxiv.org/pdf/2211.08553](https://arxiv.org/pdf/2211.08553)
+- [https\://github.com/facebookresearch/demucs/blob/main/demucs/htdemucs.py](https://github.com/facebookresearch/demucs/blob/main/demucs/htdemucs.py)
+- [https\://pypi.org/project/demucs/](https://pypi.org/project/demucs/)
+- [https\://arxiv.org/html/2309.02612v2](https://arxiv.org/html/2309.02612v2)
+- [https\://epub.jku.at/obvulihs/content/titleinfo/12993702/full.pdf](https://epub.jku.at/obvulihs/content/titleinfo/12993702/full.pdf)
+- [https\://www\.veena.studio/blog/music-source-separation-models](https://www.veena.studio/blog/music-source-separation-models)
+- [https\://www\.studocu.vn/vn/document/truong-dai-hoc-can-tho/nien-luan-co-so/2023-230902612-v2-music-source-separation-with-band-split-rope-transformer/173445319](https://www.studocu.vn/vn/document/truong-dai-hoc-can-tho/nien-luan-co-so/2023-230902612-v2-music-source-separation-with-band-split-rope-transformer/173445319)
+- [https\://huggingface.co/clementoeee/bs-roformer-ep317-onnx](https://huggingface.co/clementoeee/bs-roformer-ep317-onnx)
+- [https\://huggingface.co/oulianov/mvsep\_mega\_53/blob/main/mvsep\_mega\_model\_bs\_roformer\_53\_stems.yaml](https://huggingface.co/oulianov/mvsep_mega_53/blob/main/mvsep_mega_model_bs_roformer_53_stems.yaml)
+- [https\://huggingface.co/mlx-community/mel-roformer-zfturbo-vocals-v1-mlx](https://huggingface.co/mlx-community/mel-roformer-zfturbo-vocals-v1-mlx)
+- [https\://huggingface.co/StemSplitio/htdemucs-onnx](https://huggingface.co/StemSplitio/htdemucs-onnx)
+- [https\://tomodahinata.com/en/blog/demucs-v4-music-source-separation-production-guide](https://tomodahinata.com/en/blog/demucs-v4-music-source-separation-production-guide)
+- [https\://github.com/cwbudde/algo-dsp/blob/main/PLAN.md](https://github.com/cwbudde/algo-dsp/blob/main/PLAN.md)
+- [https\://github.com/itziklerner-pag/stem-splitter-live/blob/main/docs/AUDIO.md](https://github.com/itziklerner-pag/stem-splitter-live/blob/main/docs/AUDIO.md)
+- [https\://huggingface.co/MisterCD/HTDemucs-ft/blob/main/04573f0d.safetensors](https://huggingface.co/MisterCD/HTDemucs-ft/blob/main/04573f0d.safetensors)
+- [https\://arxiv.org/pdf/2309.02612](https://arxiv.org/pdf/2309.02612)
+- [https\://pdfs.semanticscholar.org/7a7d/54a90db8abbf4cb01ca0597bb15fd6abcd91.pdf](https://pdfs.semanticscholar.org/7a7d/54a90db8abbf4cb01ca0597bb15fd6abcd91.pdf)
+- [https\://ai.miraheze.org/wiki/BS-RoFormer](https://ai.miraheze.org/wiki/BS-RoFormer)
+- [https\://inria.hal.science/hal-05838303/file/main.pdf](https://inria.hal.science/hal-05838303/file/main.pdf)
+- [https\://artefacts-discovery.researcher.life/full\_text\_files/DA-2/e7/e7f776b5f81e3c97a761cf584f62fbcf/full\_text/VER392vJ3tOvqI863TcgYFwrI1HcPHW7bnazhQbWlUE%3D.pdf](https://artefacts-discovery.researcher.life/full_text_files/DA-2/e7/e7f776b5f81e3c97a761cf584f62fbcf/full_text/VER392vJ3tOvqI863TcgYFwrI1HcPHW7bnazhQbWlUE%3D.pdf)
+- [https\://hal.science/hal-01472614/file/Assessment\_of\_musical\_noise\_using\_localization\_of\_isolated\_peaks.pdf](https://hal.science/hal-01472614/file/Assessment_of_musical_noise_using_localization_of_isolated_peaks.pdf)
+- [https\://personalpages.surrey.ac.uk/w.wang/papers/HamonERWP\_ICASSP\_2017.pdf](https://personalpages.surrey.ac.uk/w.wang/papers/HamonERWP_ICASSP_2017.pdf)
+- [https\://arxiv.org/pdf/2105.13079](https://arxiv.org/pdf/2105.13079)
+- [https\://arxiv.org/pdf/2110.11438](https://arxiv.org/pdf/2110.11438)
+- [https\://mubert.com/blog/isolate-vocals-from-song-clean-acapella](https://mubert.com/blog/isolate-vocals-from-song-clean-acapella)
+- [https\://noirsonance.com/midi-note-to-frequency-chart/](https://noirsonance.com/midi-note-to-frequency-chart/)
+- [https\://zenodo.org/record/17706557/files/000078.pdf](https://zenodo.org/record/17706557/files/000078.pdf)
+- [https\://arxiv.org/html/2507.00155v1](https://arxiv.org/html/2507.00155v1)
+- [https\://dj.studio/blog/camelot-wheel](https://dj.studio/blog/camelot-wheel)
+- [https\://neume.io/camelot-wheel](https://neume.io/camelot-wheel)
+- [https\://www\.zynthion.com/guides/camelot-wheel](https://www.zynthion.com/guides/camelot-wheel)
+- [https\://vitricaudio.com/guides/camelot-wheel](https://vitricaudio.com/guides/camelot-wheel)
+- [https\://www\.mdpi.com/2076-3417/16/5/2195/pdf](https://www.mdpi.com/2076-3417/16/5/2195/pdf)
+- [https\://github.com/CVSSP/peass-software](https://github.com/CVSSP/peass-software)
+- [https\://openresearch.surrey.ac.uk/view/pdfCoverPage?instCode=44SUR\_INST\&filePid=13140647440002346\&download=true](https://openresearch.surrey.ac.uk/view/pdfCoverPage?instCode=44SUR_INST&filePid=13140647440002346&download=true)
+- [https\://arxiv.org/pdf/2507.00155](https://arxiv.org/pdf/2507.00155)
+- [https\://freeaimusictools.com/blog/stem-separator-comparison/](https://freeaimusictools.com/blog/stem-separator-comparison/)
+- [https\://aireiter.com/blog/demucs-stem-separation-models-flags-cost](https://aireiter.com/blog/demucs-stem-separation-models-flags-cost)
+- [https\://cyclesaudio.com/wp-content/uploads/2026/09/Cycles\_Audio\_Music\_Production\_Handbook.html](https://cyclesaudio.com/wp-content/uploads/2026/09/Cycles_Audio_Music_Production_Handbook.html)
