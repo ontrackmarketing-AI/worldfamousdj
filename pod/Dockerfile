@@ -9,6 +9,7 @@ ARG CUDA_BASE_IMAGE=nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04
 FROM ${CUDA_BASE_IMAGE}
 
 ARG VLLM_VERSION=0.17.1
+ARG QWEN_MODEL_REVISION=c3a462cc3d38cf351f3b26cbd763469eeb74ef81
 ARG DSH_VERSION=0.2.0
 ARG REAPER_VERSION=7.35
 ARG SURGE_XT_VERSION=1.3.4
@@ -28,7 +29,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
     TZ=America/Chicago \
+    QWEN_MODEL_REVISION=${QWEN_MODEL_REVISION} \
     HF_HOME=/workspace/hf \
+    TORCH_HOME=/workspace/hf/checkpoints/demucs \
+    AUDIO_SEPARATOR_MODEL_DIR=/workspace/hf/checkpoints/audio-separator \
     VLLM_CACHE_ROOT=/workspace/cache/vllm \
     TORCHINDUCTOR_CACHE_DIR=/workspace/cache/inductor \
     PIP_NO_CACHE_DIR=1

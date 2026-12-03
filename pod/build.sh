@@ -31,7 +31,11 @@ if [[ -z "${GHCR_OWNER}" ]]; then
   exit 2
 fi
 
-GIT_SHA="${GIT_SHA:-$(git -C "${REPO_ROOT}" rev-parse --short=12 HEAD 2>/dev/null || echo 'dev')}"
+GIT_SHA="${GIT_SHA:-$(git -C "${REPO_ROOT}" rev-parse HEAD 2>/dev/null || true)}"
+if ! [[ "${GIT_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "ERROR: GIT_SHA must be the full 40-character source commit; supply it explicitly if git is unavailable." >&2
+  exit 2
+fi
 IMAGE_REPO="ghcr.io/${GHCR_OWNER}/wfdj-pro6000-qwen-dsh"
 IMAGE_TAG="${IMAGE_REPO}:${GIT_SHA}"
 RUNPOD_API_BASE="${RUNPOD_API_BASE:-https://api.runpod.io/v2}"
@@ -44,6 +48,7 @@ BUILD_CMD=(
   --tag "${IMAGE_TAG}"
   --build-arg "CUDA_BASE_IMAGE=${CUDA_BASE_IMAGE}"
   --build-arg "VLLM_VERSION=${VLLM_VERSION}"
+  --build-arg "QWEN_MODEL_REVISION=${QWEN_MODEL_REVISION}"
   --build-arg "DSH_VERSION=${DSH_VERSION}"
   --build-arg "REAPER_VERSION=${REAPER_VERSION}"
   --build-arg "SURGE_XT_VERSION=${SURGE_XT_VERSION}"
