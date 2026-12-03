@@ -215,10 +215,10 @@ RUN mkdir -p /opt/REAPER /usr/local/lib/vst3 /opt/studio \
 RUN curl -fsSL "https://github.com/surge-synthesizer/releases-xt/releases/download/${SURGE_XT_VERSION}/surge-xt-linux-x64-${SURGE_XT_VERSION}.deb" -o /tmp/surge.deb \
     && echo "${SURGE_XT_SHA256}  /tmp/surge.deb" | sha256sum -c - \
     && apt-get update && apt-get install -y --no-install-recommends /tmp/surge.deb \
-    && surge_bundle="$(find /usr/lib/vst3 -maxdepth 1 -type d -iname '*surge*.vst3' -print -quit)" \
-    && test -n "${surge_bundle}" \
+    && surge_bundle='/usr/lib/vst3/Surge XT.vst3' \
+    && test -d "${surge_bundle}" \
     && test -n "$(find "${surge_bundle}" -type f -name '*.so' -print -quit)" \
-    && cp -a "${surge_bundle}" /usr/local/lib/vst3/SurgeXT.vst3 \
+    && cp -a "${surge_bundle}" /usr/local/lib/vst3/ \
     && rm -rf /tmp/surge.deb /var/lib/apt/lists/*
 
 # Install pinned public LSP and Airwindows releases. Archive hashes are observed
