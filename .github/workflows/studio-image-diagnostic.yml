@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SOURCE_SHA: 8226676d9fb0a43eec1319b3e27ee164de379fca
+      SOURCE_SHA: 9c6dffcec953ba58e305ff8d09199305738cb544
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8226676d9fb0a43eec1319b3e27ee164de379fca
+          ref: 9c6dffcec953ba58e305ff8d09199305738cb544
           persist-credentials: false
       - name: Build the isolated analysis layer on Linux
         run: |
@@ -64,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: dcf86492889498b4e3310fd261abd6319829fc02
+          ref: 9c6dffcec953ba58e305ff8d09199305738cb544
           persist-credentials: false
       - name: Build the public studio plugins and load them in REAPER
         run: |
@@ -72,3 +72,18 @@ jobs:
           docker build --progress=plain --file pod/Dockerfile --target studio-plugins --tag wfdj-studio-plugins .
           docker image inspect wfdj-studio-plugins --format '{{.Id}} {{.Size}}'
           docker run --rm --network none --entrypoint /bin/bash wfdj-studio-plugins /opt/wfdj/tools/probe-reaper-vst3.sh
+  mir-layer:
+    if: ${{ contains(github.event.head_commit.message, '[mir-only]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9c6dffcec953ba58e305ff8d09199305738cb544
+          persist-credentials: false
+      - name: Install and probe the separate Linux MIR environment
+        run: |
+          git rev-parse HEAD
+          docker build --progress=plain --file pod/Dockerfile --target mir-builder --tag wfdj-mir-probe .
+          docker image inspect wfdj-mir-probe --format '{{.Id}} {{.Size}}'
+          docker run --rm --network none --entrypoint /opt/wfdj/mir/bin/python wfdj-mir-probe -c 'import audio_separator, demucs, whisperx; print("MIR imports passed")'
