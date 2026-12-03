@@ -3,7 +3,7 @@
 
 - **Topic ID:** `KB-28` (`NB-06 — Genre Blueprints (House, Dubstep, Riddim, Mashup)`)
 - **ChatGPT Report:** `docs/knowledge-base/KB-28-genre-open-format-mashups.chatgpt.md` (`https://chatgpt.com/c/6b10c23e-055c-83ea-b857-97bf07885b2b`)
-- **Gemini Report:** `docs/knowledge-base/KB-28-genre-open-format-mashups.gemini.md` *(queued for Gemini reset)*
+- **Gemini Report:** `docs/knowledge-base/KB-28-genre-open-format-mashups.gemini.md` (https://docs.google.com/document/d/1puuk3L6K4yPrzzYa96O7pOt2sLfVtrdjuCjzva7wwx8/edit)
 
 ---
 
@@ -46,6 +46,46 @@
 
 ---
 
-## Gemini Deep Research Sources
+## Gemini Deep Research Sources (41)
 
-*(Queued for Gemini Deep Research reset.)*
+- [https\://app.bpmsupreme.com/d/artist/knock2](https://app.bpmsupreme.com/d/artist/knock2)
+- [https\://scholar.colorado.edu/downloads/6w924d36r](https://scholar.colorado.edu/downloads/6w924d36r)
+- [https\://note.com/lyrical/n/n1e6a444caf4d?hl=en](https://note.com/lyrical/n/n1e6a444caf4d?hl=en)
+- [https\://digitaldjpool.com/blog/harmonic-mixing-camelot-wheel/](https://digitaldjpool.com/blog/harmonic-mixing-camelot-wheel/)
+- [https\://www\.researchgate.net/publication/49739517\_Anatomically\_distinct\_dopamine\_release\_during\_anticipation\_and\_experience\_of\_peak\_emotion\_to\_music](https://www.researchgate.net/publication/49739517_Anatomically_distinct_dopamine_release_during_anticipation_and_experience_of_peak_emotion_to_music)
+- [https\://kar.kent.ac.uk/106400/2/Building%20the%20anticipation\_Javadi\_AAM.pdf](https://kar.kent.ac.uk/106400/2/Building%20the%20anticipation_Javadi_AAM.pdf)
+- [https\://pubmed.ncbi.nlm.nih.gov/20515227/](https://pubmed.ncbi.nlm.nih.gov/20515227/)
+- [https\://www\.semanticscholar.org/paper/Neural-responses-to-nostalgia-evoking-music-modeled-Barrett-Janata/94399392528a2c6febf9aaf4764e56347467f9df](https://www.semanticscholar.org/paper/Neural-responses-to-nostalgia-evoking-music-modeled-Barrett-Janata/94399392528a2c6febf9aaf4764e56347467f9df)
+- [https\://academic.oup.com/scan/article/17/12/1131/6585517](https://academic.oup.com/scan/article/17/12/1131/6585517)
+- [https\://www\.cambridge.org/core/books/cambridge-handbook-of-human-affective-neuroscience/music-emotion-and-reward/2744ECECC299D257B448FA743B601951](https://www.cambridge.org/core/books/cambridge-handbook-of-human-affective-neuroscience/music-emotion-and-reward/2744ECECC299D257B448FA743B601951)
+- [https\://sites.evergreen.edu/natureofmusic/wp-content/uploads/sites/105/2015/09/Sweet-Anticipationpdf.pdf](https://sites.evergreen.edu/natureofmusic/wp-content/uploads/sites/105/2015/09/Sweet-Anticipationpdf.pdf)
+- [https\://fhssjournal.org/index.php/ojs/article/download/641/588/1137](https://fhssjournal.org/index.php/ojs/article/download/641/588/1137)
+- [https\://www\.zlab.mcgill.ca/publications/docs/Science-2013-Salimpoor-216-9.pdf](https://www.zlab.mcgill.ca/publications/docs/Science-2013-Salimpoor-216-9.pdf)
+- [https\://www\.researchgate.net/publication/236615230\_Toward\_a\_Neural\_Chronometry\_for\_the\_Aesthetic\_Experience\_of\_Music](https://www.researchgate.net/publication/236615230_Toward_a_Neural_Chronometry_for_the_Aesthetic_Experience_of_Music)
+- [https\://www\.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2026.1881467/pdf](https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2026.1881467/pdf)
+- [https\://mixmasterpro.io/guides/stem-separation-quality](https://mixmasterpro.io/guides/stem-separation-quality)
+- [https\://stemsplitter.github.io/research/model-comparison/](https://stemsplitter.github.io/research/model-comparison/)
+- [https\://mubert.com/blog/isolate-vocals-from-song-clean-acapella](https://mubert.com/blog/isolate-vocals-from-song-clean-acapella)
+- [https\://dev.to/stevecase430/pick-the-right-htdemucs-model-in-python-query-800-musdb18-hq-scores-on-hugging-face-2026-1a47](https://dev.to/stevecase430/pick-the-right-htdemucs-model-in-python-query-800-musdb18-hq-scores-on-hugging-face-2026-1a47)
+- [https\://stemsplitter.github.io/research/](https://stemsplitter.github.io/research/)
+- [https\://github.com/facebookresearch/demucs](https://github.com/facebookresearch/demucs)
+- [https\://huggingface.co/StemSplitio/htdemucs-ft-pytorch](https://huggingface.co/StemSplitio/htdemucs-ft-pytorch)
+- [https\://products.zplane.de/blog/best-formant-shifting-plugins](https://products.zplane.de/blog/best-formant-shifting-plugins)
+- [https\://dreyandersson.com/music-production-terms/time-stretching/](https://dreyandersson.com/music-production-terms/time-stretching/)
+- [https\://products.zplane.de/products/elastiquepitch](https://products.zplane.de/products/elastiquepitch)
+- [https\://d1aeri3ty3izns.cloudfront.net/media/94/940160/download\_940160.pdf](https://d1aeri3ty3izns.cloudfront.net/media/94/940160/download_940160.pdf)
+- [https\://licensing.zplane.de/technology/elastique](https://licensing.zplane.de/technology/elastique)
+- [https\://products.zplane.de/support/elastique-pitch-v2](https://products.zplane.de/support/elastique-pitch-v2)
+- [https\://www\.bhphotovideo.com/c/product/890824-REG/zplane\_11\_31119\_elastique\_pitch\_pitch.html](https://www.bhphotovideo.com/c/product/890824-REG/zplane_11_31119_elastique_pitch_pitch.html)
+- [https\://huggingface.co/StemSplitio/htdemucs-ft-onnx](https://huggingface.co/StemSplitio/htdemucs-ft-onnx)
+- [https\://products.zplane.de/products/elastique-aax](https://products.zplane.de/products/elastique-aax)
+- [https\://vibesdj.io/learn/techniques/camelot-wheel](https://vibesdj.io/learn/techniques/camelot-wheel)
+- [https\://edm-ghost-production.com/dj-knowledge-base/harmonic-mixing-camelot-wheel](https://edm-ghost-production.com/dj-knowledge-base/harmonic-mixing-camelot-wheel)
+- [https\://www\.setflow.app/blog/energy-boost-mixing-camelot-wheel](https://www.setflow.app/blog/energy-boost-mixing-camelot-wheel)
+- [https\://echoforte.com/resources/how-loud-should-a-club-master-be](https://echoforte.com/resources/how-loud-should-a-club-master-be)
+- [https\://www\.mixify.studio/lufs-guide](https://www.mixify.studio/lufs-guide)
+- [https\://mixedinkey.com/camelot-wheel/](https://mixedinkey.com/camelot-wheel/)
+- [https\://www\.reddit.com/r/Beatmatch/comments/1q1pbo/the\_rules\_of\_harmonic\_mixing/](https://www.reddit.com/r/Beatmatch/comments/1q1pbo/the_rules_of_harmonic_mixing/)
+- [https\://www\.reddit.com/r/audioengineering/comments/143rm6q/exceeding\_0\_dbtp/](https://www.reddit.com/r/audioengineering/comments/143rm6q/exceeding_0_dbtp/)
+- [https\://beatport-downloader.com/blog/true-peak-limiting-intersample-clipping-club-sound-systems](https://beatport-downloader.com/blog/true-peak-limiting-intersample-clipping-club-sound-systems)
+- [https\://theghostproduction.com/festival-edm-tools-bigger-drops/](https://theghostproduction.com/festival-edm-tools-bigger-drops/)
