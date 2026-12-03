@@ -2,11 +2,10 @@ import hashlib
 import importlib.util
 import io
 import os
-from pathlib import Path
 import tarfile
+from pathlib import Path
 
 import pytest
-
 
 spec = importlib.util.spec_from_file_location("private_vital", Path(__file__).parents[1] / "tools/install_private_vital.py")
 module = importlib.util.module_from_spec(spec)
