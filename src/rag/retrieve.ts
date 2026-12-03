@@ -688,8 +688,10 @@ export const e9DatasetEntrySchema = z.object({
 
 export type E9DatasetEntry = z.infer<typeof e9DatasetEntrySchema>;
 
+export type E9RetrievalInput = Omit<E9DatasetEntry, 'relevant_asset_ids' | 'notes'>;
+
 export type E9RetrieverFn = (
-  entry: E9DatasetEntry,
+  entry: E9RetrievalInput,
 ) => Promise<readonly string[]> | readonly string[];
 
 export interface E9EntryResult {
@@ -764,7 +766,8 @@ export async function evaluateE9Recall(
   let rrSum = 0;
 
   for (const entry of parsedEntries) {
-    const rawRetrieved = await retrieverFn(entry);
+    const { relevant_asset_ids: _labels, notes: _notes, ...retrievalInput } = entry;
+    const rawRetrieved = await retrieverFn(retrievalInput);
     // Deduplicate while preserving rank order, then slice to top-k.
     const seen = new Set<string>();
     const topK: string[] = [];

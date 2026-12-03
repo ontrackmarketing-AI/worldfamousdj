@@ -1,0 +1,128 @@
+[
+  {
+    "id": "20000000-0000-4000-8000-000000000001",
+    "feature": 1,
+    "description": "brisk wobble bass",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000002",
+    "feature": 2,
+    "description": "dark halftime drums",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000003",
+    "feature": 3,
+    "description": "bright chopped vocal",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000004",
+    "feature": 4,
+    "description": "metallic bass stabs",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000005",
+    "feature": 5,
+    "description": "rolling tech percussion",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000006",
+    "feature": 6,
+    "description": "sub bass riser",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000007",
+    "feature": 7,
+    "description": "grime vocal phrase",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000008",
+    "feature": 8,
+    "description": "wide synth hook",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000009",
+    "feature": 9,
+    "description": "syncopated breakbeat",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000010",
+    "feature": 10,
+    "description": "distorted growl",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000011",
+    "feature": 11,
+    "description": "syncopated club kick",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000012",
+    "feature": 12,
+    "description": "ragga vocal chop",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000013",
+    "feature": 13,
+    "description": "hollow riddim bass",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000014",
+    "feature": 14,
+    "description": "uplifting piano hook",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000015",
+    "feature": 15,
+    "description": "acid bass phrase",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000016",
+    "feature": 16,
+    "description": "glitch percussion fill",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000017",
+    "feature": 17,
+    "description": "melodic future bass",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000018",
+    "feature": 18,
+    "description": "warehouse kick loop",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000019",
+    "feature": 19,
+    "description": "pitch bend growl",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000020",
+    "feature": 20,
+    "description": "clipped vocal shout",
+    "commercial_track": "commercial_clear"
+  },
+  {
+    "id": "20000000-0000-4000-8000-000000000099",
+    "feature": 2,
+    "description": "clearance negative: dark halftime drums",
+    "commercial_track": "research_only"
+  }
+]
