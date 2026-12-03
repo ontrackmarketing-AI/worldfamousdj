@@ -36,6 +36,8 @@ src = src.replace('base = pathlib.Path(__file__).resolve().parents[1] / "assets"
 src = src.replace('patch = root / "patch.yml"', 'patch = pathlib.Path("/etc/wfdj/dsh-candidate.patch.yml")')
 start, end = src.index('cmd = ['), src.index('\ntry:\n', src.index('cmd = ['))
 src = src[:start] + 'cmd = ["sudo", "-n", "-u", "studio", "--", "/usr/local/bin/wfdj-dsh"]\n' + src[end:]
+negative = '''\n    # Break only the MCP command and rerun the same production wrapper as studio.\n    with patch.open("a") as f:\n        f.write("\\n- id: mcp-reaper\\n  config:\\n    command: /nonexistent/wfdj-mcp-fixture\\n    args: []\\n    failOnStartupError: true\\n")\n    failed = subprocess.run(cmd, env=env, input="fixture task", capture_output=True, text=True, timeout=120)\n    assert "fixture-key" not in failed.stdout + failed.stderr\n    assert failed.returncode != 0 or "did not activate" in failed.stderr or "tool synchronization failed" in failed.stderr\n    print("negative MCP activation is visible to worker: PASS", "exit", failed.returncode)\n'''
+src = src.replace('\nexcept subprocess.TimeoutExpired as exc:', negative + '\nexcept subprocess.TimeoutExpired as exc:')
 Path('/tmp/real-wrapper-fixture.py').write_text(src)
 PY
 python /tmp/real-wrapper-fixture.py
