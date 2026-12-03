@@ -6,10 +6,14 @@ import { createExportDatasetHandler } from '../../src/learning/export-dataset.js
 import { createLogger, MemoryMediaStore } from '../../src/shared/index.js';
 const url = process.env.EXPORT_FIXTURE_DATABASE_URL;
 if (!url || new URL(url).pathname !== '/wfdj_export_fixture' || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw Error('Use disposable local wfdj_export_fixture');
+const appUrl = process.env.EXPORT_FIXTURE_APP_URL;
+if (!appUrl || new URL(appUrl).pathname !== '/wfdj_export_fixture' || !['localhost', '127.0.0.1'].includes(new URL(appUrl).hostname) || new URL(appUrl).username !== 'wfdj_app') throw Error('Use wfdj_app on disposable local wfdj_export_fixture');
 const pool = new pg.Pool({connectionString:url});
+const app = new pg.Pool({connectionString:appUrl});
 const media = new MemoryMediaStore();
 const sha = (content: Buffer | string) => createHash('sha256').update(content).digest('hex');
 try {
+  assert.equal((await app.query('SELECT current_user AS role')).rows[0].role, 'wfdj_app');
   const existing = await pool.query('SELECT count(*)::int AS n FROM dataset_exports');
   assert.equal(existing.rows[0].n, 0, 'fixture database must be fresh');
   const plan = randomUUID();
@@ -26,7 +30,7 @@ try {
     await pool.query("INSERT INTO library_assets(song_id,label,actor_type,actor_id,storage_uri) VALUES ($1,$2::text,$2::text::actor_type,$2::text,$3)",[song,actor,`r2://fixture/${actor}.wav`]);
   }
   await pool.query("INSERT INTO lessons(statement,status,confidence) VALUES ('fixture lesson','candidate',0.5)");
-  const handler = createExportDatasetHandler({pool,mediaStore:media,logger:createLogger('export-fixture',{level:'error'}),now:()=>new Date('2026-12-03T18:00:00Z'),gitRevision:'fixture',createdBy:'fixture'});
+  const handler = createExportDatasetHandler({pool:app,mediaStore:media,logger:createLogger('export-fixture',{level:'error'}),now:()=>new Date('2026-12-03T18:00:00Z'),gitRevision:'fixture',createdBy:'fixture'});
   const result = await handler({job:{payload:{version:'1.2.3'}},progress:async()=>{}} as never) as any;
   assert.equal(result.versionLabel,'v1.2.3');
   const manifest = JSON.parse((await media.get(result.manifestUri)).toString('utf8'));
@@ -49,4 +53,4 @@ try {
   const db = await pool.query('SELECT checksum FROM dataset_exports WHERE id=$1',[result.exportId]);
   assert.equal(db.rows[0]?.checksum,result.checksum);
   console.log(JSON.stringify({exportId:result.exportId,checksum:result.checksum,rowCounts:result.rowCounts,media:'in-memory',database:'isolated PostgreSQL'}));
-} finally { await pool.end(); }
+} finally { await Promise.all([pool.end(),app.end()]); }
