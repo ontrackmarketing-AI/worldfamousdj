@@ -44,6 +44,11 @@ def test_trial_claim_fences_unrelated_missing_mismatched_and_replayed_jobs(tmp_p
     assert db.claim_next_job("trial", session, 120, trial_target_job_id=None) is None
     assert db.claim_next_job("trial", session, 120, trial_target_job_id=old) is None
     assert db.claim_next_job("trial", session, 120, allow_deconstruct=False, trial_target_job_id=target) is None
+    with psycopg.connect(URL) as conn:
+        conn.execute("UPDATE gpu_sessions SET hard_cap_at=started_at-interval '1 second' WHERE id=%s", (session,))
+    assert db.claim_next_job("trial", session, 120, trial_target_job_id=target) is None
+    with psycopg.connect(URL) as conn:
+        conn.execute("UPDATE gpu_sessions SET hard_cap_at=started_at+interval '30 minutes' WHERE id=%s", (session,))
     with ThreadPoolExecutor(max_workers=2) as pool:
         claims = list(pool.map(lambda worker: database().claim_next_job(worker, session, 120,
                               trial_target_job_id=target), ("trial-a", "trial-b")))

@@ -275,6 +275,7 @@ class PostgresPodDatabase:
                                   AND NOT EXISTS (SELECT 1 FROM gpu_sessions reserved
                                     WHERE reserved.trial_target_job_id = jobs.id))
                                 OR (s.trial_target_job_id = jobs.id AND s.trial_target_job_id::text = %s::text
+                                  AND s.hard_cap_at > now()
                                   AND jobs.job_type = 'deconstruct_track' AND jobs.attempts = 0)
                               )
                          )
