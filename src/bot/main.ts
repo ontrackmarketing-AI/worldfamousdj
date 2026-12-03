@@ -31,7 +31,7 @@ import {
 } from './card-updater.js';
 import { registerBotCommands, type CommandSlackClient } from './commands.js';
 
-const { App } = bolt;
+const { App, SocketModeReceiver } = bolt;
 
 export type BotSocketState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'stub';
 
@@ -81,9 +81,13 @@ export async function startBot(env: NodeJS.ProcessEnv = process.env): Promise<Bo
   let cardUpdater: CardUpdater | null = null;
 
   if (!config.WFDJ_STUB) {
+    const receiver = new SocketModeReceiver({ appToken: config.SLACK_APP_TOKEN });
+    receiver.client.on('connected', () => { socketState = 'connected'; });
+    receiver.client.on('reconnecting', () => { socketState = 'reconnecting'; });
+    receiver.client.on('disconnected', () => { socketState = 'disconnected'; });
     app = new App({
       token: config.SLACK_BOT_TOKEN,
-      appToken: config.SLACK_APP_TOKEN,
+      receiver,
       socketMode: true,
     });
 
@@ -149,7 +153,6 @@ export async function startBot(env: NodeJS.ProcessEnv = process.env): Promise<Bo
   if (app && !config.WFDJ_STUB) {
     // Strictly Socket Mode: call `app.start()` with ZERO port argument (§10.7).
     await app.start();
-    socketState = 'connected';
     logger.info('wfdj_bot_started', { mode: 'socket_mode', teamId: config.SLACK_TEAM_ID });
   } else {
     logger.info('wfdj_bot_started_stub', { mode: 'stub', teamId: config.SLACK_TEAM_ID });
