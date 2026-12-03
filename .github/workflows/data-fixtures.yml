@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
-      CANDIDATE_SHA: 8226676d9fb0a43eec1319b3e27ee164de379fca
+      CANDIDATE_SHA: dcf86492889498b4e3310fd261abd6319829fc02
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -46,17 +46,18 @@ jobs:
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           npm ci
           bash ../scripts/ci-data-fixtures.sh
-          for db in wfdj_export_fixture wfdj_legal_fixture; do
+          for db in wfdj_export_fixture wfdj_legal_fixture wfdj_stats_fixture; do
             createdb -h 127.0.0.1 -U postgres "$db"
             DATABASE_URL_DIRECT="postgresql://postgres:${PGPASSWORD}@127.0.0.1:5432/$db" npm run db:migrate
           done
           EXPORT_FIXTURE_DATABASE_URL="postgresql://postgres:${PGPASSWORD}@127.0.0.1:5432/wfdj_export_fixture" npx tsx tests/learning/export-real.ts
           LEGAL_FIXTURE_DATABASE_URL="postgresql://postgres:${PGPASSWORD}@127.0.0.1:5432/wfdj_legal_fixture" node --import tsx --test tests/packaging/legal-handler-pg.test.ts
+          STATS_FIXTURE_DATABASE_URL="postgresql://postgres:${PGPASSWORD}@127.0.0.1:5432/wfdj_stats_fixture" npx tsx tests/learning/stats-clock-real.ts
   dsh-wrapper:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      CANDIDATE_SHA: 8226676d9fb0a43eec1319b3e27ee164de379fca
+      CANDIDATE_SHA: dcf86492889498b4e3310fd261abd6319829fc02
     steps:
       - uses: actions/checkout@v4
         with:
