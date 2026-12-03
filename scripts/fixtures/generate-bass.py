@@ -16,7 +16,7 @@ if len(sys.argv) != 2:
     raise SystemExit("Usage: python scripts/fixtures/generate-bass.py OUTPUT_DIRECTORY")
 out = pathlib.Path(sys.argv[1]).resolve()
 out.mkdir(parents=True, exist_ok=True)
-rate, seconds, bpm = 22050, 64, 126
+rate, seconds, bpm = 44100, 64, 126
 beat = 60 / bpm
 names = ("drums", "bass", "lead", "mix")
 writers = {}
