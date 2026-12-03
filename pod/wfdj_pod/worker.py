@@ -415,6 +415,12 @@ class PodWorker:
         try:
             if job_type == "deconstruct_track":
                 t0 = time.monotonic()
+                if hasattr(self.db, "resolve_deconstruct_transfer"):
+                    capabilities = self.db.resolve_deconstruct_transfer(
+                        job_id, self.config.worker_id, self.config.wfdj_session_id,
+                        self.config.worker_lease_ttl_sec,
+                    )
+                    job = {**job, "payload": {**job["payload"], **capabilities}}
                 run_deconstruct_job(
                     job=job,
                     db=self.db,

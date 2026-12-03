@@ -590,6 +590,7 @@ def run_deconstruct_job(
     slice_only = bool(payload.get("slice_only", False))
     upload_urls: dict[str, str] = dict(payload.get("upload_urls") or {})
     verify_urls: dict[str, str] = dict(payload.get("upload_verify_urls") or {})
+    output_uris: dict[str, str] = dict(payload.get("output_uris") or {})
 
     stage_runner = runner or DeconstructStageRunner()
     dx_dir = work_root / "dx" / song_id
@@ -621,6 +622,8 @@ def run_deconstruct_job(
         if not put_url or not get_url:
             raise RuntimeError(f"Missing upload or verification capability for {key}")
         uploaded = media.upload_file(put_url, path, uri, content_type="audio/flac")
+        if uploaded.num_bytes <= 0:
+            raise RuntimeError(f"Empty uploaded object for {key}")
         verify_path = dx_dir / f".verify_{path.name}"
         try:
             downloaded = media.download_verified(
@@ -747,7 +750,9 @@ def run_deconstruct_job(
         for stem_type in ("vocals", "instrumental", "drums", "bass", "other"):
             flac_path = dx_dir / f"{stem_type}.flac"
             stage_runner.encode_flac(stem_paths[stem_type], flac_path)
-            storage_uri = f"r2://wfdj-media/media/stems/{song_id}/{stem_type}.flac"
+            storage_uri = output_uris.get(f"stem:{stem_type}")
+            if not storage_uri:
+                raise RuntimeError(f"Missing output URI for stem:{stem_type}")
             digest, num_bytes = _upload_verified(f"stem:{stem_type}", storage_uri, flac_path)
             stems_rows.append(
                 {
@@ -807,7 +812,9 @@ def run_deconstruct_job(
         slice_flac = dx_dir / f"slice_{asset_id}.flac"
         stage_runner.slice_to_flac(src_path, slice_flac, s_start, s_end)
 
-        slice_uri = f"r2://wfdj-media/media/slices/{asset_id}.flac"
+        slice_uri = output_uris.get(f"slice:{asset_id}")
+        if not slice_uri:
+            raise RuntimeError(f"Missing output URI for slice:{asset_id}")
         s_sha, s_bytes = _upload_verified(f"slice:{asset_id}", slice_uri, slice_flac)
 
         media_rows.append(
@@ -832,7 +839,9 @@ def run_deconstruct_job(
             )
             inst_flac = dx_dir / f"slice_{asset_id}_inst.flac"
             stage_runner.slice_to_flac(comp_src_path, inst_flac, s_start, s_end)
-            inst_uri = f"r2://wfdj-media/media/slices/{asset_id}_inst.flac"
+            inst_uri = output_uris.get(f"slice_inst:{asset_id}")
+            if not inst_uri:
+                raise RuntimeError(f"Missing output URI for slice_inst:{asset_id}")
             i_sha, i_bytes = _upload_verified(f"slice_inst:{asset_id}", inst_uri, inst_flac)
             media_rows.append(
                 {
