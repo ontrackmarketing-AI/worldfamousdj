@@ -218,8 +218,10 @@ fi
 # Working dir permissions
 chown -R studio:studio /workspace/cache /workspace/hf 2>/dev/null || true
 chmod 0755 /workspace/studio /workspace/studio/logs "/workspace/studio/logs/${SESSION_ID}"
-chown root:wfdjsvc /workspace/studio/projects /workspace/studio/renders /workspace/studio/scratch
-chmod 0775 /workspace/studio/projects /workspace/studio/renders /workspace/studio/scratch
+chown root:wfdjsvc /workspace/studio/projects /workspace/studio/scratch
+chmod 0775 /workspace/studio/projects /workspace/studio/scratch
+chown root:wfdj-render /workspace/studio/renders
+chmod 2770 /workspace/studio/renders
 
 # Lock /studio/scratch/bridge strictly to wfdjsvc:reaperd (0770) — studio CANNOT read it (§4.4)
 chown -R wfdjsvc:reaperd /workspace/studio/scratch/bridge

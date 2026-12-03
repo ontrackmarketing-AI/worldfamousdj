@@ -306,13 +306,19 @@ function DISPATCH.project_open_template(args)
   end
   if not tpl:match("%.rpp$") then tpl = tpl .. ".rpp" end
   local full_path = TEMPLATES_DIR .. "/" .. tpl
-  reaper.Main_openProject("noprompt:" .. full_path)
+  reaper.Main_openProject("noprompt:template:" .. full_path)
   reaper.GetSetProjectInfo(0, "RENDER_TAILFLAG", 0, true)
   return { template = tpl, bpm = reaper.Master_GetTempo() }
 end
 
-function DISPATCH.project_save()
-  reaper.Main_SaveProject(0, false)
+function DISPATCH.project_save(args)
+  if args.path then
+    reaper.Main_SaveProjectEx(0, args.path, 8)
+  else
+    local _, current_path = reaper.EnumProjects(-1)
+    if not current_path or current_path == "" then error("save requires a generation project path") end
+    reaper.Main_SaveProject(0, false)
+  end
   local _, proj_path = reaper.EnumProjects(-1)
   return { saved = true, project_path = proj_path or "" }
 end
@@ -714,12 +720,17 @@ local function configure_and_render(args, stems_mode)
   reaper.GetSetProjectInfo(0, "RENDER_STARTPOS", start_sec, true)
   reaper.GetSetProjectInfo(0, "RENDER_ENDPOS", end_sec, true)
   reaper.GetSetProjectInfo(0, "RENDER_SRATE", 44100, true)
-  reaper.GetSetProjectInfo(0, "RENDER_SETTINGS", stems_mode and 3 or 0, true)
+  reaper.GetSetProjectInfo(0, "RENDER_SETTINGS", stems_mode and 2 or 0, true)
   if args.output_dir then
     reaper.GetSetProjectInfo_String(0, "RENDER_FILE", tostring(args.output_dir), true)
   end
-  if args.output_pattern then
-    reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", tostring(args.output_pattern), true)
+  local pattern = tostring(args.output_pattern or (stems_mode and "stem" or "premaster"))
+  reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", stems_mode and (pattern .. "_$track") or pattern, true)
+  if stems_mode then
+    for i = 0, reaper.CountTracks(0) - 1 do
+      local tr = reaper.GetTrack(0, i)
+      reaper.SetTrackSelected(tr, reaper.CountTrackMediaItems(tr) > 0 and reaper.GetMediaTrackInfo_Value(tr, "B_MUTE") ~= 1)
+    end
   end
   reaper.Main_OnCommand(41824, 0) -- File: Render project, using the most recent render settings
   return {

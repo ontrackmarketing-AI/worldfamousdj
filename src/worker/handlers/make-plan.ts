@@ -156,6 +156,7 @@ export interface ContractMakePlanOwned {
   owned_element_version_id: string;
   stem_uri: string | null;
   stem_download_url: string | null;
+  stem_sha256?: string | null;
   midi_uri: string | null;
   midi_download_url: string | null;
   patch_spec: Record<string, unknown> | null;
@@ -1668,10 +1669,10 @@ export async function runMakePlan(
   let explicitBpm: number | null;
   let explicitCamelot: string | null;
   let explicitBars: number | null;
-  let keptAssets: HydratedAssetCandidate[];
-  let lessons: RetrievedLesson[];
-  let playbookCodes: string[];
-  let genreCard: RetrievedGenreCard | null;
+  let keptAssets: HydratedAssetCandidate[] = [];
+  let lessons: RetrievedLesson[] = [];
+  let playbookCodes: string[] = [];
+  let genreCard: RetrievedGenreCard | null = null;
   let jevDegraded = false;
   let answerableProb: number | null = null;
 
@@ -1741,8 +1742,8 @@ export async function runMakePlan(
     explicitBpm = saved.explicitBpm ?? null;
     explicitCamelot = saved.explicitCamelot ?? null;
     explicitBars = saved.explicitBars ?? null;
-    keptAssets = Array.isArray(saved.keptAssets) ? saved.keptAssets : [];
-    if (keptAssets.length === 0) {
+    keptAssets = workflow !== 'sound_edit' && Array.isArray(saved.keptAssets) ? saved.keptAssets : [];
+    if (workflow !== 'sound_edit' && keptAssets.length === 0) {
       const msg = 'The saved planning session has no usable assets. Hydrate tracks and start a new plan.';
       await notifyCard(`:warning: ${msg}`);
       return { ok: false, status: 'guard_blocked', guard: 'resume_empty_assets', planning_session_id: existing.id, reason: msg };
@@ -1797,284 +1798,292 @@ export async function runMakePlan(
     explicitCamelot = inferred.explicitCamelot;
     explicitBars = inferred.explicitBars;
 
+    if (workflow === 'sound_edit' && (!ownedId || parsed.pinnedSongIds.length || parsed.pinnedAssetIds.length)) {
+      const reason = 'Sound Edit requires an explicit owned element and accepts no borrowed song or asset pins.';
+      await notifyCard(`:warning: ${reason}`);
+      return { ok: false, status: 'guard_blocked', guard: 'sound_edit_source', reason };
+    }
+
     // =======================================================================
     // STEP 3: Hybrid RAG Assets + Knowledge retrieval + Pinning
     // =======================================================================
-    await ctx.progress('step3_hybrid_rag');
+    if (workflow !== 'sound_edit') {
+      await ctx.progress('step3_hybrid_rag');
 
-    // Verify pinned songs/assets first so invalid flags fail fast with actionable error.
-    const pinnedRes = await loadAndVerifyPinnedAssets(
-      deps.pool,
-      parsed.pinnedSongIds,
-      parsed.pinnedAssetIds,
-      gear,
-      softRules,
-    );
-    if (!pinnedRes.ok) {
-      await notifyCard(`:warning: ${pinnedRes.error}`);
-      return {
-        ok: false,
-        status: 'guard_blocked',
-        guard: 'pinned_ineligible',
-        reason: pinnedRes.error,
-      };
-    }
-
-    // Embed brief ONCE outside any DB transaction (§7.2).
-    const queryVector = await deps.gemini.embedText(brief, GEMINI_QUERY_TASK_PREFIX);
-
-    const allowedCamelots = explicitCamelot
-      ? resolveCompatibleCamelots(explicitCamelot, softRules.maxPitchSemitones)
-      : null;
-
-    const [assetHits, knowledge] = await Promise.all([
-      retrieveAssets(deps.pool, {
-        brief,
-        queryVector,
+      // Verify pinned songs/assets first so invalid flags fail fast with actionable error.
+      const pinnedRes = await loadAndVerifyPinnedAssets(
+        deps.pool,
+        parsed.pinnedSongIds,
+        parsed.pinnedAssetIds,
         gear,
-        allowedCamelots,
-        k: deps.cfg.JEV_RERANK_CANDIDATES,
-        ragAudioLeg: deps.cfg.RAG_AUDIO_LEG,
-        efSearch: deps.cfg.RAG_EF_SEARCH,
-      }),
-      retrieveKnowledge(deps.pool, {
-        brief,
-        queryVector,
-        lane: targetLane,
-        genreSlug: targetGenreSlug,
-        efSearch: deps.cfg.RAG_EF_SEARCH,
-      }),
-    ]);
-
-    lessons = knowledge.lessons;
-    playbookCodes = knowledge.playbookCodes;
-    genreCard = knowledge.genreCard;
-
-    const hydratedHits = await hydrateRetrievedCandidates(deps.pool, assetHits);
-
-    // Filter out any Gear 1 denylisted artists & merge pinned assets at front (deduped).
-    const mergedCandidates: HydratedAssetCandidate[] = [];
-    const seenIds = new Set<string>();
-    for (const p of pinnedRes.assets) {
-      if (!seenIds.has(p.id)) {
-        seenIds.add(p.id);
-        mergedCandidates.push(p);
+        softRules,
+      );
+      if (!pinnedRes.ok) {
+        await notifyCard(`:warning: ${pinnedRes.error}`);
+        return {
+          ok: false,
+          status: 'guard_blocked',
+          guard: 'pinned_ineligible',
+          reason: pinnedRes.error,
+        };
       }
-    }
-    for (const h of hydratedHits) {
-      if (seenIds.has(h.id)) continue;
-      if (gear === 1 && matchesDenylist(h.artist, softRules.denylistArtists)) {
-        continue;
-      }
-      seenIds.add(h.id);
-      mergedCandidates.push(h);
-    }
 
-    // =======================================================================
-    // STEP 4: Sequential J1 Rerank -> J2 Answerability & Curator Override Gates
-    // =======================================================================
-    await ctx.progress('step4_jev_rerank_and_answerability');
+      // Embed brief ONCE outside any DB transaction (§7.2).
+      const queryVector = await deps.gemini.embedText(brief, GEMINI_QUERY_TASK_PREFIX);
 
-    const savePausedSession = async (
-      status: 'blocked_unanswerable' | 'awaiting_confirm',
-      assetsToSave: HydratedAssetCandidate[],
-      prob: number | null,
-      degraded: boolean,
-    ): Promise<void> => {
-      const savedContext: SavedPlanningSessionContext = {
-        brief,
-        gear,
-        workflow,
-        soundEdit: parsed.soundEdit,
-        ownedId,
-        targetLane,
-        targetGenreSlug,
-        explicitBpm,
-        explicitCamelot,
-        explicitBars,
-        keptAssets: assetsToSave,
-        lessons,
-        playbookCodes,
-        genreCard,
-        jevDegraded: degraded,
-        answerableProb: prob,
-      };
-      await deps.pool.query(
-        `INSERT INTO planning_sessions (
-           id, goal, actor_type, actor_id, status, job_id, brief_text, gear,
-           retrieved_asset_ids, retrieved_lesson_ids, answerable_prob, jev_degraded, context
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::uuid[], $10::uuid[], $11, $12, $13::jsonb)`,
-        [
-          planningSessionId,
+      const allowedCamelots = explicitCamelot
+        ? resolveCompatibleCamelots(explicitCamelot, softRules.maxPitchSemitones)
+        : null;
+
+      const [assetHits, knowledge] = await Promise.all([
+        retrieveAssets(deps.pool, {
           brief,
-          actor.actorType,
-          actor.actorId,
-          status,
-          ctx.job.id,
+          queryVector,
+          gear,
+          allowedCamelots,
+          k: deps.cfg.JEV_RERANK_CANDIDATES,
+          ragAudioLeg: deps.cfg.RAG_AUDIO_LEG,
+          efSearch: deps.cfg.RAG_EF_SEARCH,
+        }),
+        retrieveKnowledge(deps.pool, {
+          brief,
+          queryVector,
+          lane: targetLane,
+          genreSlug: targetGenreSlug,
+          efSearch: deps.cfg.RAG_EF_SEARCH,
+        }),
+      ]);
+
+      lessons = knowledge.lessons;
+      playbookCodes = knowledge.playbookCodes;
+      genreCard = knowledge.genreCard;
+
+      const hydratedHits = await hydrateRetrievedCandidates(deps.pool, assetHits);
+
+      // Filter out any Gear 1 denylisted artists & merge pinned assets at front (deduped).
+      const mergedCandidates: HydratedAssetCandidate[] = [];
+      const seenIds = new Set<string>();
+      for (const p of pinnedRes.assets) {
+        if (!seenIds.has(p.id)) {
+          seenIds.add(p.id);
+          mergedCandidates.push(p);
+        }
+      }
+      for (const h of hydratedHits) {
+        if (seenIds.has(h.id)) continue;
+        if (gear === 1 && matchesDenylist(h.artist, softRules.denylistArtists)) {
+          continue;
+        }
+        seenIds.add(h.id);
+        mergedCandidates.push(h);
+      }
+
+      // =======================================================================
+      // STEP 4: Sequential J1 Rerank -> J2 Answerability & Curator Override Gates
+      // =======================================================================
+      await ctx.progress('step4_jev_rerank_and_answerability');
+
+      const savePausedSession = async (
+        status: 'blocked_unanswerable' | 'awaiting_confirm',
+        assetsToSave: HydratedAssetCandidate[],
+        prob: number | null,
+        degraded: boolean,
+      ): Promise<void> => {
+        const savedContext: SavedPlanningSessionContext = {
           brief,
           gear,
-          assetsToSave.map((a) => a.id),
-          lessons.map((l) => l.id),
-          prob,
-          degraded,
-          JSON.stringify(savedContext),
-        ],
-      );
-    };
-
-    // Fewer than 3 eligible assets -> blocked_unanswerable (no GPU touched).
-    if (mergedCandidates.length < MIN_ELIGIBLE_ASSETS) {
-      const msg =
-        'The library has nothing usable for this brief. Hydrate more tracks or widen the brief.';
-      await savePausedSession('blocked_unanswerable', mergedCandidates, 0, false);
-      const blocks = buildMakeOverrideCardBlocks({
-        planningSessionId,
-        kind: 'unanswerable',
-        message: msg,
-        candidates: mergedCandidates,
-        answerableProb: 0,
-      });
-      // A session with zero candidates cannot become viable through an override.
-      await notifyCard(msg, mergedCandidates.length === 0 ? undefined : blocks);
-      return {
-        ok: false,
-        status: 'blocked_unanswerable',
-        planning_session_id: planningSessionId,
-        answerable_prob: 0,
-        jev_degraded: false,
-        reason: msg,
+          workflow,
+          soundEdit: parsed.soundEdit,
+          ownedId,
+          targetLane,
+          targetGenreSlug,
+          explicitBpm,
+          explicitCamelot,
+          explicitBars,
+          keptAssets: assetsToSave,
+          lessons,
+          playbookCodes,
+          genreCard,
+          jevDegraded: degraded,
+          answerableProb: prob,
+        };
+        await deps.pool.query(
+          `INSERT INTO planning_sessions (
+             id, goal, actor_type, actor_id, status, job_id, brief_text, gear,
+             retrieved_asset_ids, retrieved_lesson_ids, answerable_prob, jev_degraded, context
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::uuid[], $10::uuid[], $11, $12, $13::jsonb)`,
+          [
+            planningSessionId,
+            brief,
+            actor.actorType,
+            actor.actorId,
+            status,
+            ctx.job.id,
+            brief,
+            gear,
+            assetsToSave.map((a) => a.id),
+            lessons.map((l) => l.id),
+            prob,
+            degraded,
+            JSON.stringify(savedContext),
+          ],
+        );
       };
-    }
 
-    // Call 1: J1 Rerank
-    const j1 = await rerankAssetsJ1(
-      deps.jev,
-      brief,
-      {
-        bpm: explicitBpm ?? genreCard?.tempoBpmTypical ?? null,
-        camelot: explicitCamelot,
-        lane: targetLane,
-      },
-      mergedCandidates,
-      {
-        minRelevance: deps.cfg.JEV_MIN_RELEVANCE,
-        keep: deps.cfg.RAG_KEEP,
+      // Fewer than 3 eligible assets -> blocked_unanswerable (no GPU touched).
+      if (mergedCandidates.length < MIN_ELIGIBLE_ASSETS) {
+        const msg =
+          'The library has nothing usable for this brief. Hydrate more tracks or widen the brief.';
+        await savePausedSession('blocked_unanswerable', mergedCandidates, 0, false);
+        const blocks = buildMakeOverrideCardBlocks({
+          planningSessionId,
+          kind: 'unanswerable',
+          message: msg,
+          candidates: mergedCandidates,
+          answerableProb: 0,
+        });
+        // A session with zero candidates cannot become viable through an override.
+        await notifyCard(msg, mergedCandidates.length === 0 ? undefined : blocks);
+        return {
+          ok: false,
+          status: 'blocked_unanswerable',
+          planning_session_id: planningSessionId,
+          answerable_prob: 0,
+          jev_degraded: false,
+          reason: msg,
+        };
+      }
+
+      // Call 1: J1 Rerank
+      const j1 = await rerankAssetsJ1(
+        deps.jev,
+        brief,
+        {
+          bpm: explicitBpm ?? genreCard?.tempoBpmTypical ?? null,
+          camelot: explicitCamelot,
+          lane: targetLane,
+        },
+        mergedCandidates,
+        {
+          minRelevance: deps.cfg.JEV_MIN_RELEVANCE,
+          keep: deps.cfg.RAG_KEEP,
+          db: deps.pool,
+          planningSessionId,
+          jobId: ctx.job.id,
+          actorType: actor.actorType,
+          actorId: actor.actorId,
+          signal: ctx.signal,
+        },
+      );
+
+      if (j1.jevDegraded) {
+        const rrfTop = j1.kept.map((k) => k.candidate);
+        const msg = 'Jev is down. Run with unranked retrieval?';
+        await savePausedSession('awaiting_confirm', rrfTop, null, true);
+        const blocks = buildMakeOverrideCardBlocks({
+          planningSessionId,
+          kind: 'jev_degraded',
+          message: msg,
+          candidates: rrfTop,
+        });
+        await notifyCard(msg, blocks);
+        return {
+          ok: false,
+          status: 'awaiting_confirm',
+          planning_session_id: planningSessionId,
+          jev_degraded: true,
+          reason: msg,
+        };
+      }
+
+      // Merge pinned assets with J1 kept assets (cap at RAG_KEEP = 8).
+      const keptMap = new Map<string, HydratedAssetCandidate>();
+      for (const p of pinnedRes.assets) {
+        keptMap.set(p.id, p);
+      }
+      for (const k of j1.kept) {
+        if (keptMap.size >= deps.cfg.RAG_KEEP) break;
+        if (!keptMap.has(k.candidate.id)) {
+          keptMap.set(k.candidate.id, k.candidate);
+        }
+      }
+      keptAssets = [...keptMap.values()].slice(0, deps.cfg.RAG_KEEP);
+
+      if (keptAssets.length < MIN_ELIGIBLE_ASSETS) {
+        const fallbackTop = j1.allScored.slice(0, deps.cfg.RAG_KEEP).map((s) => s.candidate);
+        const msg =
+          'The library has nothing usable for this brief. Hydrate more tracks or widen the brief.';
+        await savePausedSession('blocked_unanswerable', fallbackTop, 0, false);
+        const blocks = buildMakeOverrideCardBlocks({
+          planningSessionId,
+          kind: 'unanswerable',
+          message: msg,
+          candidates: fallbackTop,
+          answerableProb: 0,
+        });
+        await notifyCard(msg, blocks);
+        return {
+          ok: false,
+          status: 'blocked_unanswerable',
+          planning_session_id: planningSessionId,
+          answerable_prob: 0,
+          jev_degraded: false,
+          reason: msg,
+        };
+      }
+
+      // Call 2 (STRICTLY SEQUENTIAL after J1): J2 Answerability on <= 8 kept assets
+      const j2 = await checkAnswerabilityJ2(deps.jev, brief, keptAssets, {
+        answerableMin: deps.cfg.JEV_ANSWERABLE_MIN,
         db: deps.pool,
         planningSessionId,
         jobId: ctx.job.id,
         actorType: actor.actorType,
         actorId: actor.actorId,
         signal: ctx.signal,
-      },
-    );
-
-    if (j1.jevDegraded) {
-      const rrfTop = j1.kept.map((k) => k.candidate);
-      const msg = 'Jev is down. Run with unranked retrieval?';
-      await savePausedSession('awaiting_confirm', rrfTop, null, true);
-      const blocks = buildMakeOverrideCardBlocks({
-        planningSessionId,
-        kind: 'jev_degraded',
-        message: msg,
-        candidates: rrfTop,
       });
-      await notifyCard(msg, blocks);
-      return {
-        ok: false,
-        status: 'awaiting_confirm',
-        planning_session_id: planningSessionId,
-        jev_degraded: true,
-        reason: msg,
-      };
-    }
 
-    // Merge pinned assets with J1 kept assets (cap at RAG_KEEP = 8).
-    const keptMap = new Map<string, HydratedAssetCandidate>();
-    for (const p of pinnedRes.assets) {
-      keptMap.set(p.id, p);
-    }
-    for (const k of j1.kept) {
-      if (keptMap.size >= deps.cfg.RAG_KEEP) break;
-      if (!keptMap.has(k.candidate.id)) {
-        keptMap.set(k.candidate.id, k.candidate);
+      if (j2.jevDegraded) {
+        const msg = 'Jev is down. Run with unranked retrieval?';
+        await savePausedSession('awaiting_confirm', keptAssets, null, true);
+        const blocks = buildMakeOverrideCardBlocks({
+          planningSessionId,
+          kind: 'jev_degraded',
+          message: msg,
+          candidates: keptAssets,
+        });
+        await notifyCard(msg, blocks);
+        return {
+          ok: false,
+          status: 'awaiting_confirm',
+          planning_session_id: planningSessionId,
+          jev_degraded: true,
+          reason: msg,
+        };
       }
-    }
-    keptAssets = [...keptMap.values()].slice(0, deps.cfg.RAG_KEEP);
 
-    if (keptAssets.length < MIN_ELIGIBLE_ASSETS) {
-      const fallbackTop = j1.allScored.slice(0, deps.cfg.RAG_KEEP).map((s) => s.candidate);
-      const msg =
-        'The library has nothing usable for this brief. Hydrate more tracks or widen the brief.';
-      await savePausedSession('blocked_unanswerable', fallbackTop, 0, false);
-      const blocks = buildMakeOverrideCardBlocks({
-        planningSessionId,
-        kind: 'unanswerable',
-        message: msg,
-        candidates: fallbackTop,
-        answerableProb: 0,
-      });
-      await notifyCard(msg, blocks);
-      return {
-        ok: false,
-        status: 'blocked_unanswerable',
-        planning_session_id: planningSessionId,
-        answerable_prob: 0,
-        jev_degraded: false,
-        reason: msg,
-      };
-    }
-
-    // Call 2 (STRICTLY SEQUENTIAL after J1): J2 Answerability on <= 8 kept assets
-    const j2 = await checkAnswerabilityJ2(deps.jev, brief, keptAssets, {
-      answerableMin: deps.cfg.JEV_ANSWERABLE_MIN,
-      db: deps.pool,
-      planningSessionId,
-      jobId: ctx.job.id,
-      actorType: actor.actorType,
-      actorId: actor.actorId,
-      signal: ctx.signal,
-    });
-
-    if (j2.jevDegraded) {
-      const msg = 'Jev is down. Run with unranked retrieval?';
-      await savePausedSession('awaiting_confirm', keptAssets, null, true);
-      const blocks = buildMakeOverrideCardBlocks({
-        planningSessionId,
-        kind: 'jev_degraded',
-        message: msg,
-        candidates: keptAssets,
-      });
-      await notifyCard(msg, blocks);
-      return {
-        ok: false,
-        status: 'awaiting_confirm',
-        planning_session_id: planningSessionId,
-        jev_degraded: true,
-        reason: msg,
-      };
-    }
-
-    answerableProb = j2.answerableProb;
-    if (!j2.answerable) {
-      const msg = `Low answerability (${((j2.answerableProb ?? 0) * 100).toFixed(1)}% < ${(deps.cfg.JEV_ANSWERABLE_MIN * 100).toFixed(0)}%). Review candidates or override.`;
-      await savePausedSession('blocked_unanswerable', keptAssets, j2.answerableProb, false);
-      const blocks = buildMakeOverrideCardBlocks({
-        planningSessionId,
-        kind: 'unanswerable',
-        message: msg,
-        candidates: keptAssets,
-        answerableProb: j2.answerableProb,
-      });
-      await notifyCard(msg, blocks);
-      return {
-        ok: false,
-        status: 'blocked_unanswerable',
-        planning_session_id: planningSessionId,
-        answerable_prob: j2.answerableProb,
-        jev_degraded: false,
-        reason: msg,
-      };
+      answerableProb = j2.answerableProb;
+      if (!j2.answerable) {
+        const msg = `Low answerability (${((j2.answerableProb ?? 0) * 100).toFixed(1)}% < ${(deps.cfg.JEV_ANSWERABLE_MIN * 100).toFixed(0)}%). Review candidates or override.`;
+        await savePausedSession('blocked_unanswerable', keptAssets, j2.answerableProb, false);
+        const blocks = buildMakeOverrideCardBlocks({
+          planningSessionId,
+          kind: 'unanswerable',
+          message: msg,
+          candidates: keptAssets,
+          answerableProb: j2.answerableProb,
+        });
+        await notifyCard(msg, blocks);
+        return {
+          ok: false,
+          status: 'blocked_unanswerable',
+          planning_session_id: planningSessionId,
+          answerable_prob: j2.answerableProb,
+          jev_degraded: false,
+          reason: msg,
+        };
+      }
     }
   }
 
@@ -2089,8 +2098,7 @@ export async function runMakePlan(
   let targetBpm = explicitBpm ?? genreCard?.tempoBpmTypical ?? (targetLane === 'L2' || targetLane === 'L3' ? 140 : 126);
   let targetCamelot =
     explicitCamelot ?? firstPitchedCamelot ?? genreCard?.typicalKeys[0] ?? '8A';
-  let targetBars =
-    explicitBars ?? (workflow === 'sound_edit' ? 32 : workflow === 'gear2_original' ? 88 : 16);
+  let targetBars = explicitBars ?? (workflow === 'gear2_original' ? 88 : 16);
 
   // =========================================================================
   // STEP 6: Experiment Assignment (§11.3)
@@ -2117,7 +2125,7 @@ export async function runMakePlan(
     if (typeof patch.bpm === 'number' && patch.bpm >= 60 && patch.bpm <= 200) {
       targetBpm = patch.bpm;
     }
-    if (typeof patch.bars === 'number' && patch.bars >= 4 && patch.bars <= 256) {
+    if (workflow !== 'sound_edit' && typeof patch.bars === 'number' && patch.bars >= 4 && patch.bars <= 256) {
       targetBars = Math.floor(patch.bars);
     }
     if (
@@ -2126,6 +2134,17 @@ export async function runMakePlan(
       patch.owned_solo_window_bars <= 8
     ) {
       soloWindowBars = Math.floor(patch.owned_solo_window_bars);
+    }
+  }
+
+  if (workflow === 'sound_edit') {
+    const minBars = Math.max(32, Math.ceil(62 * targetBpm / 240));
+    const maxBars = Math.min(48, Math.floor(90 * targetBpm / 240));
+    targetBars = explicitBars ?? Math.min(maxBars, Math.max(minBars, Math.round((75 * targetBpm / 240) / 4) * 4));
+    if (minBars > maxBars || targetBars < minBars || targetBars > maxBars) {
+      const reason = 'Sound Edit requires 32–48 bars and a 62–90 second render at the planned BPM.';
+      await notifyCard(`:warning: ${reason}`);
+      return { ok: false, status: 'guard_blocked', guard: 'sound_edit_duration', reason };
     }
   }
 
@@ -2251,6 +2270,19 @@ export async function runMakePlan(
         official_sound_status: ownedRes.owned.officialSoundStatus,
       }
     : null;
+
+  if (contractOwned?.stem_uri) {
+    const { rows: [stem] } = await deps.pool.query<{ sha256: string }>(
+      `SELECT sha256 FROM media_objects WHERE uri = $1 AND bytes > 0 AND deleted_at IS NULL`,
+      [contractOwned.stem_uri],
+    );
+    contractOwned.stem_sha256 = stem?.sha256 ?? null;
+  }
+  if (workflow === 'sound_edit' && (!contractOwned?.stem_uri || !contractOwned.stem_sha256)) {
+    const reason = ownedRes.notice ?? 'Sound Edit requires an attested owned element with a verified audio stem.';
+    await notifyCard(`:warning: ${reason}`);
+    return { ok: false, status: 'guard_blocked', guard: 'sound_edit_missing_stem', reason };
+  }
 
   // =========================================================================
   // STEP 8: Mint R2 Presigned URLs (outside DB TX) & Write DB Rows

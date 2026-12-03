@@ -925,8 +925,9 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
       };
     }
 
-    // Owned elements live_on_tiktok
-    if (s.includes('FROM owned_element_versions oev') && s.includes("os.status = 'live_on_tiktok'")) {
+    // Owned element fixtures support live auto-selection and explicit planning.
+    if (s.includes('FROM owned_element_versions oev') &&
+        (s.includes("os.status = 'live_on_tiktok'") || values[0] === '80000002-0000-4000-8000-000000000001')) {
       return {
         rows: [
           {
@@ -946,6 +947,9 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
           },
         ],
       };
+    }
+    if (s.includes('SELECT sha256 FROM media_objects')) {
+      return { rows: [{ sha256: 'a'.repeat(64) }] };
     }
 
     // Active experiments (none by default)
@@ -1085,6 +1089,30 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
 }
 
 describe('`make_plan` Handler (src/worker/handlers/make-plan.ts)', () => {
+  it('plans a Sound Edit using only verified owned audio and an eligible duration', async () => {
+    const { pool, state } = createInMemoryMakePlanDb({ emptyAssets: true });
+    const handler = createMakePlanHandler({
+      pool, cfg: makeStubConfig(), logger: makeTestLogger(), mediaStore: new MemoryMediaStore(),
+      gemini: new StubGeminiClient(), jev: new StubJevClient(),
+      runpod: new StubRunPodClient(), tailscale: new StubTailscaleOAuthClient(),
+      ensureGpuSessionFn: async () => ({ ok: false, reason: 'stockout', message: 'fixture' }),
+      now: () => new Date('2026-12-01T18:00:00Z'),
+    });
+    const missing = await handler(makeJobContext(pool, makeJobRow({ payload: { brief: 'bass house hook', sound_edit: true } }))) as MakePlanResult;
+    assert.equal(missing.status, 'guard_blocked');
+    assert.equal(state.jobs.size, 0);
+    const eligible = await handler(makeJobContext(pool, makeJobRow({ payload: {
+      brief: 'bass house hook at 126 BPM', sound_edit: true, owned_id: '80000002-0000-4000-8000-000000000001',
+    } }))) as MakePlanResult;
+    assert.ok(eligible.plan);
+    assert.deepEqual(eligible.plan.assets, []);
+    assert.equal(eligible.plan.owned?.stem_sha256, 'a'.repeat(64));
+    assert.ok(eligible.plan.owned?.stem_download_url?.includes('wfdj_method=GET'));
+    const seconds = eligible.plan.target.bars * 240 / eligible.plan.target.bpm;
+    assert.ok(seconds >= 62 && seconds <= 90);
+    assert.ok(eligible.plan.output_artifacts?.['stems.zip']);
+  });
+
   it('claims a paused session once and lets only the claimed job complete once', async () => {
     const sessionId = 'f0000000-0000-4000-8000-000000000001';
     const {pool, state} = createInMemoryMakePlanDb({planningSessions: new Map([[sessionId, {

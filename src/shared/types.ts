@@ -490,6 +490,7 @@ export interface MakePlanOwned {
   stem_uri: string | null;
   midi_uri: string | null;
   stem_download_url?: string;
+  stem_sha256?: string | null;
   midi_download_url?: string;
   patch_spec: Record<string, unknown>;
   official_sound_id: string | null;
