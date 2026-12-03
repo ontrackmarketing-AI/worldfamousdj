@@ -318,6 +318,28 @@ def choose_stem_plan(kind: str) -> tuple[str, str | None]:
     return ("full", "instrumental")
 
 
+def human_drop_sections(assets: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Materialize only active, joined curator/collaborator drop highlights."""
+    result = []
+    seen = set()
+    for asset in assets:
+        highlight_id = asset.get("song_highlight_id")
+        if (not asset.get("active", True) or not highlight_id or highlight_id in seen or asset.get("kind") != "drop"
+                or asset.get("highlight_label") != "drop"
+                or asset.get("highlight_actor_type") not in {"curator", "collaborator"}
+                or not asset.get("actor_id")
+                or asset.get("actor_type") != asset.get("highlight_actor_type")
+                or asset.get("actor_id") != asset.get("highlight_actor_id")):
+            continue
+        start, end = asset.get("highlight_start_ms"), asset.get("highlight_end_ms")
+        if start is None or end is None or int(start) < 0 or int(end) <= int(start):
+            continue
+        seen.add(highlight_id)
+        result.append({"label": "drop", "start_ms": int(start), "end_ms": int(end), "confidence": 1.0,
+                       "source": "human", "metadata": {"origin": "song_highlight", "song_highlight_id": str(highlight_id)}})
+    return result
+
+
 def run_isolated_stage(
     stage_name: str,
     cmd: Sequence[str],
@@ -676,6 +698,8 @@ with open(sys.argv[3], 'w', encoding='utf-8') as output:
                 af,
                 "-c:a",
                 "flac",
+                "-sample_fmt",
+                "s32",
                 str(dst),
             ],
             timeout_sec=120,
@@ -714,6 +738,7 @@ def run_deconstruct_job(
             heartbeat_cb(note)
 
     song, assets = db.load_song_with_assets(song_id)
+    human_sections = human_drop_sections(assets)
     rules = db.load_rules()
     drop_rule = rules.get("soft.drop_detect", {}).get("payload", {})
     drop_thresholds = DropThresholds(
@@ -805,7 +830,9 @@ def run_deconstruct_job(
             measured = measure_drop_boundaries(raw_segments, master_wav, stem_paths["bass"], stem_paths["drums"], detected_bpm)
             drop_candidates = measured
             drop_boundary_report = [asdict(item) for item in measured]
-        sections_out.extend(detect_drops(drop_candidates, bpm=detected_bpm, thresholds=drop_thresholds))
+        human_windows = [(item["start_ms"], item["end_ms"]) for item in human_sections]
+        sections_out.extend(detect_drops(drop_candidates, bpm=detected_bpm, thresholds=drop_thresholds,
+                                         human_drop_windows_ms=human_windows))
 
         # Step 6: Tempo sanity (2:1 alt_bpm)
         _step(6, "tempo_sanity")
