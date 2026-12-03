@@ -65,7 +65,53 @@ sudo --preserve-env=WFDJ_FIXTURE_DIR -u wfdjfixture-svc /usr/bin/python3 "$dir/c
 status=$?
 set -e
 if [[ -f "$dir/survivors" ]]; then
-  read -r child descendant < "$dir/survivors"
+  read -r child descendant < "$dir/survivors" || true
   kill -KILL "$child" "$descendant" 2>/dev/null || true
+fi
+# Optional isolated supervisor-owned slot. No socket is exposed to the studio
+# UID; this establishes group-stop semantics, not an authorization protocol.
+if [[ -n ${WFDJ_SUPERVISOR_BIN_DIR:-} ]]; then
+  rm -f "$dir/pids" "$dir/survivors"
+  cat > "$dir/supervisord.conf" <<CONF
+[unix_http_server]
+file=$dir/supervisor.sock
+chmod=0700
+[supervisord]
+nodaemon=true
+logfile=$dir/supervisor.log
+pidfile=$dir/supervisor.pid
+[rpcinterface:supervisor]
+supervisor.rpcinterface_factory=supervisor.rpcinterface:make_main_rpcinterface
+[supervisorctl]
+serverurl=unix://$dir/supervisor.sock
+[program:studio-turn]
+command=/usr/bin/python3 $dir/child.py
+user=wfdjfixture-studio
+environment=WFDJ_FIXTURE_DIR="$dir"
+stopasgroup=true
+killasgroup=true
+startsecs=0
+autorestart=false
+stdout_logfile=$dir/turn.out
+stderr_logfile=$dir/turn.err
+CONF
+  "$WFDJ_SUPERVISOR_BIN_DIR/supervisord" -c "$dir/supervisord.conf" >/dev/null 2>&1 &
+  supervisor_pid=$!
+  for _ in {1..200}; do [[ -f "$dir/pids" ]] && break; sleep .05; done
+  if [[ ! -f "$dir/pids" ]]; then echo 'supervised turn did not start' >&2; status=1
+  else
+    read -r child descendant < "$dir/pids" || true
+    "$WFDJ_SUPERVISOR_BIN_DIR/supervisorctl" -c "$dir/supervisord.conf" stop studio-turn
+    for _ in {1..100}; do
+      child_state=$(awk '{print $3}' "/proc/$child/stat" 2>/dev/null || true)
+      descendant_state=$(awk '{print $3}' "/proc/$descendant/stat" 2>/dev/null || true)
+      [[ -z $child_state || $child_state == Z ]] && [[ -z $descendant_state || $descendant_state == Z ]] && break
+      sleep .05
+    done
+    echo "supervised_slot child=$child state=${child_state:-absent} descendant=$descendant state=${descendant_state:-absent}"
+    [[ -z $child_state || $child_state == Z ]] && [[ -z $descendant_state || $descendant_state == Z ]] || status=1
+  fi
+  kill -TERM "$supervisor_pid" 2>/dev/null || true
+  wait "$supervisor_pid" 2>/dev/null || true
 fi
 exit "$status"
