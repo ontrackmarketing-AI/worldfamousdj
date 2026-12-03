@@ -67,3 +67,7 @@ For a qualifying authorized post, record post ID, generation ID, Official Sound 
 ## Procedural test fixture
 
 `python scripts/fixtures/generate-bass.py <empty-output-directory>` creates original synthetic 64-second mono 22.05 kHz PCM at 126 BPM with isolated drums, bass and lead, a designed bass entry at 32 seconds, and a SHA-256 manifest. It refuses to overwrite component files. Media must stay outside Git. On this baseline, the generated mix SHA-256 was `0ee0b171ef0c4fc2f7d8ba3322a60401ad8c0dfa1e4ba5679e317c60125df786`; `ffprobe` reported 64.000000 seconds and FFmpeg decoded it without errors. This is a procedural test source, not a producer-attested production master, reference, independent judgment set, or evidence that the actual deconstruction pipeline detects the drop.
+
+## Private decision update
+
+Bryson approved the original procedural fixture for one production deconstruction trial within the already authorized trial scope. This approval does not establish independent E9 judgments or replace owned/reference provenance. TikTok is deferred until the first song. Bryson approved an actual isolated backup restore using the existing break-glass identity; the orchestrator owns execution, and the identity must not be printed or exported into the record. These decisions do not authorize additional provider spend or public posting.
