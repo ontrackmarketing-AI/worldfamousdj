@@ -481,92 +481,110 @@ export function createNightlyRollupHandler(deps: NightlyRollupDeps): JobHandler 
           minNPerVariant: exp.min_n_per_variant,
         });
 
-        if (proof.passed && proof.winnerVariantId) {
-          await deps.pool.query(
-            `UPDATE lessons
-                SET status            = 'proven',
-                    confidence        = 0.800,
-                    last_confirmed_at = $2,
-                    updated_at        = $2
-              WHERE id = $1`,
-            [exp.lesson_id, now.toISOString()],
-          );
-
-          if (exp.rule_code && exp.rule_patch) {
-            await applySoftRulePatch(deps.pool, exp.rule_code, exp.rule_patch, exp.lesson_id);
-            rulesPatched += 1;
-          }
-
-          await deps.pool.query(
-            `UPDATE experiments
-                SET status     = 'completed',
-                    ended_at   = $2,
-                    updated_at = $2
-              WHERE id = $1`,
-            [exp.experiment_id, now.toISOString()],
-          );
-
-          if (exp.lesson_status === 'challenged') {
-            await deps.pool.query(
-              `UPDATE learning_contradictions
-                  SET status = 'resolved', resolved_at = $2, updated_at = $2
-                WHERE lesson_id = $1 AND status = 'open'`,
-              [exp.lesson_id, now.toISOString()],
+        // A successful proof or re-test changes the lesson, rule, experiment,
+        // and audit record together. Lock both rows so competing rollups cannot
+        // apply the same rule twice or promote a stale experiment.
+        if (
+          (proof.passed && proof.winnerVariantId) ||
+          (exp.lesson_status === 'challenged' && proof.conditionsReadyForEvaluation)
+        ) {
+          await withTransaction(deps.pool as pg.Pool, async (client) => {
+            const locked = await client.query(
+              `SELECT e.id FROM experiments e JOIN lessons l ON l.id = $2
+                WHERE e.id = $1 AND e.status = 'active' AND l.status = $3
+                  AND (l.experiment_id = e.id OR e.lesson_id = l.id)
+                FOR UPDATE OF e, l`,
+              [exp.experiment_id, exp.lesson_id, exp.lesson_status],
             );
-          }
+            if (!locked.rows.length) return;
+            if (proof.passed && proof.winnerVariantId) {
+              await client.query(
+                `UPDATE lessons
+                    SET status            = 'proven',
+                        confidence        = 0.800,
+                        last_confirmed_at = $2,
+                        updated_at        = $2
+                  WHERE id = $1`,
+                [exp.lesson_id, now.toISOString()],
+              );
 
-          await deps.pool.query(
-            `INSERT INTO learning_events (kind, lesson_id, summary, actor_type, actor_id, payload)
-             VALUES ('lesson_proven', $1, $2, 'system', 'wfdj-worker', $3::jsonb)`,
-            [
-              exp.lesson_id,
-              `Lesson proven by 6-condition Proof Law (winner=${proof.winnerVariantId})`,
-              JSON.stringify(proof),
-            ],
-          );
-          lessonsProven += 1;
-        } else if (exp.lesson_status === 'challenged' && proof.conditionsReadyForEvaluation) {
-          // Challenged lesson failed re-test after reaching required N & weeks -> retire & revert soft rule
-          await deps.pool.query(
-            `UPDATE lessons
-                SET status     = 'retired',
-                    retired_at = $2,
-                    updated_at = $2
-              WHERE id = $1`,
-            [exp.lesson_id, now.toISOString()],
-          );
+              if (exp.rule_code && exp.rule_patch) {
+                await applySoftRulePatch(client, exp.rule_code, exp.rule_patch, exp.lesson_id);
+                rulesPatched += 1;
+              }
 
-          if (exp.rule_code) {
-            const rev = await revertSoftRulePatch(deps.pool, exp.rule_code, exp.lesson_id);
-            if (rev.reverted) rulesReverted += 1;
-          }
+              await client.query(
+                `UPDATE experiments
+                    SET status     = 'completed',
+                        ended_at   = $2,
+                        updated_at = $2
+                  WHERE id = $1`,
+                [exp.experiment_id, now.toISOString()],
+              );
 
-          await deps.pool.query(
-            `UPDATE learning_contradictions
-                SET status = 'retired_lesson', resolved_at = $2, updated_at = $2
-              WHERE lesson_id = $1 AND status = 'open'`,
-            [exp.lesson_id, now.toISOString()],
-          );
+              if (exp.lesson_status === 'challenged') {
+                await client.query(
+                  `UPDATE learning_contradictions
+                      SET status = 'resolved', resolved_at = $2, updated_at = $2
+                    WHERE lesson_id = $1 AND status = 'open'`,
+                  [exp.lesson_id, now.toISOString()],
+                );
+              }
 
-          await deps.pool.query(
-            `UPDATE experiments
-                SET status     = 'completed',
-                    ended_at   = $2,
-                    updated_at = $2
-              WHERE id = $1`,
-            [exp.experiment_id, now.toISOString()],
-          );
+              await client.query(
+                `INSERT INTO learning_events (kind, lesson_id, summary, actor_type, actor_id, payload)
+                 VALUES ('lesson_proven', $1, $2, 'system', 'wfdj-worker', $3::jsonb)`,
+                [
+                  exp.lesson_id,
+                  `Lesson proven by 6-condition Proof Law (winner=${proof.winnerVariantId})`,
+                  JSON.stringify(proof),
+                ],
+              );
+              lessonsProven += 1;
+            } else if (exp.lesson_status === 'challenged' && proof.conditionsReadyForEvaluation) {
+              // Challenged lesson failed re-test after reaching required N & weeks -> retire & revert soft rule
+              await client.query(
+                `UPDATE lessons
+                    SET status     = 'retired',
+                        retired_at = $2,
+                        updated_at = $2
+                  WHERE id = $1`,
+                [exp.lesson_id, now.toISOString()],
+              );
 
-          await deps.pool.query(
-            `INSERT INTO learning_events (kind, lesson_id, summary, actor_type, actor_id, payload)
-             VALUES ('lesson_retired', $1, $2, 'system', 'wfdj-worker', $3::jsonb)`,
-            [
-              exp.lesson_id,
-              'Challenged lesson failed Proof Law re-test and was retired',
-              JSON.stringify(proof),
-            ],
-          );
-          lessonsRetiredFromChallenge += 1;
+              if (exp.rule_code) {
+                const rev = await revertSoftRulePatch(client, exp.rule_code, exp.lesson_id);
+                if (rev.reverted) rulesReverted += 1;
+              }
+
+              await client.query(
+                `UPDATE learning_contradictions
+                    SET status = 'retired_lesson', resolved_at = $2, updated_at = $2
+                  WHERE lesson_id = $1 AND status = 'open'`,
+                [exp.lesson_id, now.toISOString()],
+              );
+
+              await client.query(
+                `UPDATE experiments
+                    SET status     = 'completed',
+                        ended_at   = $2,
+                        updated_at = $2
+                  WHERE id = $1`,
+                [exp.experiment_id, now.toISOString()],
+              );
+
+              await client.query(
+                `INSERT INTO learning_events (kind, lesson_id, summary, actor_type, actor_id, payload)
+                 VALUES ('lesson_retired', $1, $2, 'system', 'wfdj-worker', $3::jsonb)`,
+                [
+                  exp.lesson_id,
+                  'Challenged lesson failed Proof Law re-test and was retired',
+                  JSON.stringify(proof),
+                ],
+              );
+              lessonsRetiredFromChallenge += 1;
+            }
+          });
         }
       }
     }
