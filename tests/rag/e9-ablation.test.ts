@@ -22,9 +22,12 @@ test('A-05 requires non-regression overall and strict cross-modal improvement',(
   const fail=assessA05(rows,report(regression),report(disabled));
   assert.equal(fail.crossModalImprovement,true); assert.equal(fail.overallNonRegression,false); assert.equal(fail.passed,false);
 });
-test('A-05 rejects missing flags, insufficient lane coverage and mismatched reports',()=>{
+test('A-05 rejects missing flags, empty subset and mismatched reports; reports lane coverage',()=>{
   assert.throws(()=>realE9EntrySchema.parse({...rows[0],cross_modal:undefined}));
-  assert.throws(()=>validateRealE9Coverage(rows.map(row=>row.lane==='L4'?{...row,cross_modal:false}:row)),/two explicitly marked/);
+  assert.throws(()=>validateRealE9Coverage(rows.map(row=>({...row,cross_modal:false}))),/nonempty/);
+  const uneven=rows.map((row,i)=>({...row,cross_modal:i===0}));
+  validateRealE9Coverage(uneven);
+  assert.deepEqual(assessA05(uneven,report(Array(20).fill(1)),report(Array(20).fill(0))).crossModalByLane,{L1:1,L2:0,L3:0,L4:0});
   const mismatch=report(Array(20).fill(1)); mismatch.entries[0]!.id='unexpected';
   assert.throws(()=>assessA05(rows,mismatch,report(Array(20).fill(1))),/same unique brief IDs/);
 });
