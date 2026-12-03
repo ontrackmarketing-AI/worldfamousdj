@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import pg from 'pg';
 import { createLogger, loadWatchdogConfig, loadWorkerConfig } from '../../src/shared/index.js';
-import { StubRunPodClient, StubTailscaleOAuthClient } from '../../src/worker/clients/runpod.js';
+import { RunPodApiError, StubRunPodClient, StubTailscaleOAuthClient } from '../../src/worker/clients/runpod.js';
 import { ensureGpuSession } from '../../src/worker/gpu-session.js';
 import { GpuWatchdog } from '../../src/watchdog/gpu-watchdog.js';
 
@@ -39,7 +39,7 @@ test('trial provisioning binds one target and applies watchdog and pod-guard cap
     assert.equal(stop.action, 'stopping_started');
     assert.equal(stop.stopReason, 'hard_cap');
   } finally {
-    await pool.query("UPDATE gpu_sessions SET status='off', pod_id=NULL WHERE id=$1", [sessionId]);
+    await pool.query("UPDATE gpu_sessions SET status='off', pod_id=NULL WHERE id=$1 AND NOT trial_release_safe", [sessionId]);
     await pool.end();
   }
 });
@@ -60,7 +60,45 @@ test('trial refuses provisioning if its target changes during preflight', {skip:
     assert.equal(result.reason, 'session_aborted');
     assert.equal(runpod.getCreateCalls().length, 0);
   } finally {
-    await pool.query("UPDATE gpu_sessions SET status='off', pod_id=NULL WHERE id=$1", [sessionId]);
+    await pool.query("UPDATE gpu_sessions SET status='off', pod_id=NULL WHERE id=$1 AND NOT trial_release_safe", [sessionId]);
+    await pool.end();
+  }
+});
+
+test('only a definite stockout releases a trial reservation; ambiguous create remains locked', {skip: !url}, async () => {
+  const pool = new pg.Pool({connectionString:url});
+  const ids = [randomUUID(), randomUUID(), randomUUID()];
+  try {
+    const target = (await pool.query<{id:string}>("INSERT INTO jobs(job_type,run_on,status) VALUES ('deconstruct_track','runpod','pending') RETURNING id")).rows[0]!.id;
+    const cfg = loadWorkerConfig({WFDJ_STUB:'1', RUNPOD_STOCK_RETRY_MAX:'0'});
+    const logger = createLogger('trial-fixture', {level:'error', stream:() => undefined});
+    const base = {pool, cfg, logger, tailscale:new StubTailscaleOAuthClient(),
+      now:() => new Date('2026-12-01T18:00:00Z'), sleep:async () => undefined};
+    const actor = {actorType:'curator' as const, actorId:'U_TEST'};
+    const soldOut = new StubRunPodClient({stockoutCount:1});
+    const first = await ensureGpuSession({...base, runpod:soldOut, generateSessionId:() => ids[0]!}, actor, 'music_start', {targetJobId:target});
+    assert.equal(first.ok, false);
+    assert.equal(first.reason, 'stockout');
+    const saved = await pool.query<{trial_release_safe:boolean}>('SELECT trial_release_safe FROM gpu_sessions WHERE id=$1', [ids[0]]);
+    assert.equal(saved.rows[0]!.trial_release_safe, true);
+    const available = new StubRunPodClient();
+    const second = await ensureGpuSession({...base, runpod:available, generateSessionId:() => ids[1]!}, actor, 'music_start', {targetJobId:target});
+    assert.equal(second.ok, true);
+    assert.ok([...soldOut.getCreateCalls(), ...available.getCreateCalls()].every(call =>
+      call.gpuTypeId === 'NVIDIA RTX PRO 6000 Blackwell Server Edition'));
+    await pool.query("UPDATE gpu_sessions SET status='off',pod_id=NULL WHERE id=$1", [ids[1]]);
+
+    const uncertainTarget = (await pool.query<{id:string}>("INSERT INTO jobs(job_type,run_on,status) VALUES ('deconstruct_track','runpod','pending') RETURNING id")).rows[0]!.id;
+    const ambiguous = new StubRunPodClient({onBeforeCreate:() => { throw new RunPodApiError('conflict', {status:409, body:'conflict'}); }});
+    const unknown = await ensureGpuSession({...base, runpod:ambiguous, generateSessionId:() => ids[2]!}, actor, 'music_start', {targetJobId:uncertainTarget});
+    assert.equal(unknown.ok, false);
+    const held = await pool.query<{status:string;trial_release_safe:boolean}>('SELECT status,trial_release_safe FROM gpu_sessions WHERE id=$1', [ids[2]]);
+    assert.deepEqual(held.rows[0], {status:'starting', trial_release_safe:false});
+    const retry = await ensureGpuSession({...base, runpod:ambiguous}, actor, 'music_start', {targetJobId:uncertainTarget});
+    assert.equal(retry.ok, false);
+    assert.equal(ambiguous.getCreateCalls().length, 1);
+  } finally {
+    await pool.query("UPDATE gpu_sessions SET status='off',pod_id=NULL WHERE id=ANY($1::uuid[]) AND NOT trial_release_safe", [ids]);
     await pool.end();
   }
 });

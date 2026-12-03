@@ -377,15 +377,19 @@ export async function ensureGpuSession(
   const { cfg, pool, runpod, tailscale, logger } = deps;
 
   const startNow = nowFn();
+  const trialGpuType = 'NVIDIA RTX PRO 6000 Blackwell Server Edition';
 
   if (trial && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(trial.targetJobId)) {
     return { ok: false, reason: 'error', message: 'Dedicated trial requires a canonical target job UUID.' };
+  }
+  if (trial && (cfg.RUNPOD_GPU_TYPE !== trialGpuType || cfg.RUNPOD_HOURLY_RATE_USD !== 2.69)) {
+    return { ok:false, reason:'error', message:'Dedicated trial requires the approved full GPU SKU and $2.69 hourly rate.' };
   }
   if (trial) {
     const target = await pool.query<{ id: string }>(
       `SELECT id FROM jobs WHERE id=$1 AND job_type='deconstruct_track' AND run_on='runpod'
          AND status='pending' AND attempts=0 AND run_after<=now()
-         AND NOT EXISTS (SELECT 1 FROM gpu_sessions WHERE trial_target_job_id=jobs.id)`,
+         AND NOT EXISTS (SELECT 1 FROM gpu_sessions WHERE trial_target_job_id=jobs.id AND NOT trial_release_safe)`,
       [trial.targetJobId],
     );
     if (!target.rows[0]) return { ok: false, reason: 'error', message: 'Dedicated trial target is unavailable or already reserved.' };
@@ -515,8 +519,16 @@ export async function ensureGpuSession(
     throw err;
   }
 
+  const releaseDefiniteNoCreate = async (): Promise<void> => {
+    if (!trial) return;
+    // Never release an ambiguous create: only explicitly proven no-create
+    // failures call this, after the session is marked failed without a pod ID.
+    await pool.query(`UPDATE gpu_sessions SET trial_release_safe=true
+      WHERE id=$1 AND status='failed' AND pod_id IS NULL`, [sessionId]);
+  };
+
   // 4. Provision on RunPod (OUTSIDE any Postgres transaction)
-  const gpuCandidates = parseGpuCandidates(cfg.RUNPOD_GPU_TYPE, cfg.RUNPOD_GPU_FALLBACKS);
+  const gpuCandidates = trial ? [trialGpuType] : parseGpuCandidates(cfg.RUNPOD_GPU_TYPE, cfg.RUNPOD_GPU_FALLBACKS);
   const rateLookup = parseFallbackHourlyRates(
     cfg.RUNPOD_FALLBACK_HOURLY_RATES_USD,
     cfg.RUNPOD_GPU_TYPE,
@@ -542,6 +554,7 @@ export async function ensureGpuSession(
         WHERE id = $1 AND status = 'starting'`,
       [sessionId, `Tailscale key mint failed: ${errMsg.slice(0, 500)}`],
     );
+    await releaseDefiniteNoCreate();
     return {
       ok: false,
       reason: 'error',
@@ -594,12 +607,13 @@ export async function ensureGpuSession(
         await pool.query(`UPDATE gpu_sessions SET status='failed', stop_reason='error',
           fail_reason='Dedicated trial target no longer eligible', stopped_at=now(), updated_at=now()
           WHERE id=$1 AND status='starting'`, [sessionId]);
+        await releaseDefiniteNoCreate();
         return {ok:false, reason:'session_aborted', sessionId, message:'Dedicated trial target is no longer eligible.'};
       }
     }
 
     const gpuTypeId = gpuCandidates[attempt % gpuCandidates.length]!;
-    const hourlyRateUsd = rateLookup[gpuTypeId] ?? cfg.RUNPOD_HOURLY_RATE_USD;
+    const hourlyRateUsd = trial ? 2.69 : (rateLookup[gpuTypeId] ?? cfg.RUNPOD_HOURLY_RATE_USD);
 
     // 4b. Idempotency adopt-by-name before creating a pod
     let pod: RunPodPod | null = null;
@@ -635,6 +649,7 @@ export async function ensureGpuSession(
                 stopped_at = now(), updated_at = now() WHERE id = $1 AND status = 'starting'`,
         [sessionId, message],
       );
+      await releaseDefiniteNoCreate();
       return { ok: false, reason: 'error', sessionId, message };
     }
 
@@ -659,6 +674,11 @@ export async function ensureGpuSession(
           },
         });
       } catch (err) {
+        if (trial && err instanceof RunPodApiError && err.isStockout
+            && !/insufficient capacity|no capacity|out of stock/i.test(err.body)) {
+          return {ok:false, reason:'error', sessionId,
+            message:'RunPod create outcome is ambiguous; the trial reservation remains active for reconciliation.'};
+        }
         if (err instanceof RunPodApiError && err.isStockout) {
           logger.warn('gpu_session_stockout', {
             sessionId,
@@ -685,6 +705,7 @@ export async function ensureGpuSession(
               WHERE id = $1 AND status = 'starting'`,
             [sessionId, message],
           );
+          await releaseDefiniteNoCreate();
           return { ok: false, reason: 'stockout', sessionId, message };
         }
 
