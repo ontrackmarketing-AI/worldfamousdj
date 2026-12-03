@@ -71,3 +71,20 @@ For a qualifying authorized post, record post ID, generation ID, Official Sound 
 ## Private decision update
 
 Bryson approved the original procedural fixture for one production deconstruction trial within the already authorized trial scope. This approval does not establish independent E9 judgments or replace owned/reference provenance. TikTok is deferred until the first song. Bryson approved an actual isolated backup restore using the existing break-glass identity; the orchestrator owns execution, and the identity must not be printed or exported into the record. These decisions do not authorize additional provider spend or public posting.
+
+## December 3 additional evidence and next trial
+
+- Hosted diagnostic run [47208995561](https://github.com/ontrackmarketing-AI/worldfamousdj/actions/runs/47208995561) passed D2 retrieval/corpus/rehydration and D5 fixtures at candidate `3cc3ad6`. This used an isolated PostgreSQL service and synthetic vectors, synthetic labels and stub embeddings; it is not real E9, production retrieval, or a deployed-release assertion. Local pgvector 0.6 failed the required HNSW setting; the hosted service supplied a compatible version.
+- On isolated PostgreSQL 16 with baseline `260cedf`, the role/rights/b-roll suite passed 20 tests including AC7, AC11–AC14 and 1,000 concurrent SKIP LOCKED claims without duplicate claims. The real b-roll fixture checked an actual MP4 and immutable copy; a separate rights fixture checked clear, attested sound provenance. The D1 local transfer fixture retrieved and verified five fixture stems and one slice after expired/partial failures. D4 linked 72h to the correct plan and tested grade rollback. D5 passed decay idempotency and concurrent retry, all six proof-law negative predicates, atomic promotion and rollback. These are isolated test records, not production acceptance.
+- The local stub suites tested strike pause after two simulated removals, artist/label denylist before provider/GPU calls, and backup plan construction including 35 daily / 12 monthly policy. They do not prove production strike behavior or actual retention. No production retention deletion drill was performed.
+- Actual production backup was decrypted and its archive listing contained 530 entries, per operator report; a matching PostgreSQL 18 isolated restore and comparison are underway. Archive listing is not restore or checksum parity evidence.
+
+After the authorized 64-second procedural source has been registered, hydrated, processed on the qualified image, and embeddings are ready, run on the tested release with appropriate app-role read access, R2 read credentials, FFmpeg, and stub mode disabled:
+
+```sh
+WFDJ_STUB=0 npx tsx scripts/verify-deconstruction.ts '<job-uuid>' '<distinctive-search-phrase>' '<40-character-deployed-release-sha>' 'sha256:<64-character-image-digest>'
+```
+
+Obtain the job ID from that trial and a search phrase actually present in its indexed slice metadata. Capture the release heartbeat, job/song/session/pod identifiers, outputs and digest records. Independently verify the image digest against the actual provider session: the script only echoes the operator-supplied digest and does not compare it to provider evidence. The script checks five decoded, hash-matched R2 stems, slices and indexed audio self-query, beat grid, key, drop, lexical match, and three matching release heartbeats. The elapsed-time value is printed; compare it separately with the wave's <=3-minute goal. Await queued embeddings rather than claiming retrieval before they exist. Preserve the old five-second queued object.
+
+A curated SoundCloud playlist is a later genuine-library input once Bryson creates and authorizes it. It is distinct from this procedural fixture; likes or playlist metadata alone do not provide cleared master audio. TikTok and any held public post remain deferred until the first song and explicit posting authorization.
