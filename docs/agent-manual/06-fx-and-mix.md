@@ -18,7 +18,7 @@ title: FX Allowlist, Bass-Music OTT/Clipper/Sidechain Recipes, Presets, and Gain
 
 ## 2. Loading Presets (`fx load-preset`)
 
-`fx load-preset` supports **`Surge XT`**, **`Vital`**, and **`sfizz`** via REAPER preset / `.RPL` / state-chunk loading:
+Use `fx load-preset` with an installed REAPER preset name or a compatible `.vstpreset` file for **`Surge XT`**, **`Vital`**, or **`sfizz`**.
 
 ```bash
 wfdj-reaper --json fx load-preset \
@@ -27,7 +27,7 @@ wfdj-reaper --json fx load-preset \
   --preset "BassHouse_Wobble"
 ```
 
-- Pick preset names/refs from `plan.assets` (`kind='preset'`, indexed by `index_surge.py`) or template factory defaults.
+- Pick an installed preset name or a compatible `.vstpreset` reference from `plan.assets` or the template defaults. Import or convert source `.fxp`, `.RPL`, or `.vital` assets in REAPER before using them in this command.
 - Any file path passed to `--preset` is checked by `PathJail` and must live inside `/studio/samples` or `/studio/templates`.
 - Heavy `Vital` / `Surge XT` growl layers with OTT + distortion can be resampled cleanly with `track freeze --track Mid_Bass_2` or `item bounce --item-id <id>` to save CPU and lock phase.
 
