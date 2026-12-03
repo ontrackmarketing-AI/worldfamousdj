@@ -31,7 +31,7 @@ class PodConfig(BaseModel):
     studio_scratch_max_gb: int = Field(default=60, ge=1, le=500)
     studio_scratch_ttl_days: int = Field(default=7, ge=1, le=90)
     studio_root: Path = Path("/studio")
-    heartbeat_file: Path = Path("/run/wfdj/last_neon_heartbeat")
+    heartbeat_file: Path = Path("/run/wfdj/heartbeat/last_neon_heartbeat")
     drain_file: Path = Path("/studio/scratch/DRAIN")
     bridge_dir: Path = Path("/studio/scratch/bridge")
     proxy_socket: Path = Path("/run/wfdj-proxy/mcp.sock")
@@ -109,7 +109,7 @@ def load_pod_config(env: Mapping[str, str] | None = None) -> PodConfig:
         studio_scratch_max_gb=int(source.get("STUDIO_SCRATCH_MAX_GB", "60")),
         studio_scratch_ttl_days=int(source.get("STUDIO_SCRATCH_TTL_DAYS", "7")),
         studio_root=studio_root,
-        heartbeat_file=Path(source.get("WFDJ_HEARTBEAT_FILE", "/run/wfdj/last_neon_heartbeat")),
+        heartbeat_file=Path(source.get("WFDJ_HEARTBEAT_FILE", "/run/wfdj/heartbeat/last_neon_heartbeat")),
         drain_file=Path(source.get("WFDJ_DRAIN_FILE", str(studio_root / "scratch" / "DRAIN"))),
         bridge_dir=Path(source.get("WFDJ_BRIDGE_DIR", str(studio_root / "scratch" / "bridge"))),
         proxy_socket=Path(source.get("WFDJ_PROXY_SOCKET", "/run/wfdj-proxy/mcp.sock")),
