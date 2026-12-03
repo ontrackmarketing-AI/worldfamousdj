@@ -220,6 +220,7 @@ export interface ContractMakePlan {
 
 export type MakePlanConfig = Pick<
   WorkerConfig,
+  | 'SLACK_USER_BRYSON'
   | 'DATABASE_URL_MUSIC'
   | 'R2_BUCKET_MEDIA'
   | 'RUNPOD_TEMPLATE_ID'
@@ -1489,6 +1490,43 @@ async function runInTxIfPool<T>(
   return fn(pool);
 }
 
+/** Atomically claim one paused state and record its author; the same job may retry. */
+export async function claimPlanningResume(pool: Queryable, params: {
+  sessionId: string; jobId: string; actorId: string; kind: 'low_answerability' | 'jev_degraded';
+  previousStatus: 'blocked_unanswerable' | 'awaiting_confirm'; jevDegraded: boolean;
+}): Promise<boolean> {
+  return runInTxIfPool(pool, async client => {
+    const claimed = await client.query<{id: string}>(`UPDATE planning_sessions
+      SET status = 'resuming', job_id = $3,
+          context = jsonb_set(context, '{_resume_override}', to_jsonb($4::text), true)
+      WHERE id = $1 AND status = $2 RETURNING id`,
+      [params.sessionId, params.previousStatus, params.jobId, params.kind]);
+    if (!claimed.rows[0]) {
+      const retry = await client.query<{id: string}>(`SELECT id FROM planning_sessions
+        WHERE id = $1 AND status = 'resuming' AND job_id = $2 AND context->>'_resume_override' = $3`,
+        [params.sessionId, params.jobId, params.kind]);
+      return Boolean(retry.rows[0]);
+    }
+    await client.query(`INSERT INTO decision_log
+      (planning_session_id, job_id, decision_type, summary, payload, actor_type, actor_id, jev_degraded)
+      VALUES ($1, $2, 'plan', $3, $4::jsonb, 'curator', $5, $6)`,
+      [params.sessionId, params.jobId, `Curator override (${params.kind}) resuming make_plan from ${params.previousStatus}`,
+        JSON.stringify({override_kind: params.kind, overridden_by: params.actorId, previous_status: params.previousStatus}),
+        params.actorId, params.jevDegraded]);
+    return true;
+  });
+}
+
+/** Transition and subsequent generation writes must share one DB transaction. */
+export async function transitionPlanningResume(client: Queryable, values: unknown[]): Promise<boolean> {
+  const result = await client.query<{id: string}>(`UPDATE planning_sessions
+    SET status = 'planned', plan = $2::jsonb, is_exploration = $3, experiment_id = $4,
+        variant_id = $5, retrieved_asset_ids = $6::uuid[], retrieved_lesson_ids = $7::uuid[],
+        answerable_prob = $8, jev_degraded = $9
+    WHERE id = $1 AND status = 'resuming' AND job_id = $10 RETURNING id`, values);
+  return Boolean(result.rows[0]);
+}
+
 export async function runMakePlan(
   ctx: JobContext,
   deps: MakePlanHandlerDeps,
@@ -1629,6 +1667,12 @@ export async function runMakePlan(
   let answerableProb: number | null = null;
 
   if (parsed.resumePlanningSessionId) {
+    if (actor.actorType !== 'curator' || actor.actorId !== deps.cfg.SLACK_USER_BRYSON ||
+        (parsed.overriddenBy !== actor.actorId) ||
+        (parsed.overrideKind !== 'low_answerability' && parsed.overrideKind !== 'jev_degraded')) {
+      return { ok: false, status: 'guard_blocked', guard: 'resume_unauthorized', reason: 'A matching curator override is required.' };
+    }
+    const expectedStatus = parsed.overrideKind === 'jev_degraded' ? 'awaiting_confirm' : 'blocked_unanswerable';
     const psRes = await deps.pool.query<{
       id: string;
       status: string;
@@ -1637,8 +1681,9 @@ export async function runMakePlan(
       context: SavedPlanningSessionContext | null;
       answerable_prob: number | string | null;
       jev_degraded: boolean;
+      job_id: string | null;
     }>(
-      `SELECT id, status, brief_text, gear, context, answerable_prob, jev_degraded
+      `SELECT id, status, brief_text, gear, context, answerable_prob, jev_degraded, job_id
          FROM planning_sessions
         WHERE id = $1
         LIMIT 1`,
@@ -1659,7 +1704,7 @@ export async function runMakePlan(
         reason: 'Planning session was cancelled.',
       };
     }
-    if (existing.status !== 'blocked_unanswerable' && existing.status !== 'awaiting_confirm') {
+    if (existing.status !== expectedStatus && !(existing.status === 'resuming' && existing.job_id === ctx.job.id)) {
       return {
         ok: false,
         status: 'guard_blocked',
@@ -1702,27 +1747,12 @@ export async function runMakePlan(
         ? Number(existing.answerable_prob)
         : (saved.answerableProb ?? null);
 
-    // Log the curator override in append-only `decision_log`.
-    await deps.pool.query(
-      `INSERT INTO decision_log (
-         planning_session_id, job_id, decision_type, summary, payload,
-         actor_type, actor_id, jev_degraded
-       )
-       VALUES ($1, $2, 'plan', $3, $4::jsonb, $5, $6, $7)`,
-      [
-        planningSessionId,
-        ctx.job.id,
-        `Curator override (${parsed.overrideKind ?? 'manual'}) resuming make_plan from ${existing.status}`,
-        JSON.stringify({
-          override_kind: parsed.overrideKind ?? 'manual',
-          overridden_by: parsed.overriddenBy ?? actor.actorId,
-          previous_status: existing.status,
-        }),
-        actor.actorType,
-        parsed.overriddenBy ?? actor.actorId,
-        jevDegraded,
-      ],
-    );
+    const claimed = await claimPlanningResume(deps.pool, {
+      sessionId: planningSessionId, jobId: ctx.job.id, actorId: actor.actorId,
+      kind: parsed.overrideKind, previousStatus: expectedStatus, jevDegraded,
+    });
+    if (!claimed) return { ok: false, status: 'guard_blocked', guard: 'resume_already_claimed',
+      planning_session_id: planningSessionId, reason: 'This planning session is already being resumed or has changed.' };
   } else {
     planningSessionId = genUuid();
     brief = parsed.brief || 'curated bass music clip';
@@ -2291,30 +2321,13 @@ export async function runMakePlan(
   const persisted = await runInTxIfPool(deps.pool, async (client) => {
     // 8a. Write/update `planning_sessions` -> status = 'planned'
     if (sessionExistsInDb) {
-      await client.query(
-        `UPDATE planning_sessions
-            SET status = 'planned',
-                plan = $2::jsonb,
-                is_exploration = $3,
-                experiment_id = $4,
-                variant_id = $5,
-                retrieved_asset_ids = $6::uuid[],
-                retrieved_lesson_ids = $7::uuid[],
-                answerable_prob = $8,
-                jev_degraded = $9
-          WHERE id = $1`,
-        [
-          planningSessionId,
-          JSON.stringify(plan),
-          expResult.isExploration,
-          expResult.experimentId,
-          expResult.variantId,
-          plan.assets.map((a) => a.library_asset_id),
-          plan.lessons.map((l) => l.lesson_id),
-          answerableProb,
-          jevDegraded || expResult.jevDegraded,
-        ],
-      );
+      const transitioned = await transitionPlanningResume(client, [
+        planningSessionId, JSON.stringify(plan), expResult.isExploration, expResult.experimentId,
+        expResult.variantId, plan.assets.map((a) => a.library_asset_id),
+        plan.lessons.map((l) => l.lesson_id), answerableProb,
+        jevDegraded || expResult.jevDegraded, ctx.job.id,
+      ]);
+      if (!transitioned) return null;
     } else {
       await client.query(
         `INSERT INTO planning_sessions (
@@ -2464,6 +2477,9 @@ export async function runMakePlan(
 
     return { musicMakeJobId: enq.job.id };
   });
+
+  if (!persisted) return { ok: false, status: 'guard_blocked', guard: 'resume_already_completed',
+    planning_session_id: planningSessionId, reason: 'This planning session was already completed or cancelled.' };
 
   // =========================================================================
   // STEP 9: Ensure GPU Session (OUTSIDE any DB TX!) + Refusal Rollback
