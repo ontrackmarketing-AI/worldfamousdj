@@ -1,0 +1,54 @@
+name: Isolated human drop PostgreSQL fixture
+on:
+  push:
+    branches: [mvp/dec3-data-probe]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  human-drop-pg:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CANDIDATE_SHA: 94f65ee319abb62d63befd29fffe8f52656f3420
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_dev_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run restricted-role human-drop fixture
+        env:
+          PGPASSWORD: postgres_dev_password
+          DATABASE_URL_DIRECT: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/wfdj_human_drop_probe
+          WFDJ_HUMAN_DROP_TEST_DSN: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/wfdj_human_drop_probe
+          PYTHONPATH: pod
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          npm ci
+          python -m pip install 'psycopg[binary]' httpx
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f docker/init-roles.sql
+          createdb -h 127.0.0.1 -U postgres wfdj_human_drop_probe
+          npm run db:migrate
+          python scripts/human-drop-pg-fixture.py
