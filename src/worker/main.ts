@@ -59,6 +59,7 @@ import {
   type TikTokDisplayClient,
 } from './clients/tiktok.js';
 import { createGpuStartHandler } from './gpu-session.js';
+import { DeconstructTransferLoop } from './deconstruct-transfer.js';
 import { createBackupDumpHandler } from './handlers/backup-and-rotation.js';
 import { createCachePruneHandler } from './handlers/cache-prune.js';
 import {
@@ -593,6 +594,7 @@ export function createWorkerRuntime(
     slackChannelId: cfg.SLACK_CHANNEL_OPS,
   });
 
+  const transferLoop = new DeconstructTransferLoop(pool, mediaStore, logger);
   let heartbeatTimer: NodeJS.Timeout | null = null;
   let stopped = false;
 
@@ -624,12 +626,14 @@ export function createWorkerRuntime(
       }, 30_000);
       heartbeatTimer.unref?.();
       toolGateLoop.start();
+      transferLoop.start();
       worker.start();
     },
 
     async runOnce(): Promise<number> {
       await emitHeartbeat();
       await toolGateLoop.tick();
+      await transferLoop.tick();
       return worker.runOnce();
     },
 
@@ -640,6 +644,7 @@ export function createWorkerRuntime(
         clearInterval(heartbeatTimer);
         heartbeatTimer = null;
       }
+      transferLoop.stop();
       await toolGateLoop.stop();
       await worker.stop(50_000);
       await closePool(pool, logger);

@@ -27,7 +27,7 @@ from typing import Any
 from wfdj_pod.config import parse_versions_lock
 from wfdj_pod.db import PodDatabase
 from wfdj_pod.keydetect import detect_key
-from wfdj_pod.media import MediaTransferClient, sha256_file
+from wfdj_pod.media import MediaTransferClient
 
 PRE_TRANSIENT_FADE_MS = 3.0  # 2–5 ms pre-transient fade preserving bar-1 kick punch (§8.2 step 10)
 DROP_NEXT_LABELS = frozenset({"chorus", "inst"})
@@ -589,6 +589,8 @@ def run_deconstruct_job(
     job_id = str(job["id"])
     slice_only = bool(payload.get("slice_only", False))
     upload_urls: dict[str, str] = dict(payload.get("upload_urls") or {})
+    verify_urls: dict[str, str] = dict(payload.get("upload_verify_urls") or {})
+    output_uris: dict[str, str] = dict(payload.get("output_uris") or {})
 
     stage_runner = runner or DeconstructStageRunner()
     dx_dir = work_root / "dx" / song_id
@@ -612,6 +614,27 @@ def run_deconstruct_job(
     media_rows: list[dict[str, Any]] = []
     stems_rows: list[dict[str, Any]] = []
     analysis_gaps: list[str] = []
+
+    def _upload_verified(key: str, uri: str, path: Path) -> tuple[str, int]:
+        # A successful PUT alone does not prove that the complete object is readable.
+        put_url = upload_urls.get(key) or upload_urls.get(uri)
+        get_url = verify_urls.get(key) or verify_urls.get(uri)
+        if not put_url or not get_url:
+            raise RuntimeError(f"Missing upload or verification capability for {key}")
+        uploaded = media.upload_file(put_url, path, uri, content_type="audio/flac")
+        if uploaded.num_bytes <= 0:
+            raise RuntimeError(f"Empty uploaded object for {key}")
+        verify_path = dx_dir / f".verify_{path.name}"
+        try:
+            downloaded = media.download_verified(
+                get_url, verify_path, expected_sha256=uploaded.sha256,
+                max_bytes=uploaded.num_bytes,
+            )
+            if downloaded.num_bytes != uploaded.num_bytes:
+                raise RuntimeError(f"Uploaded object size mismatch for {key}")
+        finally:
+            verify_path.unlink(missing_ok=True)
+        return uploaded.sha256, uploaded.num_bytes
 
     # Step 1: Fetch & normalize master
     _step(1, "fetch_normalize")
@@ -727,13 +750,10 @@ def run_deconstruct_job(
         for stem_type in ("vocals", "instrumental", "drums", "bass", "other"):
             flac_path = dx_dir / f"{stem_type}.flac"
             stage_runner.encode_flac(stem_paths[stem_type], flac_path)
-            storage_uri = f"r2://wfdj-media/media/stems/{song_id}/{stem_type}.flac"
-            put_url = upload_urls.get(f"stem:{stem_type}") or upload_urls.get(storage_uri)
-            if put_url:
-                up = media.upload_file(put_url, flac_path, storage_uri, content_type="audio/flac")
-                digest, num_bytes = up.sha256, up.num_bytes
-            else:
-                digest, num_bytes = sha256_file(flac_path), flac_path.stat().st_size
+            storage_uri = output_uris.get(f"stem:{stem_type}")
+            if not storage_uri:
+                raise RuntimeError(f"Missing output URI for stem:{stem_type}")
+            digest, num_bytes = _upload_verified(f"stem:{stem_type}", storage_uri, flac_path)
             stems_rows.append(
                 {
                     "stem_type": stem_type,
@@ -792,13 +812,10 @@ def run_deconstruct_job(
         slice_flac = dx_dir / f"slice_{asset_id}.flac"
         stage_runner.slice_to_flac(src_path, slice_flac, s_start, s_end)
 
-        slice_uri = f"r2://wfdj-media/media/slices/{asset_id}.flac"
-        put_url = upload_urls.get(f"slice:{asset_id}") or upload_urls.get(slice_uri)
-        if put_url:
-            up = media.upload_file(put_url, slice_flac, slice_uri, content_type="audio/flac")
-            s_sha, s_bytes = up.sha256, up.num_bytes
-        else:
-            s_sha, s_bytes = sha256_file(slice_flac), slice_flac.stat().st_size
+        slice_uri = output_uris.get(f"slice:{asset_id}")
+        if not slice_uri:
+            raise RuntimeError(f"Missing output URI for slice:{asset_id}")
+        s_sha, s_bytes = _upload_verified(f"slice:{asset_id}", slice_uri, slice_flac)
 
         media_rows.append(
             {
@@ -822,13 +839,10 @@ def run_deconstruct_job(
             )
             inst_flac = dx_dir / f"slice_{asset_id}_inst.flac"
             stage_runner.slice_to_flac(comp_src_path, inst_flac, s_start, s_end)
-            inst_uri = f"r2://wfdj-media/media/slices/{asset_id}_inst.flac"
-            inst_put = upload_urls.get(f"slice_inst:{asset_id}") or upload_urls.get(inst_uri)
-            if inst_put:
-                up_i = media.upload_file(inst_put, inst_flac, inst_uri, content_type="audio/flac")
-                i_sha, i_bytes = up_i.sha256, up_i.num_bytes
-            else:
-                i_sha, i_bytes = sha256_file(inst_flac), inst_flac.stat().st_size
+            inst_uri = output_uris.get(f"slice_inst:{asset_id}")
+            if not inst_uri:
+                raise RuntimeError(f"Missing output URI for slice_inst:{asset_id}")
+            i_sha, i_bytes = _upload_verified(f"slice_inst:{asset_id}", inst_uri, inst_flac)
             media_rows.append(
                 {
                     "uri": inst_uri,
