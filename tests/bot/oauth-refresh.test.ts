@@ -12,6 +12,8 @@ const defer = () => { let resolve!: () => void; const promise = new Promise<void
 
 test('direct app role serializes rotating refresh and preserves newer enrollment', {skip: !url}, async () => {
   const pool = new pg.Pool({connectionString: url, max: 6});
+  const fixtureLock = await pool.connect();
+  await fixtureLock.query("SELECT pg_advisory_lock(hashtext('wfdj-oauth-test-fixture'))");
   const save = (provider: 'soundcloud' | 'tiktok', access: string, refresh: string) => saveEncryptedOAuthToken(pool, {provider, accessToken: access, refreshToken: refresh, accessExpiresAt: new Date(Date.now() - 1000), accountRef: 'legacy-account-id', encKeyB64: key});
   try {
     for (const provider of ['soundcloud', 'tiktok'] as const) {
@@ -43,7 +45,7 @@ test('direct app role serializes rotating refresh and preserves newer enrollment
       const recovered = await failing;
       assert.equal(recovered.token.accessToken, 'enrolled-again'); assert.equal(recovered.token.lastError, null);
     }
-  } finally { await pool.end(); }
+  } finally { await fixtureLock.query("SELECT pg_advisory_unlock(hashtext('wfdj-oauth-test-fixture'))"); fixtureLock.release(); await pool.end(); }
 });
 
 
@@ -55,6 +57,8 @@ test('rejects known transaction poolers', () => {
 
 test('key rotation waits for in-flight token refresh', {skip: !url}, async () => {
   const pool = new pg.Pool({connectionString: url, max: 4});
+  const fixtureLock = await pool.connect();
+  await fixtureLock.query("SELECT pg_advisory_lock(hashtext('wfdj-oauth-test-fixture'))");
   const newKey = Buffer.alloc(32, 8).toString('base64');
   try {
     await saveEncryptedOAuthToken(pool, {provider:'soundcloud', accessToken:'old', refreshToken:'old-refresh', accessExpiresAt:new Date(0), encKeyB64:key});
@@ -68,5 +72,5 @@ test('key rotation waits for in-flight token refresh', {skip: !url}, async () =>
     assert.equal(finished, false);
     release.resolve(); await refresh; await rotation;
     assert.equal((await loadDecryptedOAuthToken(pool, 'soundcloud', newKey))?.refreshToken, 'new-refresh');
-  } finally { await pool.end(); }
+  } finally { await fixtureLock.query("SELECT pg_advisory_unlock(hashtext('wfdj-oauth-test-fixture'))"); fixtureLock.release(); await pool.end(); }
 });
