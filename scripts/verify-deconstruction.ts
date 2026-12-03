@@ -19,7 +19,7 @@ interface MediaRow {
   bytes: string | null;
 }
 
-async function checkAudio(store: MediaStore, row: MediaRow) {
+async function checkAudio(store: MediaStore, row: MediaRow, expectStudioFlac = false) {
   const size = Number(row.bytes);
   assert(Number.isSafeInteger(size) && size > 0, `${row.label}: missing registered byte count`);
   assert(row.sha256 && /^[\da-f]{64}$/i.test(row.sha256), `${row.label}: missing registered digest`);
@@ -34,7 +34,23 @@ async function checkAudio(store: MediaStore, row: MediaRow) {
     windowsHide: true,
   });
   assert.equal(result.status, 0, `${row.label}: FFmpeg decode failed (${result.error?.message ?? result.stderr})`);
-  console.log(JSON.stringify({ check: 'r2_audio', id: row.id, label: row.label, bytes: size, sha256: row.sha256 }));
+  const inspected = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries',
+    'stream=codec_name,sample_rate,channels,bits_per_raw_sample', '-of', 'json', 'pipe:0'], {
+    input: data,
+    encoding: 'utf8',
+    timeout: 60_000,
+    windowsHide: true,
+  });
+  assert.equal(inspected.status, 0, `${row.label}: FFprobe failed (${inspected.error?.message ?? inspected.stderr})`);
+  const format = JSON.parse(inspected.stdout).streams?.[0];
+  assert(format, `${row.label}: a playable audio stream is required`);
+  if (expectStudioFlac) {
+    assert.equal(format.codec_name, 'flac', `${row.label}: output codec`);
+    assert.equal(Number(format.sample_rate), 44_100, `${row.label}: sample rate`);
+    assert.equal(format.channels, 2, `${row.label}: stereo output`);
+    assert.equal(Number(format.bits_per_raw_sample), 24, `${row.label}: sample bit depth`);
+  }
+  console.log(JSON.stringify({ check: 'r2_audio', id: row.id, label: row.label, bytes: size, sha256: row.sha256, format }));
 }
 
 async function main() {
@@ -60,7 +76,7 @@ async function main() {
       job_master_uri: string | null; job_master_sha256: string | null; registered_master_sha256: string | null;
       duration_ms: number | null; musical_key: string | null; key_confidence: string | null;
       beat_count: number | null; downbeat_count: number | null; drop_count: number;
-      release_matches: boolean; beatgrid_matches_attempt: boolean | null;
+      release_matches: boolean; beatgrid_matches_attempt: boolean | null; key_matches_attempt: boolean | null;
       analysis_gaps: unknown; claimed_at: Date | null; finished_at: Date | null;
       session_status: string | null; stopped_at: Date | null; hard_cap_minutes: number | null;
       estimated_cost_usd: string | null;
@@ -75,6 +91,8 @@ async function main() {
              m.sha256 AS registered_master_sha256, m.bytes AS master_bytes,
              cardinality(b.beats_ms) AS beat_count, cardinality(b.downbeats_ms) AS downbeat_count,
              b.updated_at BETWEEN j.claimed_at AND j.finished_at AS beatgrid_matches_attempt,
+             (s.key_confidence = (j.result->>'key_confidence')::numeric
+               AND s.camelot = (j.result->>'camelot')) AS key_matches_attempt,
              (SELECT count(*)::int FROM song_sections x WHERE x.song_id = s.id
                AND x.label = 'drop' AND (
                  (x.source = 'drop_heuristic' AND x.created_at BETWEEN j.claimed_at AND j.finished_at)
@@ -113,7 +131,8 @@ async function main() {
     assert(Number(job.assets_sliced) > 0, 'The tested job must emit slices');
     assert(job.beatgrid_matches_attempt && Number(job.beat_count) > 0 && Number(job.downbeat_count) > 0,
       'Beat grid and downbeats must come from the tested attempt');
-    assert(job.musical_key && Number(job.key_confidence) >= 0.15, 'The musical key must meet the confidence threshold');
+    assert(job.key_matches_attempt && job.musical_key && Number(job.key_confidence) >= 0.15,
+      'The musical key must match the attempt and meet the confidence threshold');
     assert(job.drop_count > 0, 'The full-length fixture requires a heuristic or human-marked drop');
 
     const stems = await client.query<MediaRow & { stem_sha256: string }>(`
@@ -154,12 +173,12 @@ async function main() {
     const baseUri = `r2://${mediaBucket}/${attemptPrefix}`;
     for (const stem of stems.rows) {
       assert.equal(stem.uri, `${baseUri}/stems/${stem.label}.flac`, `${stem.label}: unexpected stem object URI`);
-      await checkAudio(store, stem);
+      await checkAudio(store, stem, true);
     }
     for (const slice of slices.rows) {
       const suffix = slice.companion ? '_inst' : '';
       assert.equal(slice.uri, `${baseUri}/slices/${slice.id}${suffix}.flac`, `${slice.label}: unexpected slice object URI`);
-      await checkAudio(store, slice);
+      await checkAudio(store, slice, true);
     }
 
     const index = await client.query<{ source_id: string; content_hash: string; vector: string }>(`

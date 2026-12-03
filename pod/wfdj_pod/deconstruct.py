@@ -698,6 +698,8 @@ with open(sys.argv[3], 'w', encoding='utf-8') as output:
                 af,
                 "-c:a",
                 "flac",
+                "-sample_fmt",
+                "s32",
                 str(dst),
             ],
             timeout_sec=120,
