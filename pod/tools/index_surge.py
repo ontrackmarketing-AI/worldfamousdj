@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import struct
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -75,6 +76,26 @@ def _extract_tags(plugin: str, category: str, stem_name: str) -> list[str]:
     return sorted(tokens)[:12]
 
 
+def validate_vst3_state(data: bytes) -> None:
+    """Check bounded VST3 container structure; this does not prove loadability."""
+    if len(data) < 56 or len(data) > 64 * 1024 * 1024 or data[:4] != b"VST3":
+        raise ValueError("invalid VST3 preset header or size")
+    version = struct.unpack_from("<I", data, 4)[0]
+    list_offset = struct.unpack_from("<Q", data, 40)[0]
+    if version != 1 or list_offset < 48 or list_offset + 8 > len(data):
+        raise ValueError("invalid VST3 preset version or list offset")
+    if data[list_offset:list_offset + 4] != b"List":
+        raise ValueError("invalid VST3 preset chunk list")
+    count = struct.unpack_from("<I", data, list_offset + 4)[0]
+    if not count or count > 4096 or list_offset + 8 + 20 * count > len(data):
+        raise ValueError("invalid VST3 preset chunk count")
+    for index in range(count):
+        entry_offset = list_offset + 8 + 20 * index
+        offset, size = struct.unpack_from("<QQ", data, entry_offset + 4)
+        if offset < 48 or offset > list_offset or size > list_offset - offset:
+            raise ValueError("invalid VST3 preset chunk bounds")
+
+
 def discover_presets(manifest: Path, root: Path) -> list[IndexedPreset]:
     """Validate locally held, human-cleared native states and their provenance."""
     root = root.resolve(strict=True)
@@ -102,7 +123,11 @@ def discover_presets(manifest: Path, root: Path) -> list[IndexedPreset]:
         path = (root / relative).resolve(strict=True)
         if not path.is_relative_to(root) or not path.is_file() or path in seen:
             raise ValueError("preset path must be unique and within the preset root")
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if path.stat().st_size > 64 * 1024 * 1024:
+            raise ValueError("preset exceeds size limit")
+        data = path.read_bytes()
+        validate_vst3_state(data)
+        digest = hashlib.sha256(data).hexdigest()
         if digest != entry["sha256"].lower():
             raise ValueError("preset SHA-256 mismatch")
         seen.add(path)

@@ -1,6 +1,7 @@
 import hashlib
 import importlib.util
 import json
+import struct
 import sys
 from pathlib import Path
 
@@ -16,7 +17,7 @@ def test_native_manifest_enforces_rights_hash_and_paths(tmp_path):
     root = tmp_path / "presets"
     root.mkdir()
     state = root / "original.vstpreset"
-    state.write_bytes(b"synthetic test state")
+    state.write_bytes(b"VST3" + struct.pack("<I", 1) + b"0" * 32 + struct.pack("<Q", 52) + b"test" + b"List" + struct.pack("<I", 1) + b"Comp" + struct.pack("<QQ", 48, 4))
     manifest = tmp_path / "manifest.json"
     entry = {"path": state.name, "plugin": "Vital", "name": "Original", "sha256": hashlib.sha256(state.read_bytes()).hexdigest(), "source": "original", "licence_note": "owner cleared", "load_evidence": "isolated REAPER test", "human_cleared": True}
     def write():
@@ -31,3 +32,8 @@ def test_native_manifest_enforces_rights_hash_and_paths(tmp_path):
         with pytest.raises(ValueError):
             module.discover_presets(manifest, root)
         entry[field] = previous
+
+
+def test_renamed_raw_state_is_rejected(tmp_path):
+    with pytest.raises(ValueError):
+        module.validate_vst3_state(b"raw vital file" * 10)
