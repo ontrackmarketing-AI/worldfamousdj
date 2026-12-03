@@ -51,7 +51,7 @@ RUN curl -fsSL https://github.com/sfztools/sfizz-ui/releases/download/1.2.3/sfiz
     && bundle="$(find /tmp/sfizz-install -type d -name 'sfizz.vst3' -print -quit)" \
     && test -n "${bundle}" && mkdir -p /out && cp -a "${bundle}" /out/sfizz.vst3 \
     && cp /tmp/sfizz-1.2.3/LICENSE /out/LICENSE
-FROM ${CUDA_BASE_IMAGE}
+FROM ${CUDA_BASE_IMAGE} AS studio-plugins
 
 ARG VLLM_VERSION=0.26.0
 ARG TRANSFORMERS_VERSION=5.8.0
@@ -140,10 +140,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       tini \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=ffmpeg-builder /out/bin/ffmpeg /usr/local/bin/ffmpeg
-COPY --from=ffmpeg-builder /out/bin/ffprobe /usr/local/bin/ffprobe
-COPY --from=ffmpeg-builder /tmp/ffmpeg-7.1.3/COPYING.GPLv2 /usr/share/doc/wfdj-ffmpeg/COPYING.GPLv2
-COPY --from=allin1-builder /opt/wfdj/python311 /opt/wfdj/python311
 
 # ---------------------------------------------------------------------------
 # 2. Tailscale (userspace-networking + --ssh) & runpodctl (Layer-4 guard)
@@ -234,6 +230,15 @@ COPY --from=sfizz-builder /out/LICENSE /usr/share/doc/wfdj-sfizz/LICENSE
 RUN mkdir -p \
       /usr/local/lib/vst3/Vital.vst3 \
     && chmod -R 0755 /usr/local/lib/vst3
+
+# Lightweight target for offline REAPER scan/load diagnosis. The default target
+# below continues through the complete runtime and image preflight.
+COPY pod/tools/probe-reaper-vst3.sh pod/tools/probe-reaper-vst3.lua /opt/wfdj/tools/
+FROM studio-plugins AS studio-runtime
+COPY --from=ffmpeg-builder /out/bin/ffmpeg /usr/local/bin/ffmpeg
+COPY --from=ffmpeg-builder /out/bin/ffprobe /usr/local/bin/ffprobe
+COPY --from=ffmpeg-builder /tmp/ffmpeg-7.1.3/COPYING.GPLv2 /usr/share/doc/wfdj-ffmpeg/COPYING.GPLv2
+COPY --from=allin1-builder /opt/wfdj/python311 /opt/wfdj/python311
 
 # ---------------------------------------------------------------------------
 # 5. Python venv: vLLM (pinned), matchering, analysis CLIs, wfdj-pod package
