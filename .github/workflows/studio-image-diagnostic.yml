@@ -8,14 +8,17 @@ jobs:
   linux-build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      SOURCE_SHA: eba46a5a17741333f3e272cd6aff7893ef1d1499
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Identify source and check Linux builder
         run: |
-          git rev-parse HEAD^
-          git diff --exit-code HEAD^ HEAD -- pod
+          git rev-parse "$SOURCE_SHA"
+          git diff --exit-code "$SOURCE_SHA" HEAD -- pod
           df -h / /var/lib/docker
           docker version
           docker buildx ls
@@ -25,11 +28,11 @@ jobs:
           GHCR_OWNER: ontrackmarketing-ai
           BUILDKIT_PROGRESS: plain
         run: |
-          export GIT_SHA="$(git rev-parse HEAD^)"
+          export GIT_SHA="$(git rev-parse "$SOURCE_SHA")"
           bash pod/build.sh --no-push
       - name: Record image metadata and disk
         if: always()
         run: |
-          sha="$(git rev-parse HEAD^)"
+          sha="$(git rev-parse "$SOURCE_SHA")"
           docker image inspect "ghcr.io/ontrackmarketing-ai/wfdj-pro6000-qwen-dsh:${sha}" --format '{{.Id}} {{.RepoDigests}} {{.Size}}' || true
           df -h / /var/lib/docker
