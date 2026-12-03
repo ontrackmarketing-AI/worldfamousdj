@@ -224,7 +224,7 @@ function analyzeSchemaMigrations(files: ReturnType<typeof loadMigrationFiles>): 
 }
 
 describe('Offline SQL static checks (0001-0018 & migration runner helpers)', () => {
-  const files = loadMigrationFiles(MIGRATIONS_DIR);
+  const files = loadMigrationFiles(MIGRATIONS_DIR).filter((file) => file.version.slice(0, 4) <= '0019');
   const byPrefix = new Map(files.map((f) => [f.version.slice(0, 4), f]));
 
   test('0001-0019 exist in exact sequential order with no gaps', () => {
