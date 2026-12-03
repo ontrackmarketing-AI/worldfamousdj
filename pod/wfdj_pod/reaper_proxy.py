@@ -1570,6 +1570,8 @@ class ProxyEngine:
                 if payload["method"] == "wfdj/release_job":
                     if self.active_job is not None and self.active_job.owner_token == token:
                         self.active_job = None
+                        if isinstance(getattr(self.adapter, "backend", None), FileIPCBridge):
+                            self.adapter.backend.expected_instance = None
                         self._rendered_outputs.clear()
                     return {**response, "result": {"ok": True}}
                 if self.active_job is not None and self.active_job.budgets.elapsed_sec() <= self.active_job.budgets.max_wall_sec:
@@ -1599,10 +1601,15 @@ class ProxyEngine:
                     if not 0 < limit <= getattr(budgets, attr):
                         raise ValueError("Invalid job budget")
                     setattr(budgets, attr, limit)
+                if isinstance(getattr(self.adapter, "backend", None), FileIPCBridge):
+                    instance = self.adapter.backend.read_heartbeat().get("bridge_instance")
+                    if not isinstance(instance, str) or not instance:
+                        raise BridgeDownError("Heartbeat missing bridge instance")
+                    self.adapter.backend.expected_instance = instance
                 self.active_job = ActiveJobContext(job_id, generation_id, plan, verified_paths, budgets, owner_token=token)
                 self._rendered_outputs.clear()
                 return {**response, "result": {"ok": True}}
-            except (TypeError, ValueError, AttributeError, KeyError, PathJailError):
+            except (TypeError, ValueError, AttributeError, KeyError, PathJailError, BridgeDownError):
                 return {**response, "error": {"code": -32602, "message": "Invalid trusted job context"}}
 
 

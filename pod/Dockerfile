@@ -6,6 +6,16 @@
 # and are NEVER baked into this image.
 
 ARG CUDA_BASE_IMAGE=nvidia/cuda:13.0.2-cudnn-runtime-ubuntu24.04@sha256:14d94b039cb94bbd5da559f303b46bc4b0d5d6c24ab1a9d7b186e566ed3400dc
+FROM ${CUDA_BASE_IMAGE} AS ffmpeg-builder
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils build-essential pkg-config nasm \
+    libass-dev libx264-dev libfreetype-dev libfontconfig-dev libharfbuzz-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL https://ffmpeg.org/releases/ffmpeg-7.1.3.tar.xz -o /tmp/ffmpeg.tar.xz \
+    && echo 'f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe  /tmp/ffmpeg.tar.xz' | sha256sum -c - \
+    && tar -xJf /tmp/ffmpeg.tar.xz -C /tmp \
+    && cd /tmp/ffmpeg-7.1.3 \
+    && ./configure --prefix=/out --disable-doc --disable-debug --disable-ffplay --enable-gpl --enable-libx264 --enable-libass --enable-libfreetype --enable-libfontconfig --enable-libharfbuzz \
+    && make -j2 && make install
 FROM ${CUDA_BASE_IMAGE} AS sfizz-builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl build-essential cmake pkg-config \
     libsndfile1-dev libx11-dev libfreetype-dev libxcb1-dev libxcb-util-dev libxcb-cursor-dev \
@@ -71,7 +81,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       supervisor \
       xvfb \
       xauth \
-      ffmpeg \
+      libass9 \
+      libx264-164 \
+      libharfbuzz0b \
       sox \
       libsndfile1 \
       libasound2t64 \
@@ -105,6 +117,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       xz-utils \
       tini \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ffmpeg-builder /out/bin/ffmpeg /usr/local/bin/ffmpeg
+COPY --from=ffmpeg-builder /out/bin/ffprobe /usr/local/bin/ffprobe
 
 # ---------------------------------------------------------------------------
 # 2. Tailscale (userspace-networking + --ssh) & runpodctl (Layer-4 guard)

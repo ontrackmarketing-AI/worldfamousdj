@@ -2,11 +2,35 @@ from __future__ import annotations
 
 import io
 import json
+import time
 import uuid
 from pathlib import Path
 
 from wfdj_pod.reaper_mcp_stdio import serve
-from wfdj_pod.reaper_proxy import VERB_SPECS, PathJail, ProxyEngine
+from wfdj_pod.reaper_proxy import VERB_SPECS, PathJail, ProxyEngine, MockBridgeBackend, ReaperMCPAdapter, FileIPCBridge
+
+
+def test_bound_job_rejects_new_bridge_instance(tmp_path: Path):
+    bridge_dir = tmp_path / "bridge"
+    bridge_dir.mkdir()
+    heartbeat = bridge_dir / "heartbeat"
+    def set_instance(instance: str) -> None:
+        heartbeat.write_text(json.dumps({"epoch_ms": time.time() * 1000, "bridge_instance": instance}))
+    set_instance("instance-one")
+    backend = FileIPCBridge(bridge_dir=bridge_dir)
+    engine = ProxyEngine(adapter=ReaperMCPAdapter(backend=backend), path_jail=PathJail(tmp_path), require_active_job=True)
+    token = str(uuid.uuid4())
+    bound = engine.handle_job_control({"method":"wfdj/bind_job", "params":{
+        "owner_token":token, "job_id":str(uuid.uuid4()), "generation_id":str(uuid.uuid4()),
+        "plan":{"gear":1,"target":{},"assets":[],"budgets":{"turns":2,"tool_calls":2,"renders":1,"wall_sec":60}},
+        "asset_paths":{},
+    }}, True)
+    assert bound["result"]["ok"]
+    set_instance("instance-two")
+    assert engine.handle_request({"verb":"project.status", "args":{}})["error"] == "bridge_down"
+    assert not list((bridge_dir / "req").glob("*.json"))
+    engine.handle_job_control({"method":"wfdj/release_job", "params":{"owner_token":token}}, True)
+    assert backend.expected_instance is None
 
 
 def test_stdio_keeps_only_proxy_tools_and_requires_a_trusted_active_job():
@@ -41,7 +65,7 @@ def test_stdio_keeps_only_proxy_tools_and_requires_a_trusted_active_job():
 
 
 def test_trusted_binding_validates_generation_assets_and_blocks_unrelated_paths(tmp_path: Path):
-    engine = ProxyEngine(path_jail=PathJail(tmp_path), require_active_job=True)
+    engine = ProxyEngine(adapter=ReaperMCPAdapter(backend=MockBridgeBackend()), path_jail=PathJail(tmp_path), require_active_job=True)
     job_id = "11111111-1111-4111-8111-111111111111"
     generation_id = "22222222-2222-4222-8222-222222222222"
     asset_id = "33333333-3333-4333-8333-333333333333"

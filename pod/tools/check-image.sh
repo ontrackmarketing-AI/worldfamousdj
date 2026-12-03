@@ -17,6 +17,18 @@ ffmpeg_release="$(ffmpeg -version 2>/dev/null | sed -nE '1s/^ffmpeg version ([0-
 if [[ ! "${ffmpeg_release}" =~ ^[0-9]+$ ]] || (( ffmpeg_release < ${FFMPEG_MIN_VERSION%%.*} )); then
   missing "FFmpeg ${FFMPEG_MIN_VERSION} or later is required"
 fi
+if ! ffmpeg -hide_banner -filters 2>/dev/null | grep ' subtitles ' >/dev/null; then
+  missing 'FFmpeg subtitles filter (libass) is unavailable'
+fi
+probe_dir="$(mktemp -d)"
+probe_video="${probe_dir}/probe.mp4"
+printf '1\n00:00:00,000 --> 00:00:00,200\nprobe\n' > "${probe_dir}/probe.srt"
+if ! ffmpeg -v error -f lavfi -i 'color=black:s=64x64:r=10:d=0.2' -vf "subtitles=${probe_dir}/probe.srt" -c:v libx264 -y "${probe_video}" \
+  || ! ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "${probe_video}" | grep -qx h264 \
+  || ! ffmpeg -v error -i "${probe_video}" -f null -; then
+  missing 'FFmpeg H.264 encode/decode probe failed'
+fi
+rm -rf "${probe_dir}"
 
 for plugin in SurgeXT Vital sfizz lsp-plugins AirwindowsConsolidated; do
   binary="$(find -L "/usr/local/lib/vst3/${plugin}.vst3" -type f -name '*.so' -print -quit 2>/dev/null || true)"
