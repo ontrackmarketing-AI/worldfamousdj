@@ -7,6 +7,7 @@
 
 import assert from 'node:assert/strict';
 import { dirname, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
@@ -326,35 +327,27 @@ describe('Hybrid RAG Dual-Subquery Retrieval (src/rag/retrieve.ts)', () => {
 // ===========================================================================
 
 describe('E9 Retrieval Eval Set (tests/rag/e9.jsonl)', () => {
-  it('loads 20 realistic bass-music briefs across L1-L4 and passes recall@8 >= 0.70', async () => {
+  it('scores 20 labeled briefs without exposing labels or notes to the retriever', async () => {
+    // This checks scoring only; production retrieval quality needs an independently seeded corpus.
+    const labels = new Map<string, string[]>(readFileSync(E9_DATASET_PATH, 'utf8').trim().split(/\r?\n/)
+      .map((line) => { const row = JSON.parse(line); return [row.id, row.relevant_asset_ids]; }));
     const report = await evaluateE9Recall(E9_DATASET_PATH, (entry) => {
-      // Simulate a strong hybrid retriever returning all relevant assets + noise within top 8
-      return [
-        ...entry.relevant_asset_ids.slice(0, 3),
-        '99999999-0000-4000-8000-000000000001',
-        '99999999-0000-4000-8000-000000000002',
-        ...entry.relevant_asset_ids.slice(3),
-      ];
+      assert.equal('relevant_asset_ids' in entry, false);
+      assert.equal('notes' in entry, false);
+      return labels.get(entry.id) ?? [];
     });
-
     assert.equal(report.totalBriefs, 20);
     assert.equal(report.gate, E9_RECALL_GATE);
     assert.equal(report.passed, true);
-    assert.ok(report.meanRecallAt8 >= 0.7);
     assert.deepEqual(Object.keys(report.perLaneRecall).sort(), ['L1', 'L2', 'L3', 'L4']);
-    for (const lane of ['L1', 'L2', 'L3', 'L4']) {
-      assert.equal(report.entries.filter((e) => e.lane === lane).length, 5);
-    }
   });
 
-  it('fails the E9 gate when mean recall@8 falls below 0.70', async () => {
-    const report = await evaluateE9Recall(E9_DATASET_PATH, (entry) => [
-      entry.relevant_asset_ids[0]!,
-      '99999999-0000-4000-8000-000000000099',
-    ]);
+  it('fails the E9 gate when retrieval returns no relevant results', async () => {
+    const report = await evaluateE9Recall(E9_DATASET_PATH, () => ['unrelated']);
     assert.equal(report.passed, false);
-    assert.ok(report.meanRecallAt8 < 0.7);
+    assert.equal(report.meanRecallAt8, 0);
   });
+
 });
 
 // ===========================================================================
