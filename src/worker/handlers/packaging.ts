@@ -15,6 +15,7 @@
  *   publish-gate holds so Bryson can finish tracks without deadlock.
  */
 
+import { SOUND_EDIT_SOURCE_PREDICATE } from '../clients/sound-provenance.js';
 import { alertDisabledProvider } from '../provider-status.js';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -377,6 +378,20 @@ interface OwnedClipElementSoundRow {
   tiktok_sound_url: string | null;
 }
 
+/** A typed curator decision must exist independently of the delivery payload. */
+export async function hasTypedCuratorOverride(client: Queryable, args: {
+  generationId: string; actorType: string; actorId: string; configuredCuratorId: string;
+  payloadActorId: string | null | undefined; reason: string; jobId: string;
+}): Promise<boolean> {
+  if (args.actorType !== 'curator' || args.actorId !== args.configuredCuratorId ||
+      args.payloadActorId !== args.actorId || !args.reason.trim()) return false;
+  const audit = await client.query<{id: string}>(`SELECT id FROM decision_log WHERE generation_id = $1
+    AND decision_type = 'publish_gate' AND actor_type = 'curator' AND actor_id = $2
+    AND payload->>'action' = 'override_deliver' AND payload->>'reason' = $3 AND job_id = $4 LIMIT 1`,
+    [args.generationId, args.actorId, args.reason.trim(), args.jobId]);
+  return Boolean(audit.rows[0]);
+}
+
 /**
  * Evaluates the non-bypassable TikTok Publish Gate (§9.2) integrated with the
  * Strike Governor (§14.1) and Gear 2 finishing-asset exemption.
@@ -420,6 +435,10 @@ export async function evaluatePublishGate(
          ON os.owned_element_version_id = ce.owned_element_version_id
         AND os.platform = $2
         AND os.deleted_at IS NULL
+        AND EXISTS (SELECT 1 FROM generations source
+          JOIN owned_element_versions target_oev ON target_oev.id = os.owned_element_version_id
+          WHERE source.id = os.source_generation_id AND os.sound_edit_uri = source.master_stream_uri
+            AND os.duration_ms = source.duration_ms AND ${SOUND_EDIT_SOURCE_PREDICATE})
       WHERE ce.generation_id = $1
         AND ce.role = 'owned'
       ORDER BY ce.owned_element_version_id,
@@ -429,9 +448,8 @@ export async function evaluatePublishGate(
   );
 
   const ownedSounds: OwnedSoundGateItem[] = ownedRes.rows
-    .filter((r) => r.owned_element_version_id !== null)
     .map((r) => ({
-      ownedElementVersionId: r.owned_element_version_id!,
+      ownedElementVersionId: r.owned_element_version_id ?? 'unverified',
       officialSoundId: r.official_sound_id,
       title: r.sound_title,
       status: r.sound_status ?? 'missing',
@@ -441,7 +459,7 @@ export async function evaluatePublishGate(
   const liveSoundUrls = ownedSounds
     .filter((s) => s.status === 'live_on_tiktok' && s.tiktokSoundUrl)
     .map((s) => s.tiktokSoundUrl!);
-  const unliveSounds = ownedSounds.filter((s) => s.status !== 'live_on_tiktok');
+  const unliveSounds = ownedSounds.filter((s) => s.status !== 'live_on_tiktok' || !s.tiktokSoundUrl?.trim());
 
   const trimmedOverride = opts.overrideReason?.trim() || null;
 
@@ -2019,19 +2037,24 @@ export function createPackagingHandlers(deps: PackagingHandlerDeps): PackagingHa
       );
     }
 
-    if (trigger === 'curator_override' && !payload.override_reason?.trim()) {
-      throw new NonRetryableJobError(
-        'curator_override trigger requires a non-empty override_reason',
-        'missing_override_reason',
-      );
+    if (trigger === 'curator_override') {
+      if (!payload.override_reason?.trim()) throw new NonRetryableJobError(
+        'curator_override trigger requires a non-empty override_reason', 'missing_override_reason');
+      if (!await hasTypedCuratorOverride(db, {generationId, actorType: ctx.job.actor_type,
+        actorId: ctx.job.actor_id, configuredCuratorId: deps.cfg.SLACK_USER_BRYSON,
+        payloadActorId: payload.actor_id, reason: payload.override_reason, jobId: ctx.job.id})) {
+        throw new NonRetryableJobError('Authenticated typed curator override required', 'unauthorized_override');
+      }
     }
-
-    const effectiveOverrideReason =
-      trigger === 'curator_override'
-        ? payload.override_reason!.trim()
-        : trigger === 'refresh_links' && gen.publish_gate_status === 'overridden'
-          ? 'Previously overridden by curator'
-          : null;
+    let effectiveOverrideReason = trigger === 'curator_override' ? payload.override_reason!.trim() : null;
+    if (trigger === 'refresh_links' && gen.publish_gate_status === 'overridden') {
+      const prior = await db.query<{reason: string}>(`SELECT payload->>'reason' AS reason FROM decision_log
+        WHERE generation_id = $1 AND decision_type = 'publish_gate' AND actor_type = 'curator'
+          AND actor_id = $2 AND payload->>'action' = 'override_deliver'
+          AND length(trim(COALESCE(payload->>'reason', ''))) > 0 ORDER BY created_at DESC LIMIT 1`,
+        [generationId, deps.cfg.SLACK_USER_BRYSON]);
+      effectiveOverrideReason = prior.rows[0]?.reason ?? null;
+    }
 
     const gate = await evaluatePublishGate(db, generationId, {
       platform: 'tiktok',
@@ -2062,7 +2085,7 @@ export function createPackagingHandlers(deps: PackagingHandlerDeps): PackagingHa
             override_reason: effectiveOverrideReason,
             status: gate.status,
           }),
-          payload.actor_id ?? ctx.job.actor_id ?? deps.cfg.SLACK_USER_BRYSON,
+          ctx.job.actor_id,
         ],
       );
     }

@@ -1337,22 +1337,7 @@ export async function handleModalSubmission(
     if (!reason) {
       return { ok: false, errors: { reason: 'Typed reason is required.' }, text: 'Reason required' };
     }
-    const jobId = await withTransaction(deps.pool, async (client) => {
-      await client.query(
-        `INSERT INTO decision_log (generation_id, decision_type, summary, actor_type, actor_id, payload)
-         VALUES ($1, 'publish_gate', $2, $3, $4, $5::jsonb)`,
-        [
-          generationId,
-          `Curator overrode publish gate for generation ${generationId.slice(0, 8)}`,
-          actor.actorType,
-          actor.actorId,
-          JSON.stringify({ generation_id: generationId, action: 'override_deliver', reason }),
-        ],
-      );
-      await client.query(
-        `UPDATE generations SET publish_gate_status = 'overridden', updated_at = now() WHERE id = $1`,
-        [generationId],
-      );
+    const result = await withTransaction(deps.pool, async (client) => {
       const enq = await enqueueJob(client, {
         jobType: 'deliver_generation',
         payload: {
@@ -1367,12 +1352,18 @@ export async function handleModalSubmission(
         actorType: actor.actorType,
         actorId: actor.actorId,
       });
-      return enq.job.id;
+      if (enq.inserted) await client.query(
+        `INSERT INTO decision_log (generation_id, job_id, decision_type, summary, actor_type, actor_id, payload)
+         VALUES ($1, $2, 'publish_gate', $3, $4, $5, $6::jsonb)`,
+        [generationId, enq.job.id, `Curator overrode publish gate for generation ${generationId.slice(0, 8)}`,
+          actor.actorType, actor.actorId, JSON.stringify({ generation_id: generationId, action: 'override_deliver', reason })],
+      );
+      return {jobId: enq.job.id, inserted: enq.inserted};
     });
     return {
       ok: true,
-      text: `Publish gate overridden — delivery queued (job \`${jobId.slice(0, 8)}\`).`,
-      data: { jobId },
+      text: result.inserted ? `Curator override recorded; delivery queued (job ${result.jobId.slice(0, 8)}).` : `Override delivery already queued or completed (job ${result.jobId.slice(0, 8)}).`,
+      data: { jobId: result.jobId },
     };
   }
 

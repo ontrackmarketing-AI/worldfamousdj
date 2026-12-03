@@ -25,6 +25,7 @@ import {
   validateAndCanonicalizeTrackUrl,
 } from '../worker/clients/soundcloud.js';
 import { beginEnrollment } from './oauth-state.js';
+import { SOUND_EDIT_SOURCE_PREDICATE } from '../worker/clients/sound-provenance.js';
 import { authorizeAndAudit, type AuthzAction } from './authz.js';
 import { timedAck, type AckLatencyRingBuffer } from './card-updater.js';
 
@@ -788,64 +789,42 @@ export async function handleSlashCommand(
 
     if (sub === 'add') {
       const oevId = parts[1];
-      const soundEditUri = parts[2] ?? null;
-      const durationMs = parts[3] ? Number(parts[3]) : null;
-      if (!oevId) {
-        return {
-          ok: false,
-          ephemeral: true,
-          text: 'Usage: `/sound add <owned_element_version_id> [sound_edit_uri] [duration_ms]`',
-        };
+      const generationId = parts[2];
+      if (!oevId || !generationId || parts.length !== 3) {
+        return { ok: false, ephemeral: true, text: 'Usage: `/sound add <owned_element_version_id> <sound_edit_generation_id>`' };
       }
-
-      const oevRes = await deps.pool.query<{
-        id: string;
-        owned_element_id: string;
-        commercial_track: string;
-        element_name: string;
-      }>(
-        `SELECT oev.id, oev.owned_element_id, oev.commercial_track, oe.name AS element_name
-           FROM owned_element_versions oev
-           JOIN owned_elements oe ON oe.id = oev.owned_element_id
-          WHERE oev.id = $1`,
-        [oevId],
-      );
-      const oev = oevRes.rows[0];
-      if (!oev) {
-        return { ok: false, ephemeral: true, text: `Owned element version \`${oevId}\` not found.` };
-      }
-      if (oev.commercial_track !== 'commercial_clear') {
-        return {
-          ok: false,
-          ephemeral: true,
-          text: `Refused: owned element version \`${oevId}\` has commercial_track='${oev.commercial_track}'. Only 'commercial_clear' sources may become Official Sounds.`,
-        };
-      }
-
       const created = await withTransaction(deps.pool, async (client) => {
+        const sourceRes = await client.query<{owned_element_id: string; element_name: string; master_stream_uri: string; duration_ms: number}>(
+          `SELECT target_oev.owned_element_id, oe.name AS element_name, source.master_stream_uri, source.duration_ms
+             FROM generations source
+             JOIN owned_element_versions target_oev ON target_oev.id = $2
+             JOIN owned_elements oe ON oe.id = target_oev.owned_element_id AND oe.deleted_at IS NULL
+            WHERE source.id = $1 AND ${SOUND_EDIT_SOURCE_PREDICATE}
+            FOR UPDATE OF source`, [generationId, oevId]);
+        const source = sourceRes.rows[0];
+        if (!source) return null;
         const osRes = await client.query<{ id: string }>(
-          `INSERT INTO official_sounds (
-             owned_element_version_id, platform, title, status, sound_edit_uri, duration_ms
-           )
-           VALUES ($1, 'tiktok', $2, 'draft', $3, $4)
-           RETURNING id`,
-          [oev.id, oev.element_name, soundEditUri, durationMs],
-        );
-        const soundId = osRes.rows[0]!.id;
-        await client.query(
-          `INSERT INTO releases (
-             title, status, kind, official_sound_id, owned_element_id, master_uri
-           )
-           VALUES ($1, 'draft', 'sound_edit', $2, $3, $4)`,
-          [oev.element_name, soundId, oev.owned_element_id, soundEditUri],
-        );
-        return soundId;
+          `INSERT INTO official_sounds (owned_element_version_id, platform, title, status,
+             sound_edit_uri, duration_ms, source_generation_id)
+           VALUES ($1, 'tiktok', $2, 'draft', $3, $4, $5)
+           ON CONFLICT (source_generation_id, owned_element_version_id, platform)
+             WHERE source_generation_id IS NOT NULL AND deleted_at IS NULL DO NOTHING RETURNING id`,
+          [oevId, source.element_name, source.master_stream_uri, source.duration_ms, generationId]);
+        if (!osRes.rows[0]) return {duplicate: true as const};
+        const soundId = osRes.rows[0].id;
+        await client.query(`INSERT INTO releases (title, status, kind, official_sound_id, owned_element_id, master_uri, generation_id)
+          VALUES ($1, 'draft', 'sound_edit', $2, $3, $4, $5)`,
+          [source.element_name, soundId, source.owned_element_id, source.master_stream_uri, generationId]);
+        return { duplicate: false as const, soundId, name: source.element_name };
       });
+      if (!created) return {ok: false, ephemeral: true,
+        text: 'Refused: the source must be a completed 62–90 second commercial-clear Sound Edit containing this attested owned element and no borrowed or unclear material.'};
 
+      if (created.duplicate) return {ok: false, ephemeral: true, text: 'This Sound Edit is already registered for that owned element.'};
       return {
         ok: true,
         ephemeral: false,
-        text: `Created Official Sound \`${created}\` (\`draft\`) + sound_edit release for *${oev.element_name}*.`,
+        text: `Created Official Sound \`${created.soundId}\` (\`draft\`) + sound_edit release for *${created.name}*.`,
       };
     }
 
