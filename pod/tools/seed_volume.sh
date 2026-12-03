@@ -120,7 +120,7 @@ if [[ "${ALLIN1_ONLY}" -eq 1 ]]; then
   # The upstream harmonix-all ensemble comprises eight fold weights. Cache the
   # pinned revision in the same HF_HOME used by the worker; this does not
   # install or prove the required NATTEN and madmom runtime dependencies.
-  run env HF_HOME="${HF_DIR}" WFDJ_ALLIN1_REVISION="${ALLIN1_HF_REVISION}" python3 -c \
+  run env HF_HOME="${HF_DIR}" WFDJ_ALLIN1_REVISION="${ALLIN1_HF_REVISION}" "${WFDJ_ALLIN1_PYTHON:-/opt/wfdj/python311/venv/bin/python}" -c \
     'import os; from huggingface_hub import snapshot_download; snapshot_download(repo_id="taejunkim/allinone", revision=os.environ["WFDJ_ALLIN1_REVISION"], allow_patterns=["harmonix-fold*.pth"])'
   if [[ "${DRY_RUN}" -eq 0 ]]; then
     snapshot="${HF_DIR}/hub/models--taejunkim--allinone/snapshots/${ALLIN1_HF_REVISION}"
@@ -139,7 +139,7 @@ if [[ "${WHISPER_ONLY}" -eq 1 ]]; then
   # alignment and VAD models remain separate, unverified prerequisites.
   model_dir="${CKPT_DIR}/whisperx/${WHISPERX_MODEL}"
   run mkdir -p "${model_dir}"
-  run env WFDJ_WHISPER_REPO="${WHISPERX_HF_REPO}" WFDJ_WHISPER_REVISION="${WHISPERX_HF_REVISION}" WFDJ_WHISPER_OUTPUT="${model_dir}" python3 -c \
+  run env WFDJ_WHISPER_REPO="${WHISPERX_HF_REPO}" WFDJ_WHISPER_REVISION="${WHISPERX_HF_REVISION}" WFDJ_WHISPER_OUTPUT="${model_dir}" "${WFDJ_MIR_PYTHON:-/opt/wfdj/mir/bin/python}" -c \
     'import os; from huggingface_hub import snapshot_download; snapshot_download(repo_id=os.environ["WFDJ_WHISPER_REPO"], revision=os.environ["WFDJ_WHISPER_REVISION"], local_dir=os.environ["WFDJ_WHISPER_OUTPUT"], allow_patterns=["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"])'
   if [[ "${DRY_RUN}" -eq 0 ]]; then
     for file in config.json model.bin tokenizer.json; do
@@ -181,10 +181,10 @@ else
   chmod 0644 "${BS_PATH}"
 fi
 echo "[seed-volume] Loading ${BS_ROFORMER_CKPT} into ${CKPT_DIR}/audio-separator"
-run env AUDIO_SEPARATOR_MODEL_DIR="${CKPT_DIR}/audio-separator" WFDJ_BS_CHECKPOINT="${BS_ROFORMER_CKPT}" python3 -c \
+run env AUDIO_SEPARATOR_MODEL_DIR="${CKPT_DIR}/audio-separator" WFDJ_BS_CHECKPOINT="${BS_ROFORMER_CKPT}" "${WFDJ_MIR_PYTHON:-/opt/wfdj/mir/bin/python}" -c \
   'import os; from audio_separator.separator import Separator; Separator().load_model(model_filename=os.environ["WFDJ_BS_CHECKPOINT"])'
 echo "[seed-volume] Loading ${HTDEMUCS_MODEL} into ${CKPT_DIR}/demucs"
-run env TORCH_HOME="${CKPT_DIR}/demucs" WFDJ_DEMUCS_MODEL="${HTDEMUCS_MODEL}" python3 -c \
+run env TORCH_HOME="${CKPT_DIR}/demucs" WFDJ_DEMUCS_MODEL="${HTDEMUCS_MODEL}" "${WFDJ_MIR_PYTHON:-/opt/wfdj/mir/bin/python}" -c \
   'import os; from demucs.pretrained import get_model; get_model(os.environ["WFDJ_DEMUCS_MODEL"])'
 if [[ "${DRY_RUN}" -eq 0 ]]; then
   chmod -R a+rX "${CKPT_DIR}/audio-separator" "${CKPT_DIR}/demucs"
