@@ -3,7 +3,7 @@
 
 - **Topic ID:** `WP-01` (`NB-08 — System Whitepapers: DAW, Plugins & Audio ML`)
 - **ChatGPT Report:** `docs/whitepapers/WP-01-reaper-headless-and-proxy.chatgpt.md` (`https://chatgpt.com/c/6b10c888-c5c4-83e9-b8ca-fc05cc23752b`)
-- **Gemini Report:** `docs/whitepapers/WP-01-reaper-headless-and-proxy.gemini.md` *(queued for Gemini)*
+- **Gemini Report:** `docs/whitepapers/WP-01-reaper-headless-and-proxy.gemini.md` (https://docs.google.com/document/d/1LvVRnOgxO4ESOMl1qIeufXml5PR7RTj-dcurk5J1sGs/edit)
 
 ---
 
@@ -46,6 +46,50 @@
 
 ---
 
-## Gemini Deep Research Sources
+## Gemini Deep Research Sources (45)
 
-*(Queued for Gemini Deep Research.)*
+- [https\://www\.reaper.fm/whatsnew.txt](https://www.reaper.fm/whatsnew.txt)
+- [https\://www\.reaper.fm/download-old.php](https://www.reaper.fm/download-old.php)
+- [https\://forum.cockos.com/showthread.php?p=2855336](https://forum.cockos.com/showthread.php?p=2855336)
+- [https\://mespotin.uber.space/Ultraschall/Reaper-Filetype-Descriptions.html](https://mespotin.uber.space/Ultraschall/Reaper-Filetype-Descriptions.html)
+- [https\://github.com/GareBear99/FreeEQ8/blob/main/CHANGELOG.md](https://github.com/GareBear99/FreeEQ8/blob/main/CHANGELOG.md)
+- [https\://github.com/chhoumann/obsidian-e2e](https://github.com/chhoumann/obsidian-e2e)
+- [https\://www\.reddit.com/r/Reaper/comments/1q0a28g/how\_to\_fix\_reaper\_not\_starting\_segmentation\_fault/](https://www.reddit.com/r/Reaper/comments/1q0a28g/how_to_fix_reaper_not_starting_segmentation_fault/)
+- [https\://whatsonyourbrain.com/blog/reaper-midi-zorin-os-18](https://whatsonyourbrain.com/blog/reaper-midi-zorin-os-18)
+- [https\://forum.cockos.com/showthread.php?p=826923](https://forum.cockos.com/showthread.php?p=826923)
+- [https\://lacinato.com/cm/blog/25-reaperportable](https://lacinato.com/cm/blog/25-reaperportable)
+- [https\://forum.cockos.com/showthread.php?t=287508](https://forum.cockos.com/showthread.php?t=287508)
+- [https\://forum.cockos.com/showthread.php?t=248969](https://forum.cockos.com/showthread.php?t=248969)
+- [https\://forum.cockos.com/showthread.php?t=135640](https://forum.cockos.com/showthread.php?t=135640)
+- [https\://forum.cockos.com/showthread.php?t=299655](https://forum.cockos.com/showthread.php?t=299655)
+- [https\://www\.aaroncendan.me/side-projects/reaper-sync](https://www.aaroncendan.me/side-projects/reaper-sync)
+- [https\://www\.reaper.fm/sdk/reascript/reascripthelp.html](https://www.reaper.fm/sdk/reascript/reascripthelp.html)
+- [https\://mespotin.uber.space/Ultraschall/Reaper\_Api\_Documentation.html](https://mespotin.uber.space/Ultraschall/Reaper_Api_Documentation.html)
+- [https\://www\.reaper.fm/download-old.php?ver=5x](https://www.reaper.fm/download-old.php?ver=5x)
+- [https\://github.com/ReaTeam/Doc/blob/master/REAPER-CLI.md](https://github.com/ReaTeam/Doc/blob/master/REAPER-CLI.md)
+- [https\://forum.cockos.com/showthread.php?t=295060](https://forum.cockos.com/showthread.php?t=295060)
+- [https\://forum.cockos.com/showthread.php?t=297086](https://forum.cockos.com/showthread.php?t=297086)
+- [https\://forums.cockos.com/showthread.php?p=2177138](https://forums.cockos.com/showthread.php?p=2177138)
+- [https\://peloreaper.blog.jp/archives/55950912.html](https://peloreaper.blog.jp/archives/55950912.html)
+- [https\://forum.cockos.com/showthread.php?p=2857261](https://forum.cockos.com/showthread.php?p=2857261)
+- [https\://club.reaget.com/t/topic/13161](https://club.reaget.com/t/topic/13161)
+- [https\://club.reaget.com/t/topic/13110](https://club.reaget.com/t/topic/13110)
+- [https\://club.reaget.com/t/topic/13000](https://club.reaget.com/t/topic/13000)
+- [https\://forum-amz.cockos.com/showthread.php?p=2173812](https://forum-amz.cockos.com/showthread.php?p=2173812)
+- [https\://forum.cockos.com/showthread.php?t=233712](https://forum.cockos.com/showthread.php?t=233712)
+- [https\://forum.cabbageaudio.com/t/cabbage-plugin-does-not-load-in-reaper-solved/2498](https://forum.cabbageaudio.com/t/cabbage-plugin-does-not-load-in-reaper-solved/2498)
+- [https\://forum.cockos.com/showthread.php?p=2031769](https://forum.cockos.com/showthread.php?p=2031769)
+- [https\://mespotin.uber.space/Ultraschall/US\_Api\_Introduction\_and\_Concepts.html](https://mespotin.uber.space/Ultraschall/US_Api_Introduction_and_Concepts.html)
+- [https\://mespotin.uber.space/Ultraschall/US\_Api\_Functions.html](https://mespotin.uber.space/Ultraschall/US_Api_Functions.html)
+- [https\://www\.videohelp.com/software/Reaper/version-history](https://www.videohelp.com/software/Reaper/version-history)
+- [https\://www\.reaper.fm/sdk/js/vars.php](https://www.reaper.fm/sdk/js/vars.php)
+- [https\://www\.reaper.fm/sdk/js/js.php](https://www.reaper.fm/sdk/js/js.php)
+- [https\://reaper.blog/2015/10/how-to-fix-a-broken-reaper-project/](https://reaper.blog/2015/10/how-to-fix-a-broken-reaper-project/)
+- [https\://www\.reaper.fm/userguide/ReaperUserGuide785c.pdf](https://www.reaper.fm/userguide/ReaperUserGuide785c.pdf)
+- [https\://forums.cockos.com/showthread.php?t=265808](https://forums.cockos.com/showthread.php?t=265808)
+- [https\://mespotin.uber.space/Ultraschall/Reaper\_Config\_Variables.html](https://mespotin.uber.space/Ultraschall/Reaper_Config_Variables.html)
+- [https\://git.wompmacho.com/wompmacho/configs/src/commit/dc21043b7c7144684d6ec9e5b4717bc89838a80c/docker\_compose/reaper-web/config/.config/REAPER/reaper.ini](https://git.wompmacho.com/wompmacho/configs/src/commit/dc21043b7c7144684d6ec9e5b4717bc89838a80c/docker_compose/reaper-web/config/.config/REAPER/reaper.ini)
+- [https\://u-he.com/support/faq/troubleshooting/](https://u-he.com/support/faq/troubleshooting/)
+- [https\://github.com/danja/downspout/blob/main/docs/install.md](https://github.com/danja/downspout/blob/main/docs/install.md)
+- [https\://github.com/robbert-vdh/yabridge/issues/418](https://github.com/robbert-vdh/yabridge/issues/418)
+- [https\://www\.reddit.com/r/Reaper/comments/1h2h0o2/someone\_please\_help\_me\_im\_running\_windows\_10\_and/](https://www.reddit.com/r/Reaper/comments/1h2h0o2/someone_please_help_me_im_running_windows_10_and/)
