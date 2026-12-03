@@ -135,7 +135,7 @@ VERB_SPECS: dict[str, VerbSpec] = {
         VerbSpec("fx.params", "fx", "params", False, False, "List parameter names and values for one FX.", ("--track <name>", "--fx <name>")),
         VerbSpec("fx.set-param", "fx", "set-param", True, False, "Set one FX parameter.", ("--track <name>", "--fx <name>", "--param <name>", "--value <val>")),
         VerbSpec("fx.bypass", "fx", "bypass", True, False, "Bypass or enable one FX.", ("--track <name>", "--fx <name>", "--bypass <bool>")),
-        VerbSpec("fx.load-preset", "fx", "load-preset", True, False, "Load a preset for Surge XT, Vital, or sfizz via state-chunk/.RPL.", ("--track <name>", "--plugin <Surge XT|Vital|sfizz>", "--preset <name_or_jailed_path>")),
+        VerbSpec("fx.load-preset", "fx", "load-preset", True, False, "Load an installed REAPER preset or a compatible .vstpreset for Surge XT, Vital, or sfizz.", ("--track <name>", "--plugin <Surge XT|Vital|sfizz>", "--preset <name_or_jailed_path>")),
         VerbSpec("fx.add", "fx", "add", True, False, "Add an allowlisted FX plugin to a track.", ("--track <name>", "--from-allowlist <name>")),
         # env (1)
         VerbSpec("env.write", "env", "write", True, False, "Write automation envelope points (e.g. WFDJ_Transition_Washout amount).", ("--track <name>", "--param <name>", "--points <json>")),

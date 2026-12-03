@@ -8,7 +8,7 @@
 ARG CUDA_BASE_IMAGE=nvidia/cuda:13.0.2-cudnn-runtime-ubuntu24.04@sha256:14d94b039cb94bbd5da559f303b46bc4b0d5d6c24ab1a9d7b186e566ed3400dc
 FROM ${CUDA_BASE_IMAGE} AS mir-builder
 ENV PIP_NO_CACHE_DIR=1
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 python3-venv python3-dev build-essential \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl python3 python3-venv python3-dev build-essential \
     libsndfile1 ffmpeg git && rm -rf /var/lib/apt/lists/* \
     && python3 -m venv /opt/wfdj/mir
 # NumPy <2 for audio-separator conflicts with vLLM's OpenCV requirement. Keep
@@ -76,7 +76,7 @@ ARG REAPER_VERSION=7.35
 ARG REAPER_SHA256=543d95513654622fbbac3086d63a0495a8db7f12e2ada990c30ad48030e9b8f2
 ARG SURGE_XT_VERSION=1.3.4
 ARG SURGE_XT_SHA256=a6e55064487f624147d515b9ae5fc79a568b69746675b2083abde628ca7bb151
-ARG VITAL_VERSION=1.5.5
+ARG VITAL_VERSION=1.0.7
 ARG LSP_PLUGINS_VERSION=1.2.21
 ARG RUNPODCTL_VERSION=1.14.12
 ARG RUNPODCTL_SHA256=8ff4ecb476ec7096e5002292e1cf4a76e5f1cd8eac895c0a7576cc366d676135

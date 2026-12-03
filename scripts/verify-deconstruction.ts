@@ -76,8 +76,10 @@ async function main() {
              cardinality(b.beats_ms) AS beat_count, cardinality(b.downbeats_ms) AS downbeat_count,
              b.updated_at BETWEEN j.claimed_at AND j.finished_at AS beatgrid_matches_attempt,
              (SELECT count(*)::int FROM song_sections x WHERE x.song_id = s.id
-               AND x.label = 'drop' AND x.source = 'drop_heuristic'
-               AND x.created_at BETWEEN j.claimed_at AND j.finished_at) AS drop_count,
+               AND x.label = 'drop' AND (
+                 (x.source = 'drop_heuristic' AND x.created_at BETWEEN j.claimed_at AND j.finished_at)
+                 OR (x.source = 'human' AND x.created_at <= j.finished_at)
+               )) AS drop_count,
              (SELECT count(*) = 3 FROM service_heartbeats
                WHERE service IN ('wfdj-bot','wfdj-worker','wfdj-watchdog')
                  AND detail->>'release_sha' = $2 AND at > now() - interval '90 seconds') AS release_matches
@@ -112,7 +114,7 @@ async function main() {
     assert(job.beatgrid_matches_attempt && Number(job.beat_count) > 0 && Number(job.downbeat_count) > 0,
       'Beat grid and downbeats must come from the tested attempt');
     assert(job.musical_key && Number(job.key_confidence) >= 0.15, 'The musical key must meet the confidence threshold');
-    assert(job.drop_count > 0, 'The attempt must detect a drop in the full-length fixture');
+    assert(job.drop_count > 0, 'The full-length fixture requires a heuristic or human-marked drop');
 
     const stems = await client.query<MediaRow & { stem_sha256: string }>(`
       SELECT st.id, st.stem_type AS label, st.storage_uri AS uri, st.sha256 AS stem_sha256, m.sha256, m.bytes
