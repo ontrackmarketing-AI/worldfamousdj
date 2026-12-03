@@ -130,6 +130,11 @@ verify_heartbeats() {
   local deadline=$(( SECONDS + HEARTBEAT_TIMEOUT_SEC ))
   local fresh_count
   while (( SECONDS <= deadline )); do
+    # The units allow five rapid restarts. Roll back before they hit the limit.
+    if systemctl show --property=NRestarts --value wfdj-bot wfdj-worker wfdj-watchdog |
+       grep -Eq '^([2-9]|[1-9][0-9]+)$'; then
+      return 1
+    fi
     if systemctl is-active --quiet wfdj-bot &&
        systemctl is-active --quiet wfdj-worker &&
        systemctl is-active --quiet wfdj-watchdog; then
