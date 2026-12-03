@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   linux-build:
-    if: ${{ !contains(github.event.head_commit.message, '[layer-only]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[layer-only]') && !contains(github.event.head_commit.message, '[plugins-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -43,6 +43,7 @@ jobs:
             docker run --rm --network none --entrypoint /bin/bash "$image" /opt/wfdj/tools/probe-reaper-vst3.sh
           fi
   allin1-layer:
+    if: ${{ contains(github.event.head_commit.message, '[layer-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -56,3 +57,18 @@ jobs:
           docker build --progress=plain --file pod/Dockerfile --target allin1-builder --tag wfdj-allin1-probe .
           docker image inspect wfdj-allin1-probe --format '{{.Id}} {{.Size}}'
           docker run --rm --network none --entrypoint /opt/wfdj/python311/venv/bin/python wfdj-allin1-probe -c 'import allin1, madmom, natten, torch; print(torch.__version__, natten.__version__)'
+  reaper-plugins:
+    if: ${{ contains(github.event.head_commit.message, '[plugins-only]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dcf86492889498b4e3310fd261abd6319829fc02
+          persist-credentials: false
+      - name: Build the public studio plugins and load them in REAPER
+        run: |
+          git rev-parse HEAD
+          docker build --progress=plain --file pod/Dockerfile --target studio-plugins --tag wfdj-studio-plugins .
+          docker image inspect wfdj-studio-plugins --format '{{.Id}} {{.Size}}'
+          docker run --rm --network none --entrypoint /bin/bash wfdj-studio-plugins /opt/wfdj/tools/probe-reaper-vst3.sh
