@@ -3,7 +3,7 @@
 
 - **Topic ID:** `KB-05` (`NB-02 — Music Theory, Harmony & Groove`)
 - **ChatGPT Report:** `docs/knowledge-base/KB-05-scales-modes-and-sub-register.chatgpt.md` (`https://chatgpt.com/c/6b10b18f-a484-83ea-bf92-a0ef45885e16`)
-- **Gemini Report:** `docs/knowledge-base/KB-05-scales-modes-and-sub-register.gemini.md` *(queued for Gemini reset)*
+- **Gemini Report:** `docs/knowledge-base/KB-05-scales-modes-and-sub-register.gemini.md` (https://docs.google.com/document/d/1oqcYox5zGcQcrP0DInwUPHTnNDJgp8f2TN8rlTGg5Wc/edit)
 
 ---
 
@@ -45,6 +45,51 @@
 
 ---
 
-## Gemini Deep Research Sources
+## Gemini Deep Research Sources (46)
 
-*(Queued for Gemini Deep Research reset.)*
+- [https\://en.wikipedia.org/wiki/Bark\_scale](https://en.wikipedia.org/wiki/Bark_scale)
+- [https\://www\.wikidoc.org/index.php/Bark\_scale](https://www.wikidoc.org/index.php/Bark_scale)
+- [https\://www\.sweetwater.com/insync/low-interval-limit/](https://www.sweetwater.com/insync/low-interval-limit/)
+- [https\://www\.scribd.com/document/531454210/Equal-loudness-Contours-3](https://www.scribd.com/document/531454210/Equal-loudness-Contours-3)
+- [unknown\_url](http://docs.google.com/unknown_url)
+- [https\://shop.solotech.com/products/l-acoustics-ks28-subwoofer](https://shop.solotech.com/products/l-acoustics-ks28-subwoofer)
+- [https\://forum.speakerplans.com/high-pass-filter-on-subs\_topic16083.html](https://forum.speakerplans.com/high-pass-filter-on-subs_topic16083.html)
+- [https\://dobsonsound.co.uk/rate-card/db-audiotechnik-b22-sub/](https://dobsonsound.co.uk/rate-card/db-audiotechnik-b22-sub/)
+- [https\://www\.talkbass.com/threads/proper-application-of-high-pass-filters.714170/](https://www.talkbass.com/threads/proper-application-of-high-pass-filters.714170/)
+- [https\://www\.massiveaudio.com/pages/how-to-set-subwoofer-crossovers-subsonic-filters](https://www.massiveaudio.com/pages/how-to-set-subwoofer-crossovers-subsonic-filters)
+- [https\://docs.meyersound.com/pdf/1100-lfc\_ds\_b3.pdf](https://docs.meyersound.com/pdf/1100-lfc_ds_b3.pdf)
+- [https\://www\.researchgate.net/publication/374956941\_Revision\_of\_ISO\_226\_Normal\_Equal-Loudness-Level\_Contours\_from\_2003\_to\_2023\_edition\_the\_background\_and\_results](https://www.researchgate.net/publication/374956941_Revision_of_ISO_226_Normal_Equal-Loudness-Level_Contours_from_2003_to_2023_edition_the_background_and_results)
+- [https\://m-ric.com/blog/math-of-harmony/](https://m-ric.com/blog/math-of-harmony/)
+- [https\://sethares.engr.wisc.edu/paperspdf/consonance.pdf](https://sethares.engr.wisc.edu/paperspdf/consonance.pdf)
+- [https\://www\.mpi.nl/world/materials/publications/levelt/Plomp\_Levelt\_Tonal\_1965.pdf](https://www.mpi.nl/world/materials/publications/levelt/Plomp_Levelt_Tonal_1965.pdf)
+- [https\://modeltheory.org/papers/2012musical-dissonance.pdf](https://modeltheory.org/papers/2012musical-dissonance.pdf)
+- [https\://www\.dafx.de/paper-archive/2000/pdf/Leman\_DAFXFinalPaper.pdf](https://www.dafx.de/paper-archive/2000/pdf/Leman_DAFXFinalPaper.pdf)
+- [https\://en.wikibooks.org/wiki/Sensory\_Systems/Computer\_Models/Auditory\_System\_Simulation](https://en.wikibooks.org/wiki/Sensory_Systems/Computer_Models/Auditory_System_Simulation)
+- [https\://mutor-2.github.io/ScienceOfMusic/units/04/](https://mutor-2.github.io/ScienceOfMusic/units/04/)
+- [https\://www\.tandfonline.com/doi/full/10.1080/17459737.2025.2560922](https://www.tandfonline.com/doi/full/10.1080/17459737.2025.2560922)
+- [https\://www\.audiosciencereview.com/forum/index.php?threads/electronic-bandwidth-limiting-for-bassreflex-speakers.61919/](https://www.audiosciencereview.com/forum/index.php?threads/electronic-bandwidth-limiting-for-bassreflex-speakers.61919/)
+- [https\://www\.openkeyscan.com/camelot-wheel-explained](https://www.openkeyscan.com/camelot-wheel-explained)
+- [https\://setlist.id/camelot-wheel](https://setlist.id/camelot-wheel)
+- [https\://odp.library.tamu.edu/stepstomusictheory/chapter/intervals/](https://odp.library.tamu.edu/stepstomusictheory/chapter/intervals/)
+- [https\://tunetapper.com/tools/camelot](https://tunetapper.com/tools/camelot)
+- [https\://www\.youtube.com/watch?v=vJ-JSWoQjvg](https://www.youtube.com/watch?v=vJ-JSWoQjvg)
+- [https\://www\.youtube.com/watch?v=q4LYzl3uXvs](https://www.youtube.com/watch?v=q4LYzl3uXvs)
+- [https\://www\.youtube.com/shorts/ph-aqNOkUWo](https://www.youtube.com/shorts/ph-aqNOkUWo)
+- [https\://www\.youtube.com/watch?v=A6Mu76E93pk](https://www.youtube.com/watch?v=A6Mu76E93pk)
+- [https\://cdn.standards.iteh.ai/samples/83117/6afa5bd94e0e4f32812c28c3b0a7b8ac/ISO-226-2023.pdf](https://cdn.standards.iteh.ai/samples/83117/6afa5bd94e0e4f32812c28c3b0a7b8ac/ISO-226-2023.pdf)
+- [https\://en.wikipedia.org/wiki/Equal-loudness\_contour](https://en.wikipedia.org/wiki/Equal-loudness_contour)
+- [https\://williamssoundstudio.com/tools/iso-226-equal-loudness-calculator-fletcher-munson.php](https://williamssoundstudio.com/tools/iso-226-equal-loudness-calculator-fletcher-munson.php)
+- [https\://giovannicordova.com/blog/low-volume-mixing-iso-226-2023-equal-loudness-compensation](https://giovannicordova.com/blog/low-volume-mixing-iso-226-2023-equal-loudness-compensation)
+- [https\://cdn-docs.av-iq.com/dataSheet/KS28\_Datasheet.pdf?\_\_hstc=60142450.73e620b4621f680e52287e00bfc47d4a.1787875200695.1787875200696.1787875200697.1&\_\_hssc=60142450.1.1787875200698&\_\_hsfp=c8f17bbcb4a5f209dbbe6f0cfe345857](https://cdn-docs.av-iq.com/dataSheet/KS28_Datasheet.pdf?__hstc=60142450.73e620b4621f680e52287e00bfc47d4a.1787875200695.1787875200696.1787875200697.1&__hssc=60142450.1.1787875200698&__hsfp=c8f17bbcb4a5f209dbbe6f0cfe345857)
+- [https\://www\.4wall.com/rentals/9759283/l-acoustics-ks28-subwoofer](https://www.4wall.com/rentals/9759283/l-acoustics-ks28-subwoofer)
+- [https\://shop.solotech.com/products/meyer-sound-1100-lfc-large-low-frequency-array-loudspeaker-w-rig](https://shop.solotech.com/products/meyer-sound-1100-lfc-large-low-frequency-array-loudspeaker-w-rig)
+- [https\://cuesale.com/product/meyer-sound-1100-lfc-subwoofer/](https://cuesale.com/product/meyer-sound-1100-lfc-subwoofer/)
+- [https\://frequencydetector.com/subwoofer-frequency-calculator/](https://frequencydetector.com/subwoofer-frequency-calculator/)
+- [https\://www\.reddit.com/r/diysound/comments/vhqp2b/do\_i\_need\_a\_high\_pass\_filter\_for\_a\_subwoofer/](https://www.reddit.com/r/diysound/comments/vhqp2b/do_i_need_a_high_pass_filter_for_a_subwoofer/)
+- [https\://www\.xcdmagnetic.com/news/optimizing-subwoofer-performance-with-a-high-pass-filter-for-enhanced-audio.html](https://www.xcdmagnetic.com/news/optimizing-subwoofer-performance-with-a-high-pass-filter-for-enhanced-audio.html)
+- [https\://en.wikipedia.org/wiki/Missing\_fundamental](https://en.wikipedia.org/wiki/Missing_fundamental)
+- [https\://munichmusiclabs.com/playground/missing-fundamental/](https://munichmusiclabs.com/playground/missing-fundamental/)
+- [https\://wtt.pauken.org/chapter-4-2/the-missing-fundamental](https://wtt.pauken.org/chapter-4-2/the-missing-fundamental)
+- [https\://kazinix.github.io/missing-fundamental/](https://kazinix.github.io/missing-fundamental/)
+- [https\://dj.studio/blog/camelot-wheel](https://dj.studio/blog/camelot-wheel)
+- [https\://soundgen.ai/tools/camelot-wheel](https://soundgen.ai/tools/camelot-wheel)
