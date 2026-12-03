@@ -153,6 +153,7 @@ class PostgresPodDatabase:
         self._dsn = database_url
         self._heartbeat_file = heartbeat_file
         self._active_attempt: int | None = None
+        self._active_session: str | None = None
 
     def _connect(self):
         import psycopg
@@ -296,6 +297,7 @@ class PostgresPodDatabase:
             conn.commit()
         touch_neon_heartbeat_file(self._heartbeat_file)
         self._active_attempt = int(job["attempts"]) if job is not None else None
+        self._active_session = session_id if job is not None else None
         return dict(job) if job is not None else None
 
     def mark_job_running(
@@ -316,9 +318,13 @@ class PostgresPodDatabase:
                            updated_at = now()
                      WHERE id = %s::uuid
                        AND claimed_by = %s
+                       AND status = 'claimed' AND attempts = %s
+                       AND gpu_session_id = %s::uuid AND lease_expires_at > now()
                     """,
-                    (progress_note, job_id, worker_id),
+                    (progress_note, job_id, worker_id, self._active_attempt, self._active_session),
                 )
+                if cur.rowcount != 1:
+                    raise RuntimeError("Job lease no longer valid")
             conn.commit()
 
     def heartbeat_job(
@@ -578,8 +584,8 @@ class PostgresPodDatabase:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT public.request_deconstruct_transfer(%s::uuid, %s, %s::uuid, %s) AS id",
-                    (job_id, worker_id, session_id, secret),
+                    "SELECT public.request_deconstruct_transfer(%s::uuid, %s, %s::uuid, %s, %s) AS id",
+                    (job_id, worker_id, session_id, self._active_attempt, secret),
                 )
                 request_id = cur.fetchone()["id"]
             conn.commit()

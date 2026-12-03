@@ -41,7 +41,7 @@ try {
  const secret = '1'.repeat(64);
  const malformed = randomUUID();
  await admin.query("INSERT INTO jobs(id,job_type,run_on,status,claimed_by,gpu_session_id,attempts,lease_expires_at,payload) VALUES ($1,'deconstruct_track','runpod','running','test-worker',$2,1,now()+interval '3 minutes',$3::jsonb)",[malformed,session,JSON.stringify({song_id:'not-a-uuid',master_uri:uri})]);
- const badReq = await music.query('SELECT public.request_deconstruct_transfer($1,$2,$3,$4) AS id',[malformed,'test-worker',session,secret]);
+ const badReq = await music.query('SELECT public.request_deconstruct_transfer($1,$2,$3,$4,$5) AS id',[malformed,'test-worker',session,1,secret]);
  await loop.tick();
  const badResult = await music.query('SELECT public.read_deconstruct_transfer($1,$2) AS response',[badReq.rows[0].id,secret]);
  if (!badResult.rows[0].response?.error) throw Error('malformed request did not fail independently');
@@ -51,13 +51,13 @@ try {
  const privateSong = randomUUID(), privateJob = randomUUID(), privateUri = `r2://wfdj-private/secrets/${privateSong}`;
  await admin.query("INSERT INTO songs(id,title,master_uri,master_sha256) VALUES ($1,'private fixture',$2,$3)",[privateSong,privateUri,createHash('sha256').update(privateSong).digest('hex')]);
  await admin.query("INSERT INTO jobs(id,job_type,run_on,status,claimed_by,gpu_session_id,attempts,lease_expires_at,payload) VALUES ($1,'deconstruct_track','runpod','running','test-worker',$2,1,now()+interval '3 minutes',$3::jsonb)",[privateJob,session,JSON.stringify({song_id:privateSong,master_uri:privateUri})]);
- const privateReq = await music.query('SELECT public.request_deconstruct_transfer($1,$2,$3,$4) AS id',[privateJob,'test-worker',session,secret]);
+ const privateReq = await music.query('SELECT public.request_deconstruct_transfer($1,$2,$3,$4,$5) AS id',[privateJob,'test-worker',session,1,secret]);
  await loop.tick();
  const privateResult = await music.query('SELECT public.read_deconstruct_transfer($1,$2) AS response',[privateReq.rows[0].id,secret]);
  if (!privateResult.rows[0].response?.error) throw Error('private bucket signed');
 
 
- const request = await music.query('SELECT public.request_deconstruct_transfer($1,$2,$3,$4) AS id',[job,'test-worker',session,secret]);
+ const request = await music.query('SELECT public.request_deconstruct_transfer($1,$2,$3,$4,$5) AS id',[job,'test-worker',session,1,secret]);
  await loop.tick();
  const response = await music.query('SELECT public.read_deconstruct_transfer($1,$2) AS response',[request.rows[0].id,secret]);
  const data = response.rows[0].response;
@@ -82,7 +82,24 @@ run_deconstruct_job(job,db,HttpPresignedMediaClient(),p,'test-worker',sys.argv[2
  if (check.rows[0].audio_ready) throw Error('expired URL published asset');
  const retry = async (attempt: number) => {
    await admin.query("UPDATE jobs SET attempts=$2,lease_expires_at=now()+interval '3 minutes' WHERE id=$1",[job,attempt]);
-   const req = await music.query('SELECT public.request_deconstruct_transfer($1,$2,$3,$4) AS id',[job,'test-worker',session,secret]);
+   let staleDenied = false;
+   try { await music.query('SELECT public.request_deconstruct_transfer($1,$2,$3,$4,$5)',[job,'test-worker',session,attempt-1,secret]); } catch { staleDenied = true; }
+   if (!staleDenied) throw Error('stale attempt acquired capabilities');
+   await admin.query("UPDATE jobs SET status='claimed' WHERE id=$1",[job]);
+   const staleCode = `import os,sys,tempfile
+from pathlib import Path
+from wfdj_pod.db import PostgresPodDatabase
+db=PostgresPodDatabase(os.environ['D1_MUSIC_URL'],Path(tempfile.mkdtemp())/'hb'); db._active_attempt=int(sys.argv[3])-1; db._active_session=sys.argv[2]
+try: db.mark_job_running(sys.argv[1],'test-worker')
+except RuntimeError: sys.exit(0)
+sys.exit(1)
+`;
+   const stale = spawn('python',['-c',staleCode,job,session,String(attempt)],{stdio:'inherit',env:{...process.env,PYTHONPATH:'pod'}});
+   if (await new Promise<number | null>(r => stale.on('exit',r)) !== 0) throw Error('stale attempt marked job running');
+   await admin.query("UPDATE jobs SET status='running' WHERE id=$1",[job]);
+
+
+   const req = await music.query('SELECT public.request_deconstruct_transfer($1,$2,$3,$4,$5) AS id',[job,'test-worker',session,attempt,secret]);
    await loop.tick();
    const result = await music.query('SELECT public.read_deconstruct_transfer($1,$2) AS response',[req.rows[0].id,secret]);
    return result.rows[0].response;
