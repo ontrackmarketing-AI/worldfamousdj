@@ -458,7 +458,7 @@ class DeconstructStageRunner:
         out_json = out_dir / "btc_chords.json"
         run_isolated_stage(
             "btc_chords",
-            [sys.executable, "-m", "btc_chords", "--audio", str(mix_path), "--out", str(out_json)],
+            [sys.executable, "/opt/wfdj/tools/btc_infer.py", "--audio", str(mix_path), "--out", str(out_json)],
             timeout_sec=180,
         )
         return json.loads(out_json.read_text(encoding="utf-8"))
