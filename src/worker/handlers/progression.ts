@@ -10,6 +10,7 @@
  * Rule: NEVER hold a Postgres transaction open across external HTTP / R2 / Slack calls.
  */
 
+import { alertDisabledProvider } from '../provider-status.js';
 import { execFile } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -450,9 +451,13 @@ export function createProgressionHandlers(deps: ProgressionHandlerDeps): {
   const nowFn = deps.now ?? (() => new Date());
 
   const sc_poll: WorkerJobHandler = async ({ pool, logger, progress }) => {
-    if (deps.soundCloudDisabled) return { skipped: true, reason: 'soundcloud_disabled' };
+    if (deps.soundCloudDisabled) {
+      await alertDisabledProvider(pool, 'soundcloud', 'disabled');
+      return { skipped: true, reason: 'soundcloud_disabled' };
+    }
     const playlistId = deps.config.SOUNDCLOUD_REVIEW_PLAYLIST_ID;
     if (!playlistId) {
+      await alertDisabledProvider(pool, 'soundcloud', 'playlist_not_configured');
       return { skipped: true, reason: 'SOUNDCLOUD_REVIEW_PLAYLIST_ID not configured' };
     }
 

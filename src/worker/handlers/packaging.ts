@@ -15,6 +15,7 @@
  *   publish-gate holds so Bryson can finish tracks without deadlock.
  */
 
+import { alertDisabledProvider } from '../provider-status.js';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -2366,6 +2367,7 @@ export function createPackagingHandlers(deps: PackagingHandlerDeps): PackagingHa
     }
 
     const chainOcrOnly = async (reason: string) => {
+      await alertDisabledProvider(db, 'tiktok', reason);
       if (mode !== 'nightly_reconcile') return { mode, skipped: true, reason };
       const scheduleKey = payload.scheduled_for ?? currentNow.toISOString().slice(0, 10);
       const chained = await enqueueJob(db, {

@@ -38,8 +38,9 @@ test('Postgres serializes concurrent ticks and preserves deliberate requeue', {s
   const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL_DIRECT });
   const cfg = { TZ: 'America/Chicago', NIGHTLY_STOP_LOCAL_TIME: '02:00', SOUNDCLOUD_POLL_SECONDS: 180 };
   const make = () => new WatchdogScheduler({ pool, cfg, logger: createLogger('test') });
-  const when = new Date('2044-12-03T09:00:00Z');
-  const key = 'stats_pull:2044-12-03T08:30:00.000Z';
+  const year = 2100 + Math.floor(Math.random() * 7000);
+  const when = new Date(`${year}-12-03T09:00:00Z`);
+  const key = `stats_pull:${year}-12-03T08:30:00.000Z`;
   try {
     await Promise.all([make().tick(when), make().tick(when)]);
     await pool.query("UPDATE jobs SET status = 'dead_letter' WHERE job_type = 'stats_pull' AND idempotency_key = $1", [key]);
@@ -50,9 +51,20 @@ test('Postgres serializes concurrent ticks and preserves deliberate requeue', {s
     await make().tick(when);
     result = await pool.query("SELECT id FROM jobs WHERE job_type = 'stats_pull' AND idempotency_key = $1", [key]);
     assert.equal(result.rowCount, 2);
-    await make().tick(new Date('2044-12-04T09:00:00Z'));
-    result = await pool.query("SELECT id FROM jobs WHERE job_type = 'stats_pull' AND idempotency_key = $1", ['stats_pull:2044-12-04T08:30:00.000Z']);
+    await make().tick(new Date(`${year}-12-04T09:00:00Z`));
+    result = await pool.query("SELECT id FROM jobs WHERE job_type = 'stats_pull' AND idempotency_key = $1", [`stats_pull:${year}-12-04T08:30:00.000Z`]);
     assert.equal(result.rowCount, 1);
   } finally { await pool.end(); }
 });
 
+import { alertDisabledProvider } from '../../src/worker/provider-status.js';
+test('disabled provider incident is durable and deduplicated across calls', {skip: !process.env.TEST_DATABASE_URL_DIRECT}, async () => {
+  const pool = new Pool({connectionString: process.env.TEST_DATABASE_URL_DIRECT});
+  const reason = `test_${Date.now()}`;
+  try {
+    await Promise.all([alertDisabledProvider(pool, 'tiktok', reason), alertDisabledProvider(pool, 'tiktok', reason)]);
+    await alertDisabledProvider(pool, 'tiktok', reason);
+    const rows = await pool.query('SELECT id FROM ops_incidents WHERE dedupe_key = $1 AND resolved_at IS NULL', [`integration:disabled:tiktok:${reason}`]);
+    assert.equal(rows.rowCount, 1);
+  } finally { await pool.end(); }
+});
