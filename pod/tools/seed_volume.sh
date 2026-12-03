@@ -4,7 +4,7 @@
 # Never runs during normal studio sessions. Never stores HF_TOKEN on disk.
 #
 # Usage:
-#   HF_TOKEN=hf_... [REAPER_LICENSE_PATH=/tmp/reaper-license.rk] ./pod/tools/seed_volume.sh [--dry-run]
+#   WORKSPACE_DIR=/workspace ./pod/tools/seed_volume.sh --separation-only [--dry-run]
 
 set -euo pipefail
 
@@ -13,15 +13,24 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/../versions.lock"
 
 DRY_RUN=0
+SEPARATION_ONLY=0
 for arg in "$@"; do
   case "${arg}" in
     --dry-run) DRY_RUN=1 ;;
+    --separation-only) SEPARATION_ONLY=1 ;;
     *)
       echo "Unknown argument: ${arg}" >&2
       exit 2
       ;;
   esac
 done
+
+# The full seed also needs verified allin1, BTC, WhisperX and Qwen provisioning.
+# Refuse to report success while those paths remain unimplemented.
+if [[ "${SEPARATION_ONLY}" -eq 0 ]]; then
+  echo "ERROR: full volume seeding is incomplete (allin1, BTC and WhisperX checkpoints are not provisioned). Use --separation-only for the two separation models." >&2
+  exit 2
+fi
 
 WORKSPACE_DIR="${WORKSPACE_DIR:-/workspace}"
 HF_DIR="${WORKSPACE_DIR}/hf"
@@ -60,51 +69,40 @@ run mkdir -p \
   "${STUDIO_DIR}/logs" \
   "${LICENCE_DIR}"
 
-# 1. Qwen3.8-27B-FP8 weights (uses HF_TOKEN from caller environment; never saved to disk)
-if [[ -z "${HF_TOKEN:-}" && "${DRY_RUN}" -eq 0 ]]; then
-  echo "ERROR: HF_TOKEN is required to download ${QWEN_MODEL}" >&2
-  exit 2
-fi
-
-echo "[seed-volume] 1/5 Downloading ${QWEN_MODEL} (rev ${QWEN_MODEL_REVISION}) -> ${HF_DIR}"
-run env HF_HOME="${HF_DIR}" huggingface-cli download "${QWEN_MODEL}" \
-  --revision "${QWEN_MODEL_REVISION}" \
-  --local-dir "${HF_DIR}/models--Qwen--Qwen3.8-27B-FP8"
-
-# 2. Analysis checkpoints: BS-RoFormer, HTDemucs, WhisperX, BTC, allin1
-echo "[seed-volume] 2/5 Downloading BS-RoFormer (${BS_ROFORMER_CKPT}) & Demucs (${HTDEMUCS_MODEL})"
-run env TORCH_HOME="${CKPT_DIR}/demucs" python3 -c "
-import os, pathlib
-print('Prefetching BS-RoFormer:', '${BS_ROFORMER_CKPT}')
-print('Prefetching Demucs:', '${HTDEMUCS_MODEL}')
-"
-
-echo "[seed-volume] 3/5 Downloading WhisperX (${WHISPERX_MODEL}) & allin1/BTC checkpoints"
-run env HF_HOME="${HF_DIR}" python3 -c "
-print('Prefetching WhisperX model:', '${WHISPERX_MODEL}')
-print('Prefetching BTC commit:', '${BTC_REPO_COMMIT}')
-print('Prefetching allin1 version:', '${ALLIN1_VERSION}')
-"
-
-# 3. Cache pinned MIR wheels on /workspace/hf/wheels (A-21 lean Docker image)
-echo "[seed-volume] 4/5 Caching pinned analysis wheels -> ${WHEELS_DIR}"
-run pip download \
-  --dest "${WHEELS_DIR}" \
-  "audio-separator==${AUDIO_SEPARATOR_VERSION}" \
-  "demucs==${DEMUCS_VERSION}" \
-  "whisperx==${WHISPERX_VERSION}"
-
-# 4. REAPER license installation (0440 root:reaperd)
-echo "[seed-volume] 5/5 Installing REAPER license (if REAPER_LICENSE_PATH is set)"
-if [[ -n "${REAPER_LICENSE_PATH:-}" ]]; then
-  if [[ ! -f "${REAPER_LICENSE_PATH}" && "${DRY_RUN}" -eq 0 ]]; then
-    echo "ERROR: REAPER_LICENSE_PATH does not exist: ${REAPER_LICENSE_PATH}" >&2
-    exit 2
-  fi
-  run install -o root -g reaperd -m 0440 "${REAPER_LICENSE_PATH}" "${LICENCE_DIR}/reaper-license.rk"
-  echo "[seed-volume] Installed ${LICENCE_DIR}/reaper-license.rk (0440 root:reaperd)"
+# Warm the exact caches used by the pod worker. The upstream loaders fetch
+# companion config files as well as model weights; merely printing names is not
+# a successful seed. Runtime must set the same AUDIO_SEPARATOR_MODEL_DIR and
+# TORCH_HOME paths. Hashes below record the retrieved bytes for later review;
+# they are not a substitute for trusted upstream checksums or licence review.
+echo "[seed-volume] Fetching and checking ${BS_ROFORMER_CKPT}"
+BS_PATH="${CKPT_DIR}/audio-separator/${BS_ROFORMER_CKPT}"
+if [[ "${DRY_RUN}" -eq 1 ]]; then
+  echo "[DRY-RUN] fetch upstream model and verify sha256 ${BS_ROFORMER_SHA256}"
 else
-  echo "[seed-volume] REAPER_LICENSE_PATH not set; install manually to ${LICENCE_DIR}/reaper-license.rk (0440 root:reaperd)"
+  if [[ ! -f "${BS_PATH}" ]]; then
+    tmp="$(mktemp "${CKPT_DIR}/audio-separator/.checkpoint.XXXXXX")"
+    trap 'rm -f "${tmp}"' EXIT
+    curl --fail --location --retry 2 \
+      "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/${BS_ROFORMER_CKPT}" \
+      -o "${tmp}"
+    printf '%s  %s\n' "${BS_ROFORMER_SHA256}" "${tmp}" | sha256sum --check --status
+    mv "${tmp}" "${BS_PATH}"
+    trap - EXIT
+  fi
+  printf '%s  %s\n' "${BS_ROFORMER_SHA256}" "${BS_PATH}" | sha256sum --check --status || {
+    echo "ERROR: BS-RoFormer checkpoint digest mismatch: ${BS_PATH}" >&2
+    exit 1
+  }
 fi
-
-echo "[seed-volume] Done. Remember to terminate this wfdj-seed-* pod immediately!"
+echo "[seed-volume] Loading ${BS_ROFORMER_CKPT} into ${CKPT_DIR}/audio-separator"
+run env AUDIO_SEPARATOR_MODEL_DIR="${CKPT_DIR}/audio-separator" WFDJ_BS_CHECKPOINT="${BS_ROFORMER_CKPT}" python3 -c \
+  'import os; from audio_separator.separator import Separator; Separator().load_model(model_filename=os.environ["WFDJ_BS_CHECKPOINT"])'
+echo "[seed-volume] Loading ${HTDEMUCS_MODEL} into ${CKPT_DIR}/demucs"
+run env TORCH_HOME="${CKPT_DIR}/demucs" WFDJ_DEMUCS_MODEL="${HTDEMUCS_MODEL}" python3 -c \
+  'import os; from demucs.pretrained import get_model; get_model(os.environ["WFDJ_DEMUCS_MODEL"])'
+if [[ "${DRY_RUN}" -eq 0 ]]; then
+  test -s "${CKPT_DIR}/audio-separator/${BS_ROFORMER_CKPT}"
+  find "${CKPT_DIR}/audio-separator" "${CKPT_DIR}/demucs" -type f -exec sha256sum {} + > "${CKPT_DIR}/separation-sha256.txt"
+  echo "[seed-volume] Separation checkpoint hashes: ${CKPT_DIR}/separation-sha256.txt"
+fi
+echo "[seed-volume] Separation models only; full image and other models are not verified."

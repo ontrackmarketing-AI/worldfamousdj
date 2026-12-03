@@ -9,7 +9,7 @@ NODE_MAJOR="20"
 # LLM inference & agent harness
 VLLM_VERSION="0.17.1"
 QWEN_MODEL="Qwen/Qwen3.8-27B-FP8"
-QWEN_MODEL_REVISION="main"
+QWEN_MODEL_REVISION="c3a462cc3d38cf351f3b26cbd763469eeb74ef81"
 QWEN_MAX_MODEL_LEN="262144"
 QWEN_GPU_MEMORY_UTILIZATION="0.80"
 QWEN_MTP_TOKENS="3"
@@ -34,6 +34,8 @@ SOUNDFILE_VERSION="0.13.1"
 # Deconstruction / MIR models (checkpoints stored on /workspace/hf, never baked into image)
 AUDIO_SEPARATOR_VERSION="0.30.2"
 BS_ROFORMER_CKPT="model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+# Hash observed from upstream release on 2026-12-03; independent provenance/licence review remains open.
+BS_ROFORMER_SHA256="5b84f37e8d444c8cb30c79d77f613a41c05868ff9c9ac6c7049c00aefae115aa"
 DEMUCS_VERSION="4.0.1"
 HTDEMUCS_MODEL="htdemucs_ft"
 ALLIN1_VERSION="1.1.0"
