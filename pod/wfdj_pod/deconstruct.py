@@ -427,30 +427,34 @@ class DeconstructStageRunner:
                 "segments": segments,
             }
 
-        out_json = out_dir / "allin1.json"
-        run_isolated_stage(
-            "allin1",
-            [
-                os.environ.get("WFDJ_ALLIN1_PYTHON", "/opt/wfdj/python311/venv/bin/python"),
-                "-c",
-                (
-                    "import allin1, allin1.models.loaders as loaders, json, sys; "
-                    "original = loaders.hf_hub_download; "
-                    "loaders.hf_hub_download = lambda *a, **kw: original(*a, revision=sys.argv[3], local_files_only=True, **kw); "
-                    "res = allin1.analyze(sys.argv[1], device='cpu'); "
-                    "json.dump({'bpm': float(res.bpm), "
-                    "'beats_ms': [int(round(t*1000)) for t in res.beats], "
-                    "'downbeats_ms': [int(round(t*1000)) for t in res.downbeats], "
-                    "'beat_positions': [int(p) for p in res.beat_positions], "
-                    "'segments': [{'label': s.label, 'start_ms': int(round(s.start*1000)), 'end_ms': int(round(s.end*1000))} for s in res.segments]}, "
-                    "open(sys.argv[2], 'w'))"
-                ),
-                str(wav_path),
-                str(out_json),
-                self.versions.get("ALLIN1_HF_REVISION", "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"),
-            ],
-            timeout_sec=240,
-        )
+        out_json = (out_dir / "allin1.json").resolve()
+        # allin1 writes ./demix and ./spec, so give every job its own writable
+        # scratch directory rather than the worker's read-only image cwd.
+        with tempfile.TemporaryDirectory(prefix="allin1-", dir=out_dir) as work_dir:
+            run_isolated_stage(
+                "allin1",
+                [
+                    os.environ.get("WFDJ_ALLIN1_PYTHON", "/opt/wfdj/python311/venv/bin/python"),
+                    "-c",
+                    (
+                        "import allin1, allin1.models.loaders as loaders, json, sys; "
+                        "original = loaders.hf_hub_download; "
+                        "loaders.hf_hub_download = lambda *a, **kw: original(*a, revision=sys.argv[3], local_files_only=True, **kw); "
+                        "res = allin1.analyze(sys.argv[1], device='cpu'); "
+                        "json.dump({'bpm': float(res.bpm), "
+                        "'beats_ms': [int(round(t*1000)) for t in res.beats], "
+                        "'downbeats_ms': [int(round(t*1000)) for t in res.downbeats], "
+                        "'beat_positions': [int(p) for p in res.beat_positions], "
+                        "'segments': [{'label': s.label, 'start_ms': int(round(s.start*1000)), 'end_ms': int(round(s.end*1000))} for s in res.segments]}, "
+                        "open(sys.argv[2], 'w'))"
+                    ),
+                    str(wav_path.resolve()),
+                    str(out_json),
+                    self.versions.get("ALLIN1_HF_REVISION", "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"),
+                ],
+                timeout_sec=240,
+                cwd=Path(work_dir),
+            )
         return json.loads(out_json.read_text(encoding="utf-8"))
 
     def detect_chords_btc(self, bass_wav: Path, other_wav: Path, out_dir: Path) -> list[dict[str, Any]]:

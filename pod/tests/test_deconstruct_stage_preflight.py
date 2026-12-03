@@ -101,6 +101,8 @@ def test_allin1_uses_pinned_offline_checkpoint(tmp_path: Path, monkeypatch: pyte
         "from .models import loaders\n"
         "def analyze(path, device):\n"
         " assert device == 'cpu'\n"
+        " import os; assert os.path.basename(os.getcwd()).startswith('allin1-')\n"
+        " assert os.path.isabs(path)\n"
         " loaders.hf_hub_download(repo_id='taejunkim/allinone', filename='fixture.pth')\n"
         " return type('Result', (), dict(bpm=120, beats=[.5], downbeats=[.5], beat_positions=[1], segments=[]))()\n"
     )
