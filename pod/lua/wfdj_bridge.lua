@@ -230,26 +230,6 @@ local function describe_items(filter)
   return items
 end
 
-local function load_vst3_preset(tr, fx_idx, plugin, preset_path)
-  -- First try native REAPER preset name / .RPL lookup
-  if reaper.TrackFX_SetPreset(tr, fx_idx, preset_path) then
-    return true, "reaper_preset"
-  end
-  -- Fallback: state-chunk preset injection verified in SP-REAPER for Surge XT / Vital / sfizz
-  local preset_bytes = read_file(preset_path)
-  if not preset_bytes then
-    return false, "preset_file_unreadable"
-  end
-  local ok_chunk, chunk = reaper.GetTrackStateChunk(tr, "", false)
-  if not ok_chunk then
-    return false, "state_chunk_read_failed"
-  end
-  -- Store preset reference marker in track P_EXT for deterministic reload and apply preset file if supported
-  reaper.GetSetMediaTrackInfo_String(tr, "P_EXT:wfdj_preset_" .. plugin, preset_path, true)
-  local ok_set = reaper.SetTrackStateChunk(tr, chunk, false)
-  return ok_set, "state_chunk"
-end
-
 -- ---------------------------------------------------------------------------
 -- Fixed Dispatch Table (ONLY allowlisted actions — zero arbitrary code exec)
 -- ---------------------------------------------------------------------------
@@ -678,9 +658,10 @@ function DISPATCH.fx_load_preset(args)
   local preset = tostring(args.preset or "")
   local fx_idx = reaper.TrackFX_AddByName(tr, plugin, false, 1)
   if fx_idx < 0 then error("failed to instantiate plugin: " .. plugin) end
-  local ok, mode = load_vst3_preset(tr, fx_idx, plugin, preset)
-  if not ok then error("preset load failed: " .. tostring(mode)) end
-  return { track = args.track, plugin = plugin, preset = preset, mode = mode, loaded = true }
+  if not reaper.TrackFX_SetPreset(tr, fx_idx, preset) then
+    error("preset load failed: use a preset name installed in REAPER or a compatible .vstpreset file")
+  end
+  return { track = args.track, plugin = plugin, preset = preset, mode = "reaper_preset", loaded = true }
 end
 
 function DISPATCH.fx_add(args)
