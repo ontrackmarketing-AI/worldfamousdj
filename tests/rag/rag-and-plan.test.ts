@@ -1233,6 +1233,14 @@ describe('`make_plan` Handler (src/worker/handlers/make-plan.ts)', () => {
     assert.ok(res2.plan!.assets.every((a) => a.download_url?.includes('wfdj_method=GET')));
     assert.ok(res2.plan!.upload_urls['project.rpp']?.includes('wfdj_method=PUT'));
     assert.ok(res2.plan!.upload_urls['club.wav']?.includes('wfdj_method=PUT'));
+    for (const filename of ['project.rpp', 'premaster.wav', 'club.wav', 'stream.wav', 'qa.json', 'critic.json']) {
+      const artifact: { uri: string; verify_url: string } | undefined = res2.plan!.output_artifacts?.[filename];
+      assert.ok(artifact);
+      assert.ok(artifact.verify_url.includes('wfdj_method=GET'));
+      assert.ok(res2.plan!.upload_urls[filename]?.includes('wfdj_method=PUT'));
+      assert.ok(artifact.uri.endsWith(`/generations/${res2.plan!.generation_id}/${filename}`));
+      assert.equal(new URL(artifact.verify_url).pathname, new URL(res2.plan!.upload_urls[filename]!).pathname);
+    }
     assert.equal(res2.plan!.owned?.owned_element_version_id, '80000002-0000-4000-8000-000000000001');
     assert.ok(res2.plan!.owned?.midi_download_url?.includes('wfdj_method=GET'));
   });

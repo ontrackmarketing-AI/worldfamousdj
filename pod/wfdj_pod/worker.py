@@ -337,7 +337,7 @@ class PodWorker:
         self.config = config
         self.db = db
         self.media = media
-        self.harness = harness or StubAgentHarness()
+        self.harness = harness or (StubAgentHarness() if config.stub_mode else None)
         self.mastering_backend = mastering_backend or (
             StubMasteringBackend() if config.stub_mode else None
         )
@@ -369,7 +369,7 @@ class PodWorker:
             mtp_enabled=self.mtp_enabled,
         )
 
-        reaper_ok = self.harness.check_reaper_ready(self.config.bridge_dir)
+        reaper_ok = self.harness is not None and self.harness.check_reaper_ready(self.config.bridge_dir)
         if reaper_ok:
             self.db.set_reaper_ready(self.config.wfdj_session_id)
 
@@ -528,6 +528,25 @@ class PodWorker:
             )
             return
 
+        if self.harness is None:
+            raise RuntimeError("Production studio harness is not configured")
+
+        output_artifacts = dict(plan.get("output_artifacts") or {})
+        required_outputs = ["project.rpp", "premaster.wav", "club.wav", "stream.wav", "qa.json", "critic.json"]
+        if gear == 2 or plan.get("workflow") == "sound_edit":
+            required_outputs.append("stems.zip")
+        for filename in required_outputs:
+            artifact = output_artifacts.get(filename)
+            expected_key = f"media/generations/{generation_id}/{filename}"
+            if (
+                not upload_urls.get(filename)
+                or not isinstance(artifact, dict)
+                or not artifact.get("verify_url")
+                or not str(artifact.get("uri", "")).startswith("r2://")
+                or str(artifact["uri"]).split("/", 3)[-1] != expected_key
+            ):
+                raise RuntimeError(f"Generation plan lacks upload and verification capabilities for {filename}")
+
         gen_dir = self.config.studio_root / "scratch" / generation_id
         in_dir = gen_dir / "in"
         out_dir = gen_dir / "out"
@@ -558,6 +577,7 @@ class PodWorker:
             qa_report: dict[str, Any] | None = None
             master_res = None
             draft: RenderDraftOutcome | None = None
+            critic: dict[str, Any] | None = None
             attempts_used = 0
 
             # 2. Draft + Audio-Critic revision loop + QA retry loop (max 3 renders)
@@ -581,7 +601,8 @@ class PodWorker:
                 self.db.replace_clip_elements_atomic(generation_id, draft.clip_elements)
 
                 # Quantitative Audio-Critic report on draft premaster (§8.6)
-                if attempt < max_renders and draft.premaster_wav.is_file() and draft.premaster_wav.stat().st_size > 44:
+                critic = None
+                if draft.premaster_wav.is_file() and draft.premaster_wav.stat().st_size > 44:
                     critic = build_audio_critic_report(
                         premaster_wav=draft.premaster_wav,
                         bpm=float(target["bpm"]),
@@ -595,7 +616,7 @@ class PodWorker:
                     critical_or_warn = [
                         s for s in critic["suggestions"] if s["severity"] in ("critical", "warn")
                     ]
-                    if critical_or_warn and attempt == 1:
+                    if critical_or_warn and attempt == 1 and attempt < max_renders:
                         feedback = {"kind": "audio_critic", "report": critic}
                         continue
 
@@ -654,34 +675,60 @@ class PodWorker:
             # 3. Upload outputs via presigned URLs & record media_objects (§6.8)
             qa_json_path = out_dir / "qa.json"
             qa_json_path.write_text(json.dumps(qa_report, indent=2), encoding="utf-8")
+            if critic is None:
+                raise RuntimeError("Generation produced no audio critic report")
+            critic_path = out_dir / "critic.json"
+            critic_path.write_text(json.dumps(critic, indent=2), encoding="utf-8")
 
             expires_days = None if qa_report["passed"] else 14
             artifacts: list[tuple[str, Path, str, str]] = [
-                ("project.rpp", draft.project_rpp, "project", "application/octet-stream"),
+                ("project.rpp", draft.project_rpp, "project", "text/plain"),
                 ("premaster.wav", draft.premaster_wav, "premaster", "audio/wav"),
                 ("club.wav", master_res.club_wav, "master_club", "audio/wav"),
                 ("stream.wav", master_res.stream_wav, "master_stream", "audio/wav"),
+                ("qa.json", qa_json_path, "qa_report", "application/json"),
+                ("critic.json", critic_path, "audio_critic", "application/json"),
             ]
-            if gear == 2 and draft.stems_zip and draft.stems_zip.is_file():
-                artifacts.append(("stems.zip", draft.stems_zip, "stems_export", "application/zip"))
+            if "stems.zip" in required_outputs:
+                if draft.stems_zip and draft.stems_zip.is_file():
+                    artifacts.append(("stems.zip", draft.stems_zip, "stems_export", "application/zip"))
+                elif qa_report["passed"]:
+                    raise RuntimeError("Generation produced no required stems archive")
 
             uploaded_uris: dict[str, str] = {}
+            for filename, local_path, _, _ in artifacts:
+                if not local_path.is_file() or not local_path.stat().st_size:
+                    raise RuntimeError(f"Generation did not produce {filename}")
+            verified_uploads = []
             for fname, local_path, kind, ctype in artifacts:
-                uri = f"r2://wfdj-media/media/generations/{generation_id}/{fname}"
-                put_url = upload_urls.get(fname) or upload_urls.get(uri)
-                if put_url:
-                    up = self.media.upload_file(put_url, local_path, uri, content_type=ctype)
-                    self.db.record_media_object(
-                        uri=uri,
-                        sha256=up.sha256,
-                        num_bytes=up.num_bytes,
-                        kind=kind,
-                        owner_table="generations",
-                        owner_id=generation_id,
-                        uploaded_by=self.config.worker_id,
-                        expires_days=expires_days,
+                artifact = output_artifacts[fname]
+                uri = artifact["uri"]
+                up = self.media.upload_file(upload_urls[fname], local_path, uri, content_type=ctype)
+                if up.num_bytes <= 0:
+                    raise RuntimeError(f"Generation upload returned an empty {fname}")
+                with tempfile.TemporaryDirectory(prefix="verify-output-", dir=out_dir) as verify_dir:
+                    downloaded = self.media.download_verified(
+                        artifact["verify_url"],
+                        Path(verify_dir) / fname,
+                        expected_sha256=up.sha256,
+                        max_bytes=up.num_bytes,
                     )
-                uploaded_uris[fname] = uri
+                if downloaded.num_bytes != up.num_bytes:
+                    raise RuntimeError(f"Generation upload size mismatch for {fname}")
+                verified_uploads.append((fname, kind, up))
+
+            for fname, kind, up in verified_uploads:
+                self.db.record_media_object(
+                    uri=up.uri,
+                    sha256=up.sha256,
+                    num_bytes=up.num_bytes,
+                    kind=kind,
+                    owner_table="generations",
+                    owner_id=generation_id,
+                    uploaded_by=self.config.worker_id,
+                    expires_days=expires_days,
+                )
+                uploaded_uris[fname] = up.uri
 
             if qa_report["passed"]:
                 self.db.update_generation_result(

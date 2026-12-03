@@ -440,6 +440,8 @@ export type MediaObjectKind =
   | 'master_club'
   | 'master_stream'
   | 'stems_export'
+  | 'qa_report'
+  | 'audio_critic'
   | 'video'
   | 'broll'
   | 'screenshot'
@@ -545,6 +547,7 @@ export interface MakePlan {
     wall_sec: number;
   };
   upload_urls?: Record<string, string>;
+  output_artifacts?: Record<string, { uri: string; verify_url: string }>;
 }
 
 export interface QaMasterMetrics {

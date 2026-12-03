@@ -390,6 +390,18 @@
         }
       }
     },
+    "output_artifacts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["uri", "verify_url"],
+        "additionalProperties": false,
+        "properties": {
+          "uri": { "type": "string", "pattern": "^r2://" },
+          "verify_url": { "type": "string", "format": "uri" }
+        }
+      }
+    },
     "upload_urls": {
       "type": "object",
       "description": "Short-lived R2 presigned PUT URLs minted by ttt-ci for pod outputs.",

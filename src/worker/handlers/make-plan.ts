@@ -212,6 +212,7 @@ export interface ContractMakePlan {
     wall_sec: number;
   };
   upload_urls: Record<string, string>;
+  output_artifacts?: Record<string, { uri: string; verify_url: string }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -1421,6 +1422,7 @@ export async function mintPlanPresignedUrls(
   owned: ContractMakePlanOwned | null;
   referenceDownloadUrl: string | null;
   uploadUrls: Record<string, string>;
+  outputArtifacts: Record<string, { uri: string; verify_url: string }>;
 }> {
   const signedAssets: ContractMakePlanAsset[] = [];
   for (const asset of assets) {
@@ -1450,18 +1452,24 @@ export async function mintPlanPresignedUrls(
     { key: 'club.wav', filename: 'club.wav', contentType: 'audio/wav' },
     { key: 'stream.wav', filename: 'stream.wav', contentType: 'audio/wav' },
     { key: 'qa.json', filename: 'qa.json', contentType: 'application/json' },
+    { key: 'critic.json', filename: 'critic.json', contentType: 'application/json' },
   ];
   if (gear === 2 || workflow === 'sound_edit') {
     outputFiles.push({ key: 'stems.zip', filename: 'stems.zip', contentType: 'application/zip' });
   }
 
   const uploadUrls: Record<string, string> = {};
+  const outputArtifacts: Record<string, { uri: string; verify_url: string }> = {};
   for (const out of outputFiles) {
     const uri = formatMediaUri(bucketMedia, `media/generations/${generationId}/${out.filename}`);
     uploadUrls[out.key] = await mediaStore.presignPut(uri, {
       expiresInSec: PRESIGN_TTL_SEC,
       contentType: out.contentType,
     });
+    outputArtifacts[out.key] = {
+      uri,
+      verify_url: await mediaStore.presignGet(uri, { expiresInSec: PRESIGN_TTL_SEC }),
+    };
   }
 
   return {
@@ -1469,6 +1477,7 @@ export async function mintPlanPresignedUrls(
     owned: signedOwned,
     referenceDownloadUrl,
     uploadUrls,
+    outputArtifacts,
   };
 }
 
@@ -2316,6 +2325,7 @@ export async function runMakePlan(
       wall_sec: 2400,
     },
     upload_urls: presigned.uploadUrls,
+    output_artifacts: presigned.outputArtifacts,
   };
 
   const persisted = await runInTxIfPool(deps.pool, async (client) => {
