@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SOURCE_SHA: c62433c2cf9ad33a401e1cbb4f4a4949e1fb2519
+      SOURCE_SHA: e6c53bdf576e84e74d6cd107681ecdf337d53a8c
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,6 +29,7 @@ jobs:
         env:
           GHCR_OWNER: ontrackmarketing-ai
           BUILDKIT_PROGRESS: plain
+          REAPER_EMBED_FOR_DIAGNOSTIC: "1"
         run: bash pod/build.sh --no-push
       - name: Record image metadata and disk
         if: always()
@@ -49,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: c62433c2cf9ad33a401e1cbb4f4a4949e1fb2519
+          ref: e6c53bdf576e84e74d6cd107681ecdf337d53a8c
           persist-credentials: false
       - name: Build the isolated analysis layer on Linux
         run: |
@@ -64,12 +65,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: c62433c2cf9ad33a401e1cbb4f4a4949e1fb2519
+          ref: e6c53bdf576e84e74d6cd107681ecdf337d53a8c
           persist-credentials: false
       - name: Build the public studio plugins and load them in REAPER
         run: |
           git rev-parse HEAD
-          docker build --progress=plain --file pod/Dockerfile --target studio-plugins --tag wfdj-studio-plugins .
+          docker build --progress=plain --build-arg REAPER_EMBED_FOR_DIAGNOSTIC=1 --file pod/Dockerfile --target studio-plugins --tag wfdj-studio-plugins .
           docker image inspect wfdj-studio-plugins --format '{{.Id}} {{.Size}}'
           docker run --rm --network none --entrypoint /bin/bash wfdj-studio-plugins /opt/wfdj/tools/probe-reaper-vst3.sh
   mir-layer:
@@ -79,7 +80,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: c62433c2cf9ad33a401e1cbb4f4a4949e1fb2519
+          ref: e6c53bdf576e84e74d6cd107681ecdf337d53a8c
           persist-credentials: false
       - name: Install and probe the separate Linux MIR environment
         run: |
