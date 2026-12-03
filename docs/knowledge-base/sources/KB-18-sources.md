@@ -3,7 +3,7 @@
 
 - **Topic ID:** `KB-18` (`NB-04 — Mashups, Vocals & Mixing 2 Songs Cleanly`)
 - **ChatGPT Report:** `docs/knowledge-base/KB-18-dj-transitions-and-tempo-bridges.chatgpt.md` (`https://chatgpt.com/c/6b10bbfc-70b0-83e9-ad01-b1bb7ef0a1d0`)
-- **Gemini Report:** `docs/knowledge-base/KB-18-dj-transitions-and-tempo-bridges.gemini.md` *(queued for Gemini reset)*
+- **Gemini Report:** `docs/knowledge-base/KB-18-dj-transitions-and-tempo-bridges.gemini.md` (https://docs.google.com/document/d/13lUELpP5xSlTdJT8gQ_Uxoys7b-ohkRyxZKdKc-Gc9w/edit)
 
 ---
 
@@ -39,6 +39,57 @@
 
 ---
 
-## Gemini Deep Research Sources
+## Gemini Deep Research Sources (52)
 
-*(Queued for Gemini Deep Research reset.)*
+- [https\://djnajade.com/what-is-key-lock-dj/](https://djnajade.com/what-is-key-lock-dj/)
+- [https\://echonos.ai/blog/camelot-wheel-harmonic-mixing-guide](https://echonos.ai/blog/camelot-wheel-harmonic-mixing-guide)
+- [https\://sirenmix.com/blog/eq-mixing-guide](https://sirenmix.com/blog/eq-mixing-guide)
+- [https\://www\.dvbcontrol.com/guides/loudness-measurement/](https://www.dvbcontrol.com/guides/loudness-measurement/)
+- [unknown\_url](http://docs.google.com/unknown_url)
+- [https\://edu.garnishmusicproduction.com/dj-mixer-effects-colour-fx-beat-fx-slip-mode/](https://edu.garnishmusicproduction.com/dj-mixer-effects-colour-fx-beat-fx-slip-mode/)
+- [https\://www\.123dj.com/specials/2-pioneer-cdj-3000-and-djm900nxs2-with-vm-80-pair-pacakge.html](https://www.123dj.com/specials/2-pioneer-cdj-3000-and-djm900nxs2-with-vm-80-pair-pacakge.html)
+- [https\://www\.novelty.fr/wp-content/uploads/downloaded/downloads/materiel\_manuels/pioneer\_djm-900nxs2\_manual\_EN.pdf](https://www.novelty.fr/wp-content/uploads/downloaded/downloads/materiel_manuels/pioneer_djm-900nxs2_manual_EN.pdf)
+- [https\://www\.djuced.com/user-manual/](https://www.djuced.com/user-manual/)
+- [https\://dj.nifftyswiggle.com/](https://dj.nifftyswiggle.com/)
+- [https\://www\.nicolaswehmeyer.de/en/blog/analog-vs-digital-dj-mixer-comparison/](https://www.nicolaswehmeyer.de/en/blog/analog-vs-digital-dj-mixer-comparison/)
+- [https\://github.com/Tratosca/rx3-toolkit/blob/main/REFERENCES.md](https://github.com/Tratosca/rx3-toolkit/blob/main/REFERENCES.md)
+- [https\://gmusic.com.vn/products/djm-900nxs2-w](https://gmusic.com.vn/products/djm-900nxs2-w)
+- [https\://audya.one/academy/eq-and-filters](https://audya.one/academy/eq-and-filters)
+- [https\://www\.juno.co.uk/dj-equipment/dj-mixers/](https://www.juno.co.uk/dj-equipment/dj-mixers/)
+- [https\://www\.savemygig.com/knowledge/pioneer-dj/djm-900nxs](https://www.savemygig.com/knowledge/pioneer-dj/djm-900nxs)
+- [https\://www\.reddit.com/r/DJs/comments/18m3g4j/redlining\_on\_the\_v10/](https://www.reddit.com/r/DJs/comments/18m3g4j/redlining_on_the_v10/)
+- [https\://articles.starsoundstudios.com/post/what-is-lufs-and-why-it-matters-the-ultimate-guide-to-modern-loudness](https://articles.starsoundstudios.com/post/what-is-lufs-and-why-it-matters-the-ultimate-guide-to-modern-loudness)
+- [https\://www\.scribd.com/document/750406412/bx-masterdesk-Pro-Manual](https://www.scribd.com/document/750406412/bx-masterdesk-Pro-Manual)
+- [https\://unveilmusic.app/true-peak-meter](https://unveilmusic.app/true-peak-meter)
+- [https\://mixingandmastering.ai/blog/ai-mastering-for-dnb-dubstep-bass-music](https://mixingandmastering.ai/blog/ai-mastering-for-dnb-dubstep-bass-music)
+- [https\://unveilmusic.app/dubstep-mix-analysis](https://unveilmusic.app/dubstep-mix-analysis)
+- [https\://unveilmusic.app/mix-ready-for-mastering](https://unveilmusic.app/mix-ready-for-mastering)
+- [https\://mixmasterpro.io/articles/check-my-mix-for-streaming-readiness-the-professional-pre-flight-guide-2026](https://mixmasterpro.io/articles/check-my-mix-for-streaming-readiness-the-professional-pre-flight-guide-2026)
+- [https\://izotope.com/community/blog/how-to-master-a-song-from-start-to-finish](https://izotope.com/community/blog/how-to-master-a-song-from-start-to-finish)
+- [https\://mixinggpt.com/blog/mixing-mastering-streaming-loudness-2026](https://mixinggpt.com/blog/mixing-mastering-streaming-loudness-2026)
+- [https\://unison.audio/loudness-war/](https://unison.audio/loudness-war/)
+- [https\://www\.reddit.com/r/PioneerDJ/comments/1o6newi/when\_keytempo\_shifting\_how\_do\_cdjs\_compare\_to/](https://www.reddit.com/r/PioneerDJ/comments/1o6newi/when_keytempo_shifting_how_do_cdjs_compare_to/)
+- [https\://www\.reddit.com/r/DJs/comments/1qout4g/ableton\_warping\_complex\_pro\_vs\_cdj\_key\_lock\_for/](https://www.reddit.com/r/DJs/comments/1qout4g/ableton_warping_complex_pro_vs_cdj_key_lock_for/)
+- [http\://www\.djblog.org/tag/pioneer/page/2/](http://www.djblog.org/tag/pioneer/page/2/)
+- [https\://www\.kvraudio.com/forum/viewtopic.php?t=579322\&start=60](https://www.kvraudio.com/forum/viewtopic.php?t=579322&start=60)
+- [https\://pitchdetectors.com/pitch-detector-tools/pitch-shift-calculator/](https://pitchdetectors.com/pitch-detector-tools/pitch-shift-calculator/)
+- [https\://mixelite.com/blog/warp-tracks-ableton-live/](https://mixelite.com/blog/warp-tracks-ableton-live/)
+- [https\://www\.rapidflow.shop/blogs/news/what-is-warp-in-ableton](https://www.rapidflow.shop/blogs/news/what-is-warp-in-ableton)
+- [https\://www\.reddit.com/r/ableton/comments/1eckrac/i\_want\_to\_warp\_existing\_songs\_to\_different\_bpms/](https://www.reddit.com/r/ableton/comments/1eckrac/i_want_to_warp_existing_songs_to_different_bpms/)
+- [https\://musicianstool.com/camelot-wheel](https://musicianstool.com/camelot-wheel)
+- [https\://wearecrossfader.co.uk/blog/mixing-in-key-for-djs/](https://wearecrossfader.co.uk/blog/mixing-in-key-for-djs/)
+- [https\://djtechtools.com/2013/12/20/advanced-key-mixing-techniques-for-djs/](https://djtechtools.com/2013/12/20/advanced-key-mixing-techniques-for-djs/)
+- [https\://www\.discountmags.com/au/magazine/future-music-april-1-2019-digital](https://www.discountmags.com/au/magazine/future-music-april-1-2019-digital)
+- [https\://theghostproduction.com/music-production-trends-field-guide/](https://theghostproduction.com/music-production-trends-field-guide/)
+- [https\://www\.researchgate.net/publication/316478370\_Pleasurable\_and\_Intersubjectively\_Embodied\_Experiences\_of\_Electronic\_Dance\_Music](https://www.researchgate.net/publication/316478370_Pleasurable_and_Intersubjectively_Embodied_Experiences_of_Electronic_Dance_Music)
+- [https\://tempo-finder.com/house-music-tempo/](https://tempo-finder.com/house-music-tempo/)
+- [https\://www\.scribd.com/document/665164445/DJUCED-Manual-ENG](https://www.scribd.com/document/665164445/DJUCED-Manual-ENG)
+- [https\://musictempofinder.com/faq/](https://musictempofinder.com/faq/)
+- [https\://dreyandersson.com/music-production-terms/time-stretching/](https://dreyandersson.com/music-production-terms/time-stretching/)
+- [https\://www\.ableton.com/en/manual/audio-clips-tempo-and-warping/](https://www.ableton.com/en/manual/audio-clips-tempo-and-warping/)
+- [https\://www\.researchgate.net/publication/401157053\_Pivot\_Mixing\_Tempo\_Modulation\_in\_Electronic\_Dance\_Music](https://www.researchgate.net/publication/401157053_Pivot_Mixing_Tempo_Modulation_in_Electronic_Dance_Music)
+- [https\://www\.cambridge.org/core/journals/popular-music/article/pivot-mixing-tempo-modulation-in-electronic-dance-music/0B4FE501A63DF7B5D6B5D01167795990](https://www.cambridge.org/core/journals/popular-music/article/pivot-mixing-tempo-modulation-in-electronic-dance-music/0B4FE501A63DF7B5D6B5D01167795990)
+- [https\://www\.cambridge.org/core/services/aop-cambridge-core/content/view/0B4FE501A63DF7B5D6B5D01167795990/S0261143026101366a.pdf/pivot\_mixing\_tempo\_modulation\_in\_electronic\_dance\_music.pdf](https://www.cambridge.org/core/services/aop-cambridge-core/content/view/0B4FE501A63DF7B5D6B5D01167795990/S0261143026101366a.pdf/pivot_mixing_tempo_modulation_in_electronic_dance_music.pdf)
+- [https\://www\.reddit.com/r/musictheory/comments/1kbv8r0/how\_would\_you\_calculate\_a\_dotted\_eighth\_bpm\_for\_a/](https://www.reddit.com/r/musictheory/comments/1kbv8r0/how_would_you_calculate_a_dotted_eighth_bpm_for_a/)
+- [https\://www\.researchgate.net/publication/390730342\_An\_outline\_of\_the\_narrative\_grammar\_of\_electronic\_dance\_music](https://www.researchgate.net/publication/390730342_An_outline_of_the_narrative_grammar_of_electronic_dance_music)
+- [https\://www\.cambridge.org/core/books/cambridge-companion-to-electronic-dance-music/dance-floor-identities/D09B202A2FB40B5C90CC65D9CBDAFC2D](https://www.cambridge.org/core/books/cambridge-companion-to-electronic-dance-music/dance-floor-identities/D09B202A2FB40B5C90CC65D9CBDAFC2D)
