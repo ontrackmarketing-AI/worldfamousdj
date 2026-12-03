@@ -14,7 +14,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # NumPy <2 for audio-separator conflicts with vLLM's OpenCV requirement. Keep
 # the deconstruction environment separate; GPU model loads still need proof.
 RUN /opt/wfdj/mir/bin/pip install --upgrade 'pip<26' wheel setuptools \
-    && /opt/wfdj/mir/bin/pip install 'torch==2.11.0' 'torchaudio==2.11.0' 'torchvision==0.26.0' \
+    && /opt/wfdj/mir/bin/pip install 'torch==2.8.0+cu128' 'torchaudio==2.8.0+cu128' 'torchvision==0.23.0+cu128' --index-url https://download.pytorch.org/whl/cu128 \
+    && /opt/wfdj/mir/bin/pip install 'torch==2.8.0+cu128' 'torchaudio==2.8.0+cu128' 'torchvision==0.23.0+cu128' \
       'transformers==5.8.0' 'numpy==1.26.4' 'scipy==1.13.1' 'librosa==0.10.2.post1' 'soundfile==0.13.1' 'pandas==2.2.3' \
       'pyannote.core==5.0.0' 'pyannote.database==5.1.0' 'pyannote.metrics==3.2.1' 'pyannote.pipeline==3.0.1' \
       'audio-separator==0.30.2' 'demucs==4.0.1' 'whisperx==3.3.1' \

@@ -68,7 +68,7 @@ for module in vllm transformers matchering; do
   python -c 'import importlib, sys; importlib.import_module(sys.argv[1])' "${module}" \
     || missing "Python import failed: ${module}"
 done
-/opt/wfdj/mir/bin/python -c 'import audio_separator, demucs, whisperx; from importlib.metadata import version; assert all(version(n) == v for n, v in (("audio-separator", "0.30.2"), ("demucs", "4.0.1"), ("whisperx", "3.3.1")))' \
+/opt/wfdj/mir/bin/python -c 'import audio_separator, demucs, whisperx, torch, torchaudio; from importlib.metadata import version; assert torch.__version__ == "2.8.0+cu128" and torchaudio.__version__ == "2.8.0+cu128" and all(version(n) == v for n, v in (("audio-separator", "0.30.2"), ("demucs", "4.0.1"), ("whisperx", "3.3.1")))' \
   || missing 'isolated separation and WhisperX imports failed'
 /opt/wfdj/python311/venv/bin/python -c 'import allin1, madmom, torch, natten; from importlib.metadata import version; from natten.functional import natten1dav, natten1dqkrpb, natten2dav, natten2dqkrpb; assert torch.__version__ == "2.0.0+cpu" and version("allin1") == "1.1.0" and version("natten") == "0.14.6+torch200cpu"' \
   || missing 'isolated allin1 CPU dependencies are incomplete'
