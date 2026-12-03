@@ -18,9 +18,9 @@ RUN /opt/wfdj/mir/bin/pip install --upgrade 'pip<26' wheel 'setuptools==80.9.0' 
     && /opt/wfdj/mir/bin/pip install 'torch==2.8.0+cu128' 'torchaudio==2.8.0+cu128' 'torchvision==0.23.0+cu128' \
       'setuptools==80.9.0' 'transformers==5.8.0' 'numpy==1.26.4' 'scipy==1.13.1' 'librosa==0.10.2.post1' 'soundfile==0.13.1' 'pandas==2.2.3' \
       'pyannote.core==5.0.0' 'pyannote.database==5.1.0' 'pyannote.metrics==3.2.1' 'pyannote.pipeline==3.0.1' \
-      'audio-separator==0.30.2' 'demucs==4.0.1' 'whisperx==3.3.1' \
+      'audio-separator==0.30.2' 'demucs==4.0.1' 'whisperx==3.3.1' 'onnxruntime==1.22.1' \
     && /opt/wfdj/mir/bin/pip check \
-    && /opt/wfdj/mir/bin/python -c 'import audio_separator, demucs, whisperx'
+    && /opt/wfdj/mir/bin/python -c 'from audio_separator.separator import Separator; from audio_separator.utils.cli import main; from demucs.pretrained import get_model; from whisperx import load_model, load_align_model; import onnxruntime'
 FROM ${CUDA_BASE_IMAGE} AS allin1-builder
 ENV PIP_NO_CACHE_DIR=1
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils git build-essential \
