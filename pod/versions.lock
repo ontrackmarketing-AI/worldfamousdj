@@ -40,6 +40,9 @@ SOUNDFILE_VERSION="0.13.1"
 
 # Deconstruction / MIR models (checkpoints stored on /workspace/hf, never baked into image)
 AUDIO_SEPARATOR_VERSION="0.30.2"
+MIR_TORCH_VERSION="2.8.0+cu128"
+MIR_TORCHAUDIO_VERSION="2.8.0+cu128"
+MIR_TORCHVISION_VERSION="0.23.0+cu128"
 BS_ROFORMER_CKPT="model_bs_roformer_ep_317_sdr_12.9755.ckpt"
 # Hash observed from upstream release on 2026-12-03; independent provenance/licence review remains open.
 BS_ROFORMER_SHA256="5b84f37e8d444c8cb30c79d77f613a41c05868ff9c9ac6c7049c00aefae115aa"
