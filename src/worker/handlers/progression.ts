@@ -10,6 +10,7 @@
  * Rule: NEVER hold a Postgres transaction open across external HTTP / R2 / Slack calls.
  */
 
+import { alertDisabledProvider } from '../provider-status.js';
 import { execFile } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -387,6 +388,7 @@ export interface ProgressionHandlerDeps {
   > & { SLACK_TEAM_ID?: string };
   mediaStore: MediaStore;
   soundCloud: SoundCloudClient;
+  soundCloudDisabled?: boolean;
   slack?: SlackPostClient;
   probeBuffer?: (buf: Buffer, filenameHint?: string) => Promise<AudioProbeResult>;
   fetchMetadataForExternalUrl?: (
@@ -449,8 +451,13 @@ export function createProgressionHandlers(deps: ProgressionHandlerDeps): {
   const nowFn = deps.now ?? (() => new Date());
 
   const sc_poll: WorkerJobHandler = async ({ pool, logger, progress }) => {
+    if (deps.soundCloudDisabled) {
+      await alertDisabledProvider(pool, 'soundcloud', 'disabled');
+      return { skipped: true, reason: 'soundcloud_disabled' };
+    }
     const playlistId = deps.config.SOUNDCLOUD_REVIEW_PLAYLIST_ID;
     if (!playlistId) {
+      await alertDisabledProvider(pool, 'soundcloud', 'playlist_not_configured');
       return { skipped: true, reason: 'SOUNDCLOUD_REVIEW_PLAYLIST_ID not configured' };
     }
 

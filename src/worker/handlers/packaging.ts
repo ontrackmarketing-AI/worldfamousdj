@@ -15,6 +15,7 @@
  *   publish-gate holds so Bryson can finish tracks without deadlock.
  */
 
+import { alertDisabledProvider } from '../provider-status.js';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -119,6 +120,7 @@ export interface PackagingHandlerDeps {
   mediaStore: MediaStore;
   gemini: GeminiClient;
   tiktok: TikTokDisplayClient;
+  tiktokDisabled?: boolean;
   slack: PackagingSlackClient;
   cfg: Pick<
     WorkerConfig,
@@ -2364,13 +2366,32 @@ export function createPackagingHandlers(deps: PackagingHandlerDeps): PackagingHa
       };
     }
 
-    const { accessToken } = await getValidTikTokAccessToken({
-      client: db,
-      tiktok: deps.tiktok,
-      encKeyB64: deps.cfg.WFDJ_TOKEN_ENC_KEY,
-      prevEncKeyB64: deps.cfg.WFDJ_TOKEN_ENC_KEY_PREV,
-      now,
-    });
+    const chainOcrOnly = async (reason: string) => {
+      await alertDisabledProvider(db, 'tiktok', reason);
+      if (mode !== 'nightly_reconcile') return { mode, skipped: true, reason };
+      const scheduleKey = payload.scheduled_for ?? currentNow.toISOString().slice(0, 10);
+      const chained = await enqueueJob(db, {
+        jobType: 'score_posts',
+        payload: { chain_nightly_rollup: payload.chain_nightly ?? true,
+          scheduled_for: payload.scheduled_for ?? currentNow.toISOString() },
+        idempotencyKey: `score_posts:nightly:${scheduleKey}`,
+        parentJobId: ctx.job.id, actorType: 'system', actorId: 'wfdj-worker',
+      });
+      return { mode, ocr_only: true, reason, chained_score_posts_job_id: chained.job.id };
+    };
+    if (deps.tiktokDisabled) return chainOcrOnly('tiktok_disabled');
+    let accessToken: string;
+    try {
+      ({ accessToken } = await getValidTikTokAccessToken({
+        client: db, tiktok: deps.tiktok, encKeyB64: deps.cfg.WFDJ_TOKEN_ENC_KEY,
+        prevEncKeyB64: deps.cfg.WFDJ_TOKEN_ENC_KEY_PREV, now,
+      }));
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('TikTok OAuth token not found')) {
+        return chainOcrOnly('tiktok_not_enrolled');
+      }
+      throw err;
+    }
 
     // --- Mode A: Scheduled single-post horizon pull (T+24h / T+72h / T+7d) ---
     if (mode === 'post_horizon') {
