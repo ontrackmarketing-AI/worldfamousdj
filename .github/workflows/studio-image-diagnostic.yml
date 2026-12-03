@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SOURCE_SHA: 22110c02d060cefef0438df77348e9830d5ee4de
+      SOURCE_SHA: c62433c2cf9ad33a401e1cbb4f4a4949e1fb2519
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 22110c02d060cefef0438df77348e9830d5ee4de
+          ref: c62433c2cf9ad33a401e1cbb4f4a4949e1fb2519
           persist-credentials: false
       - name: Build the isolated analysis layer on Linux
         run: |
@@ -64,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 22110c02d060cefef0438df77348e9830d5ee4de
+          ref: c62433c2cf9ad33a401e1cbb4f4a4949e1fb2519
           persist-credentials: false
       - name: Build the public studio plugins and load them in REAPER
         run: |
@@ -79,7 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 22110c02d060cefef0438df77348e9830d5ee4de
+          ref: c62433c2cf9ad33a401e1cbb4f4a4949e1fb2519
           persist-credentials: false
       - name: Install and probe the separate Linux MIR environment
         run: |
@@ -94,7 +94,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 22110c02d060cefef0438df77348e9830d5ee4de
+          ref: c62433c2cf9ad33a401e1cbb4f4a4949e1fb2519
           persist-credentials: false
       - name: Build MIR and generate original synthetic speech
         run: |
