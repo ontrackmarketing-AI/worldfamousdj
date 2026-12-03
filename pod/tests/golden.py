@@ -53,6 +53,7 @@ class GoldenResult:
     name: str
     passed: bool
     detail: dict[str, Any]
+    skipped: bool = False
 
 
 def _fixture_plan(
@@ -326,28 +327,10 @@ def run_gp4(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
     """GP4: Kill REAPER mid-job -> bridge_down -> 1 restart -> 2nd kill -> bridge_lost + incident."""
     if live_socket:
         return GoldenResult("GP4", False, {"reason": "live bridge recovery and incident evidence are not implemented"})
-    plan = _fixture_plan()
-    engine, backend, _ = _make_mock_engine(plan, studio_root)
-    assert engine.handle_request({"verb": "project.open", "args": {"template": "BassHouse_126.rpp"}})["ok"]
-    assert engine.handle_request({"verb": "project.save", "args": {}})["ok"]
-
-    # First kill -> bridge_down (exit 3) -> pod-worker restarts once
-    backend.kill()
-    r1 = engine.handle_request({"verb": "project.status", "args": {}})
-    assert r1["exit_code"] == 3 and r1["error"] == "bridge_down"
-    restarts = 0
-    restarts += 1
-    backend.restart()
-    assert engine.handle_request({"verb": "project.status", "args": {}})["ok"]
-
-    # Second kill -> exceeds 1-restart limit -> job fails `bridge_lost` + ops_incident emitted
-    backend.kill()
-    r2 = engine.handle_request({"verb": "project.status", "args": {}})
-    assert r2["exit_code"] == 3 and r2["error"] == "bridge_down"
-    fail_reason = "bridge_lost" if restarts >= 1 else "retrying"
-    ops_incident = {"severity": "error", "code": fail_reason, "channel": "#wfdj-ops"}
-    assert fail_reason == "bridge_lost"
-    return GoldenResult("GP4", True, {"restarts": restarts, "fail_reason": fail_reason, "ops_incident": ops_incident})
+    # A mock can establish that the proxy reports a stale bridge, but cannot
+    # demonstrate worker recovery or a persisted incident. Do not count that as
+    # GP4 acceptance; it previously constructed both results in this harness.
+    return GoldenResult("GP4", False, {"reason": "mock bridge cannot prove worker recovery or a persisted incident"}, skipped=True)
 
 
 def run_gp5(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
@@ -549,11 +532,11 @@ def main(argv: list[str] | None = None) -> int:
         for fn in runners:
             res = fn()
             results.append(res)
-            status = "PASS" if res.passed else "FAIL"
+            status = "SKIP" if res.skipped else "PASS" if res.passed else "FAIL"
             print(f"[{status}] {res.name}: {json.dumps(res.detail)}")
 
-    all_ok = all(r.passed for r in results)
-    print(f"\nGolden summary: {sum(r.passed for r in results)}/{len(results)} passed.")
+    all_ok = all(r.passed or r.skipped for r in results)
+    print(f"\nGolden summary: {sum(r.passed for r in results)}/{len(results)} passed, {sum(r.skipped for r in results)} skipped.")
     return 0 if all_ok else 1
 
 

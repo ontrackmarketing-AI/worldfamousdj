@@ -190,7 +190,10 @@ class FileIPCBridge:
         if verb == "session.heartbeat":
             return self.read_heartbeat()
 
-        self.read_heartbeat()
+        heartbeat = self.read_heartbeat()
+        bridge_instance = heartbeat.get("bridge_instance")
+        if not isinstance(bridge_instance, str) or not bridge_instance:
+            raise BridgeDownError("Heartbeat missing bridge instance")
         self.req_dir.mkdir(parents=True, exist_ok=True)
         self.res_dir.mkdir(parents=True, exist_ok=True)
 
@@ -207,6 +210,7 @@ class FileIPCBridge:
             "args": args,
             "undo_block": undo_block,
             "sent_epoch_ms": int(time.time() * 1000),
+            "bridge_instance": bridge_instance,
         }
         req_tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
         os.replace(req_tmp, req_file)

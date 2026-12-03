@@ -12,7 +12,12 @@ umask 0022
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=pod/versions.lock
-source "${SCRIPT_DIR}/../versions.lock"
+if [[ -r "${SCRIPT_DIR}/../versions.lock" ]]; then
+  source "${SCRIPT_DIR}/../versions.lock"
+else
+  # The installed image keeps the lock alongside the read-only studio assets.
+  source /opt/studio/versions.lock
+fi
 
 DRY_RUN=0
 SEPARATION_ONLY=0
