@@ -585,7 +585,7 @@ export function createWorkerRuntime(
     slackChannelId: cfg.SLACK_CHANNEL_OPS,
   });
 
-  const transferLoop = new DeconstructTransferLoop(pool, mediaStore, logger);
+  const transferLoop = new DeconstructTransferLoop(pool, mediaStore, logger, cfg.R2_BUCKET_MEDIA);
   let heartbeatTimer: NodeJS.Timeout | null = null;
   let stopped = false;
 

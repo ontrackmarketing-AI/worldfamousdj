@@ -585,6 +585,8 @@ class PostgresPodDatabase:
                     response = cur.fetchone()["response"]
                 conn.commit()
             if response is not None:
+                if response.get("error"):
+                    raise RuntimeError("Deconstruction transfer request rejected")
                 return dict(response)
             self.heartbeat_job(job_id, worker_id, session_id, lease_ttl_sec, progress_note="dx:transfer", bump_progress=False)
             time.sleep(1)

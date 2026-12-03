@@ -21,7 +21,16 @@ await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
 const addr = server.address(); if (!addr || typeof addr === 'string') throw Error('listen');
 const url = (uri: string) => `http://127.0.0.1:${addr.port}/${encodeURIComponent(uri)}`;
 const store = { presignGet: async (u: string) => url(u), presignPut: async (u: string) => url(u) } as MediaStore;
-const loop = new DeconstructTransferLoop(app, store, createLogger({level:'debug'}));
+const loop = new DeconstructTransferLoop(app, store, createLogger({level:'debug'}), 'wfdj-media');
+let connectAttempts = 0, warnings = 0;
+const fakePool = { connect: async () => {
+  if (++connectAttempts === 1) throw new Error('injected outage');
+  return { query: async () => ({ rows: [] }), release: () => undefined };
+} } as unknown as pg.Pool;
+const fakeLogger = { warn: () => { warnings++; }, debug() {}, info() {}, error() {}, child() { return this; } };
+const recoveryLoop = new DeconstructTransferLoop(fakePool, store, fakeLogger, 'wfdj-media');
+await recoveryLoop.tick(); await recoveryLoop.tick();
+if (connectAttempts !== 2 || warnings !== 1) throw Error('signer did not recover after connection outage');
 const song = randomUUID(), session = randomUUID(), job = randomUUID(), asset = randomUUID();
 const uri = `r2://wfdj-media/media/masters/${song}.wav`; const master = Buffer.from(`stub master audio ${song}`); const sha = createHash('sha256').update(master).digest('hex'); objects.set(`/${encodeURIComponent(uri)}`, master);
 try {
@@ -30,6 +39,24 @@ try {
  await admin.query("INSERT INTO library_assets(id,song_id,label,kind,actor_type,actor_id) VALUES ($1,$2,'fixture','bass','system','fixture')",[asset,song]);
  await admin.query("INSERT INTO jobs(id,job_type,run_on,status,claimed_by,gpu_session_id,attempts,lease_expires_at,payload) VALUES ($1,'deconstruct_track','runpod','running','test-worker',$2,1,now()+interval '3 minutes',$3::jsonb)",[job,session,JSON.stringify({song_id:song,master_uri:uri,master_sha256:sha})]);
  const secret = '1'.repeat(64);
+ const malformed = randomUUID();
+ await admin.query("INSERT INTO jobs(id,job_type,run_on,status,claimed_by,gpu_session_id,attempts,lease_expires_at,payload) VALUES ($1,'deconstruct_track','runpod','running','test-worker',$2,1,now()+interval '3 minutes',$3::jsonb)",[malformed,session,JSON.stringify({song_id:'not-a-uuid',master_uri:uri})]);
+ const badReq = await music.query('SELECT public.request_deconstruct_transfer($1,$2,$3,$4) AS id',[malformed,'test-worker',session,secret]);
+ await loop.tick();
+ const badResult = await music.query('SELECT public.read_deconstruct_transfer($1,$2) AS response',[badReq.rows[0].id,secret]);
+ if (!badResult.rows[0].response?.error) throw Error('malformed request did not fail independently');
+ let denied = false;
+ try { await music.query('SELECT * FROM public.deconstruct_transfer_requests'); } catch { denied = true; }
+ if (!denied) throw Error('pod role can read transfer table');
+ const privateSong = randomUUID(), privateJob = randomUUID(), privateUri = `r2://wfdj-private/secrets/${privateSong}`;
+ await admin.query("INSERT INTO songs(id,title,master_uri,master_sha256) VALUES ($1,'private fixture',$2,$3)",[privateSong,privateUri,createHash('sha256').update(privateSong).digest('hex')]);
+ await admin.query("INSERT INTO jobs(id,job_type,run_on,status,claimed_by,gpu_session_id,attempts,lease_expires_at,payload) VALUES ($1,'deconstruct_track','runpod','running','test-worker',$2,1,now()+interval '3 minutes',$3::jsonb)",[privateJob,session,JSON.stringify({song_id:privateSong,master_uri:privateUri})]);
+ const privateReq = await music.query('SELECT public.request_deconstruct_transfer($1,$2,$3,$4) AS id',[privateJob,'test-worker',session,secret]);
+ await loop.tick();
+ const privateResult = await music.query('SELECT public.read_deconstruct_transfer($1,$2) AS response',[privateReq.rows[0].id,secret]);
+ if (!privateResult.rows[0].response?.error) throw Error('private bucket signed');
+
+
  const request = await music.query('SELECT public.request_deconstruct_transfer($1,$2,$3,$4) AS id',[job,'test-worker',session,secret]);
  await loop.tick();
  const response = await music.query('SELECT public.read_deconstruct_transfer($1,$2) AS response',[request.rows[0].id,secret]);
@@ -70,6 +97,40 @@ run_deconstruct_job(job,db,HttpPresignedMediaClient(),p,'test-worker',sys.argv[2
  if (!check.rows[0].audio_ready || !check.rows[0].storage_uri.includes(`/${job}/3/`)) throw Error('asset not published from verified attempt');
  const counts = await admin.query('SELECT count(*)::int AS n FROM song_stems WHERE song_id=$1',[song]);
  if (counts.rows[0].n !== 5) throw Error('unexpected ready stem count');
- console.log('TS signing → Python HTTP PUT/GET passed; wrong secret denied');
+ // Exercise the actual worker claim and nonce polling path on a fresh pending legacy row.
+ await admin.query("UPDATE gpu_sessions SET status='off' WHERE status IN ('starting','on','draining')");
+ await admin.query("UPDATE gpu_sessions SET status='on' WHERE id=$1",[session]);
+ const song2 = randomUUID(), job2 = randomUUID(), asset2 = randomUUID();
+ const master2 = Buffer.from(`worker master ${song2}`), uri2 = `r2://wfdj-media/media/masters/${song2}.wav`;
+ const sha2 = createHash('sha256').update(master2).digest('hex');
+ objects.set(`/${encodeURIComponent(uri2)}`,master2);
+ await admin.query("INSERT INTO songs(id,title,master_uri,master_sha256) VALUES ($1,'worker fixture',$2,$3)",[song2,uri2,sha2]);
+ await admin.query("INSERT INTO library_assets(id,song_id,label,kind,actor_type,actor_id) VALUES ($1,$2,'worker fixture','bass','system','fixture')",[asset2,song2]);
+ await admin.query("INSERT INTO jobs(id,job_type,run_on,status,payload) VALUES ($1,'deconstruct_track','runpod','pending',$2::jsonb)",[job2,JSON.stringify({song_id:song2,master_uri:uri2,master_sha256:sha2})]);
+ const workerCode = `import os,sys,tempfile
+from pathlib import Path
+from wfdj_pod.config import PodConfig
+from wfdj_pod.db import PostgresPodDatabase
+from wfdj_pod.worker import PodWorker
+from wfdj_pod.media import HttpPresignedMediaClient
+p=Path(tempfile.mkdtemp()); cfg=PodConfig(stub_mode=True,wfdj_session_id=sys.argv[1],worker_id='real-worker',studio_root=p,heartbeat_file=p/'hb',drain_file=p/'drain')
+db=PostgresPodDatabase(os.environ['D1_MUSIC_URL'],p/'hb')
+assert PodWorker(cfg,db,HttpPresignedMediaClient()).run_once()
+`;
+ loop.start();
+ const child2 = spawn('python',['-c',workerCode,session],{stdio:'inherit',env:{...process.env,PYTHONPATH:'pod'}});
+ const workerExit = await new Promise<number | null>(r => child2.on('exit',r));
+ loop.stop();
+ if (workerExit !== 0) throw Error('PodWorker execution failed');
+ const status = await admin.query('SELECT status, error_message FROM jobs WHERE id=$1',[job2]);
+ if(status.rows[0].status !== 'succeeded') throw Error(`PodWorker job failed: ${status.rows[0].error_message}`);
+ const published = await admin.query(`SELECT m.uri, m.sha256, m.bytes FROM media_objects m
+   JOIN library_assets a ON a.storage_uri=m.uri WHERE a.id=$1 AND a.audio_ready`,[asset2]);
+ if(published.rowCount !== 1) throw Error('missing published media');
+ const downloaded = await fetch(url(published.rows[0].uri));
+ if (!downloaded.ok) throw Error('published URI unavailable');
+ const downloadedBytes = Buffer.from(await downloaded.arrayBuffer());
+ if(downloadedBytes.length !== Number(published.rows[0].bytes) || createHash('sha256').update(downloadedBytes).digest('hex') !== published.rows[0].sha256) throw Error('published URI digest mismatch');
+ console.log('Expired and partial transfers rejected; retry and PodWorker claim succeeded; published URI retrieved and verified; wrong nonce denied');
 } finally { server.close(); await Promise.all([admin.end(),app.end(),music.end()]); }
 
