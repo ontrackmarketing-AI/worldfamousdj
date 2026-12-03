@@ -702,8 +702,9 @@ async function hydrateRetrievedCandidates(
               la.commercial_track, la.mix_setup, mo.sha256
          FROM library_assets la
          LEFT JOIN songs s ON s.id = la.song_id
-         LEFT JOIN media_objects mo ON mo.uri = la.storage_uri AND mo.deleted_at IS NULL
-        WHERE la.id = ANY($1::uuid[])`,
+         JOIN media_objects mo ON mo.uri = la.storage_uri AND mo.deleted_at IS NULL AND mo.bytes > 0
+        WHERE la.id = ANY($1::uuid[]) AND la.active AND la.audio_ready AND s.deleted_at IS NULL
+          AND (mo.expires_at IS NULL OR mo.expires_at > now())`,
       [laIds],
     );
     for (const r of res.rows) {
@@ -757,8 +758,10 @@ async function hydrateRetrievedCandidates(
               oe.bpm, oe.camelot, oev.commercial_track, mo.sha256
          FROM owned_element_versions oev
          JOIN owned_elements oe ON oe.id = oev.owned_element_id
-         LEFT JOIN media_objects mo ON mo.uri = COALESCE(oev.stem_uri, oev.midi_uri) AND mo.deleted_at IS NULL
-        WHERE oev.id = ANY($1::uuid[])`,
+         JOIN media_objects mo ON mo.uri = oev.stem_uri AND mo.deleted_at IS NULL AND mo.bytes > 0
+        WHERE oev.id = ANY($1::uuid[]) AND oe.deleted_at IS NULL
+          AND oev.originality_attested_at IS NOT NULL AND oev.commercial_track = 'commercial_clear'
+          AND (mo.expires_at IS NULL OR mo.expires_at > now())`,
       [oevIds],
     );
     for (const r of res.rows) {
@@ -1748,6 +1751,22 @@ export async function runMakePlan(
       await notifyCard(`:warning: ${msg}`);
       return { ok: false, status: 'guard_blocked', guard: 'resume_empty_assets', planning_session_id: existing.id, reason: msg };
     }
+    if (keptAssets.length) {
+      const currentAssets = await hydrateRetrievedCandidates(deps.pool, keptAssets);
+      const savedById = new Map(keptAssets.map((asset) => [asset.id, asset]));
+      const invalid = currentAssets.length !== keptAssets.length || currentAssets.some((asset) => {
+        const prior = savedById.get(asset.id);
+        return !prior || asset.sha256 !== prior.sha256 || asset.storageUri !== prior.storageUri
+          || asset.commercialTrack !== prior.commercialTrack || (gear === 2 && asset.commercialTrack !== 'commercial_clear')
+          || (gear === 1 && Boolean(matchesDenylist(asset.artist, softRules.denylistArtists)));
+      });
+      if (invalid) {
+        const reason = 'A saved asset was removed, replaced or restricted. Start a new plan to use the current library.';
+        await notifyCard(`:warning: ${reason}`);
+        return { ok: false, status: 'guard_blocked', guard: 'resume_stale_assets', planning_session_id: existing.id, reason };
+      }
+      keptAssets = currentAssets.map((asset) => ({ ...asset, pinned: savedById.get(asset.id)?.pinned ?? false }));
+    }
     lessons = Array.isArray(saved.lessons) ? saved.lessons : [];
     playbookCodes = Array.isArray(saved.playbookCodes) ? saved.playbookCodes : [];
     genreCard = saved.genreCard ?? null;
@@ -2273,7 +2292,8 @@ export async function runMakePlan(
 
   if (contractOwned?.stem_uri) {
     const { rows: [stem] } = await deps.pool.query<{ sha256: string }>(
-      `SELECT sha256 FROM media_objects WHERE uri = $1 AND bytes > 0 AND deleted_at IS NULL`,
+      `SELECT sha256 FROM media_objects WHERE uri = $1 AND bytes > 0 AND deleted_at IS NULL
+        AND (expires_at IS NULL OR expires_at > now())`,
       [contractOwned.stem_uri],
     );
     contractOwned.stem_sha256 = stem?.sha256 ?? null;

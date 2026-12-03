@@ -860,7 +860,7 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
 
     // Hydrate library_assets
     if (s.includes('FROM library_assets la') && s.includes('WHERE la.id = ANY')) {
-      return { rows: fixtureAssets };
+      return { rows: state.emptyAssets ? [] : fixtureAssets };
     }
 
     // Genre card lookup
@@ -1152,6 +1152,26 @@ describe('`make_plan` Handler (src/worker/handlers/make-plan.ts)', () => {
     }}))) as MakePlanResult;
     assert.equal(resumed.status, 'guard_blocked');
     assert.equal(gpuCalls, 0); assert.equal(state.jobs.size, 0); assert.equal(state.generations.size, 0);
+  });
+
+  it('refuses to resume after a saved asset is removed from the ready library', async () => {
+    const { pool, state } = createInMemoryMakePlanDb();
+    let gpuCalls = 0;
+    const handler = createMakePlanHandler({ pool, cfg: makeStubConfig(), logger: makeTestLogger(),
+      gemini: new StubGeminiClient(), jev: new StubJevClient({ defaultNoulYesProb: 0.25 }),
+      mediaStore: new MemoryMediaStore(), runpod: new StubRunPodClient(), tailscale: new StubTailscaleOAuthClient(),
+      ensureGpuSessionFn: async () => { gpuCalls++; throw new Error('GPU must not be started'); },
+      now: () => new Date('2026-12-01T18:00:00Z'),
+    });
+    const first = await handler(makeJobContext(pool, makeJobRow({ payload: { brief: 'bass house drop' } }))) as MakePlanResult;
+    assert.equal(first.status, 'blocked_unanswerable');
+    state.emptyAssets = true;
+    const resumed = await handler(makeJobContext(pool, makeJobRow({ payload: {
+      resume_planning_session_id: first.planning_session_id, override_kind: 'low_answerability', overridden_by: 'U_STUB_BRYSON',
+    } }))) as MakePlanResult;
+    assert.equal(resumed.status, 'guard_blocked');
+    assert.equal(gpuCalls, 0);
+    assert.equal(state.generations.size, 0);
   });
 
   it('blocks on low answerability (< 0.50) without touching GPU, then resumes cleanly via resume_planning_session_id', async () => {

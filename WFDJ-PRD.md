@@ -1574,7 +1574,7 @@ An Official Sound is a short original release that exists on TikTok as a selecta
 
 | From → To | Trigger | Required data |
 | --- | --- | --- |
-| (insert) → `draft` | `/sound add <owned_element_version_id>` | `sound_edit_uri` (from Workflow C or uploaded by Bryson), `duration_ms`; creates a `releases` row (`kind='sound_edit'`, `status='draft'`) |
+| (insert) → `draft` | `/sound add <owned_element_version_id> <sound_edit_generation_id>` | Reads the verified Workflow C master and measured duration from the source generation. Creates a `releases` row (`kind='sound_edit'`, `status='draft'`). A separately made sound needs verified provenance before registration. |
 | `draft` → `submitted_to_distro` | `/sound submitted <id> <distributor> [isrc]` after Bryson uploads at the distributor | `distributor`, `submitted_at`; release → `distributed` |
 | `submitted_to_distro` → `live_on_tiktok` | `/sound live <id> <tiktok_sound_url>` after Bryson finds the sound in TikTok | URL must match `https://www.tiktok.com/music/…` or `https://vm.tiktok.com/…`; sets `live_confirmed_at`, `live_confirmed_by`; release → `live`. Bot enqueues `deliver_generation` for every generation with `publish_gate_status='held'` carrying this element |
 | `submitted_to_distro` → `rejected` | `/sound rejected <id> <reason>` | `status_note`; opens a `work_items` row |
