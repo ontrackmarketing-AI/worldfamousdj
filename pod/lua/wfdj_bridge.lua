@@ -203,6 +203,28 @@ local function vol_to_db(vol)
   return 20.0 * math.log(vol, 10)
 end
 
+local function describe_items(filter)
+  local items = {}
+  for i = 0, reaper.CountMediaItems(0) - 1 do
+    local it = reaper.GetMediaItem(0, i)
+    local tr = reaper.GetMediaItem_Track(it)
+    local _, name = reaper.GetTrackName(tr)
+    if not filter or filter == name then
+      local _, asset_id = reaper.GetSetMediaItemInfo_String(it, "P_EXT:wfdj_asset_id", "", false)
+      items[#items + 1] = {
+        index = i,
+        track = name,
+        pos_sec = reaper.GetMediaItemInfo_Value(it, "D_POSITION"),
+        len_sec = reaper.GetMediaItemInfo_Value(it, "D_LENGTH"),
+        muted = reaper.GetMediaItemInfo_Value(it, "B_MUTE") == 1
+          or reaper.GetMediaTrackInfo_Value(tr, "B_MUTE") == 1,
+        asset_id = asset_id ~= "" and asset_id or nil,
+      }
+    end
+  end
+  return items
+end
+
 local function load_vst3_preset(tr, fx_idx, plugin, preset_path)
   -- First try native REAPER preset name / .RPL lookup
   if reaper.TrackFX_SetPreset(tr, fx_idx, preset_path) then
@@ -273,6 +295,7 @@ function DISPATCH.project_describe()
     bpm = reaper.Master_GetTempo(),
     render_tailflag = reaper.GetSetProjectInfo(0, "RENDER_TAILFLAG", 0, false),
     tracks = tracks,
+    items = describe_items(),
   }
 end
 
@@ -416,35 +439,30 @@ function DISPATCH.track_freeze(args)
 end
 
 function DISPATCH.item_list(args)
-  local items = {}
-  local filter = args.track
-  for i = 0, reaper.CountMediaItems(0) - 1 do
-    local it = reaper.GetMediaItem(0, i)
-    local tr = reaper.GetMediaItem_Track(it)
-    local _, tname = reaper.GetTrackName(tr)
-    if not filter or filter == tname then
-      items[#items + 1] = {
-        index = i,
-        track = tname,
-        pos_sec = reaper.GetMediaItemInfo_Value(it, "D_POSITION"),
-        len_sec = reaper.GetMediaItemInfo_Value(it, "D_LENGTH"),
-        muted = reaper.GetMediaItemInfo_Value(it, "B_MUTE") == 1,
-      }
-    end
-  end
-  return { items = items }
+  return { items = describe_items(args.track) }
 end
 
 function DISPATCH.item_place_resolved(args)
   local tr = find_track_by_name(tostring(args.track or ""))
   if not tr then error("track not found") end
   local pos = bar_to_time(tonumber(args.bar) or 1)
+  local existing = {}
+  for i = 0, reaper.CountTrackMediaItems(tr) - 1 do
+    existing[reaper.GetTrackMediaItem(tr, i)] = true
+  end
   reaper.SetOnlyTrackSelected(tr)
   reaper.SetEditCurPos(pos, false, false)
   reaper.InsertMedia(tostring(args.resolved_path), 0)
-  local count = reaper.CountTrackMediaItems(tr)
-  local it = reaper.GetTrackMediaItem(tr, count - 1)
-  if it and args.pitch and tonumber(args.pitch) ~= 0 then
+  local it
+  for i = 0, reaper.CountTrackMediaItems(tr) - 1 do
+    local candidate = reaper.GetTrackMediaItem(tr, i)
+    if not existing[candidate] then
+      it = candidate
+      reaper.GetSetMediaItemInfo_String(it, "P_EXT:wfdj_asset_id", args.asset_id, true)
+    end
+  end
+  if not it then error("asset import did not produce a media item") end
+  if args.pitch and tonumber(args.pitch) ~= 0 then
     local take = reaper.GetActiveTake(it)
     if take then
       reaper.SetMediaItemTakeInfo_Value(take, "D_PITCH", tonumber(args.pitch))

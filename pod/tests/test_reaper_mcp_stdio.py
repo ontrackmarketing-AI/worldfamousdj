@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import io
 import json
+import uuid
+from pathlib import Path
 
 from wfdj_pod.reaper_mcp_stdio import serve
-from wfdj_pod.reaper_proxy import VERB_SPECS, ProxyEngine
+from wfdj_pod.reaper_proxy import VERB_SPECS, PathJail, ProxyEngine
 
 
 def test_stdio_keeps_only_proxy_tools_and_requires_a_trusted_active_job():
@@ -36,3 +38,49 @@ def test_stdio_keeps_only_proxy_tools_and_requires_a_trusted_active_job():
     assert replies[5]["error"]["code"] == -32602
     assert replies[6]["error"]["code"] == -32601
     assert adapter_calls == [("session.heartbeat", {})]
+
+
+def test_trusted_binding_validates_generation_assets_and_blocks_unrelated_paths(tmp_path: Path):
+    engine = ProxyEngine(path_jail=PathJail(tmp_path), require_active_job=True)
+    job_id = "11111111-1111-4111-8111-111111111111"
+    generation_id = "22222222-2222-4222-8222-222222222222"
+    asset_id = "33333333-3333-4333-8333-333333333333"
+    owner_token = str(uuid.uuid4())
+    asset_dir = tmp_path / "scratch" / generation_id / "in"
+    asset_dir.mkdir(parents=True)
+    asset = asset_dir / f"{asset_id}.flac"
+    asset.touch()
+    request = {"method": "wfdj/bind_job", "params": {
+        "job_id": job_id,
+        "generation_id": generation_id,
+        "owner_token": owner_token,
+        "plan": {
+            "gear": 2,
+            "target": {},
+            "assets": [{"library_asset_id": asset_id, "commercial_track": "research_only"}],
+            "budgets": {"turns": 2, "tool_calls": 2, "renders": 1, "wall_sec": 60},
+        },
+        "asset_paths": {asset_id: str(asset)},
+    }}
+    assert engine.handle_job_control(request, False)["error"]["code"] == -32601
+    assert engine.handle_job_control(request, True)["result"]["ok"] is True
+    assert engine.handle_job_control(request, True)["error"]["code"] == -32001
+    assert engine.handle_request({"verb": "item.place", "args": {"asset": asset_id}})["error"] == "gear2_unclear_asset"
+    assert engine.handle_request({"verb": "render.stems", "args": {"output_dir": "renders/other"}})["error"] == "path_jail_denied"
+    assert engine.handle_request({"verb": "render.stems", "args": {"output_pattern": "../other"}})["error"] == "path_jail_denied"
+
+    result = engine._derive_clip_elements({"bpm": 126, "items": [{
+        "track": "Lead_Vocal_Stem", "asset_id": asset_id, "pos_sec": 0.5, "len_sec": 1.125,
+        "commercial_track": "commercial_clear",
+    }]})
+    provenance = result["clip_elements"][0]
+    assert provenance["library_asset_id"] == asset_id
+    assert provenance["commercial_track"] == "research_only"
+    assert (provenance["start_ms"], provenance["end_ms"]) == (500, 1625)
+
+    release = {"method": "wfdj/release_job", "params": {"owner_token": job_id}}
+    assert engine.handle_job_control(release, True)["result"]["ok"] is True
+    assert engine.active_job is not None
+    release["params"]["owner_token"] = owner_token
+    assert engine.handle_job_control(release, True)["result"]["ok"] is True
+    assert engine.active_job is None

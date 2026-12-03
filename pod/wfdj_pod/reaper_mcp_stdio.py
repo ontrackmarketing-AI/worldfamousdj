@@ -13,11 +13,11 @@ MAX_MESSAGE_BYTES = 1024 * 1024
 MCP_METHODS = frozenset({"initialize", "ping", "tools/list", "tools/call"})
 
 
-def request_proxy(request: dict[str, Any]) -> dict[str, Any]:
+def request_proxy(request: dict[str, Any], socket_path: str = PROXY_SOCKET, timeout: float = 660) -> dict[str, Any]:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         # A curator tool gate can remain open for ten minutes.
-        conn.settimeout(660)
-        conn.connect(PROXY_SOCKET)
+        conn.settimeout(timeout)
+        conn.connect(socket_path)
         conn.sendall(json.dumps(request, separators=(",", ":")).encode("utf-8") + b"\n")
         with conn.makefile("rb") as stream:
             reply = stream.readline(MAX_MESSAGE_BYTES + 1)

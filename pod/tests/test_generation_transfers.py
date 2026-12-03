@@ -62,7 +62,9 @@ def test_generation_requires_verified_outputs_before_publication(tmp_path: Path,
             worker = PodWorker(cfg, db, media, harness=harness)
             monkeypatch.setattr("wfdj_pod.worker.build_audio_critic_report", lambda **_: {"suggestions": []})
             monkeypatch.setattr("wfdj_pod.worker.master_premaster", lambda **_: MasteringResult(wav, wav, wav, -8, 1))
-            monkeypatch.setattr("wfdj_pod.worker.run_audio_qa", lambda **_: {"passed": True, "commercial_track": "research_only"})
+            monkeypatch.setattr("wfdj_pod.worker.run_audio_qa", lambda **_: {
+                "passed": True, "commercial_track": "research_only", "master": {"stream": {"duration_sec": 30.476}},
+            })
 
             plan = {
                 "gear": 1,
@@ -90,6 +92,7 @@ def test_generation_requires_verified_outputs_before_publication(tmp_path: Path,
             worker._handle_music_make(job)
             assert db.jobs[job_id]["status"] == "succeeded"
             assert db.generations[GEN_ID]["status"] == "succeeded"
+            assert db.generations[GEN_ID]["duration_ms"] == 30_476
             assert set(uploaded) == set(MIME)
             assert json.loads(uploaded["qa.json"])["passed"] is True
             assert json.loads(uploaded["critic.json"])["suggestions"] == []

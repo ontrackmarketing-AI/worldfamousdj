@@ -25,6 +25,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,6 +39,7 @@ from wfdj_pod.db import InMemoryPodDatabase, PodDatabase, PostgresPodDatabase
 from wfdj_pod.deconstruct import DeconstructStageRunner, run_deconstruct_job
 from wfdj_pod.mastering import MasteringBackend, StubMasteringBackend, master_premaster
 from wfdj_pod.media import HttpPresignedMediaClient, MediaTransferClient, StubMediaTransferClient
+from wfdj_pod.reaper_mcp_stdio import request_proxy
 from wfdj_pod.theory import check_gear2_clear_only
 
 logger = logging.getLogger("wfdj_pod.worker")
@@ -555,6 +557,7 @@ class PodWorker:
 
         note_holder = {"note": "make:download_assets"}
         stop_ev, hb_thread = self._start_heartbeat_thread(job_id, note_holder)
+        proxy_token = None
 
         try:
             self.db.update_generation_result(
@@ -566,11 +569,24 @@ class PodWorker:
             # 1. Download verified assets via presigned URLs
             local_assets: dict[str, Path] = {}
             for asset in assets:
-                aid = str(asset["library_asset_id"])
-                dl_url = asset.get("download_url") or asset["storage_uri"]
+                aid = str(uuid.UUID(asset["library_asset_id"]))
+                dl_url = asset.get("download_url")
+                if not dl_url or not asset.get("sha256"):
+                    raise RuntimeError("Generation asset lacks verified download capabilities")
                 dest = in_dir / f"{aid}.flac"
                 self.media.download_verified(dl_url, dest, expected_sha256=asset.get("sha256"))
                 local_assets[aid] = dest
+
+            if not self.config.stub_mode:
+                proxy_token = str(uuid.uuid4())
+                proxy_plan = {key: plan[key] for key in ("gear", "target", "assets", "owned", "rules", "budgets")}
+                reply = request_proxy({
+                    "jsonrpc": "2.0", "id": 1, "method": "wfdj/bind_job",
+                    "params": {"job_id": job_id, "generation_id": generation_id, "owner_token": proxy_token,
+                               "plan": proxy_plan, "asset_paths": {aid: str(path) for aid, path in local_assets.items()}},
+                }, str(self.config.proxy_socket), timeout=5)
+                if not reply.get("result", {}).get("ok"):
+                    raise RuntimeError("REAPER proxy refused the active Make Plan")
 
             max_renders = min(3, int(plan.get("budgets", {}).get("renders", 3)))
             feedback: dict[str, Any] | None = None
@@ -744,6 +760,7 @@ class PodWorker:
                         "bpm": float(target["bpm"]),
                         "camelot": target["camelot"],
                         "bars": int(target["bars"]),
+                        "duration_ms": round(1000 * qa_report["master"]["stream"]["duration_sec"]),
                         "drop_start_ms": draft.drop_start_ms,
                         "qa_report": qa_report,
                         "render_attempts": attempts_used,
@@ -794,6 +811,12 @@ class PodWorker:
                     retryable=False,
                 )
         finally:
+            if proxy_token is not None:
+                try:
+                    request_proxy({"jsonrpc": "2.0", "id": 1, "method": "wfdj/release_job",
+                                   "params": {"owner_token": proxy_token}}, str(self.config.proxy_socket), timeout=5)
+                except (OSError, ValueError):
+                    logger.warning("Could not release the REAPER Make Plan binding")
             stop_ev.set()
             hb_thread.join(timeout=2.0)
 
