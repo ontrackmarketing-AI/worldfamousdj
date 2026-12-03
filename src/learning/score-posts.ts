@@ -780,9 +780,14 @@ export function createScorePostsHandler(deps: ScorePostsDeps): JobHandler {
                 SELECT dl.id
                   FROM decision_log dl
                  WHERE dl.decision_type = 'plan'
-                   AND (dl.generation_id = p.generation_id
-                        OR (g.planning_session_id IS NOT NULL AND dl.planning_session_id = g.planning_session_id))
-                 ORDER BY dl.created_at DESC
+                   AND (dl.generation_id = p.generation_id OR (
+                     dl.generation_id IS NULL AND g.planning_session_id IS NOT NULL
+                     AND dl.planning_session_id = g.planning_session_id
+                     AND (SELECT count(*) FROM generations gx WHERE gx.planning_session_id = g.planning_session_id) = 1
+                     AND (SELECT count(*) FROM decision_log dx WHERE dx.decision_type = 'plan'
+                          AND dx.generation_id IS NULL AND dx.planning_session_id = g.planning_session_id) = 1
+                   ))
+                 ORDER BY (dl.generation_id = p.generation_id) DESC NULLS LAST, dl.created_at DESC, dl.id DESC
                  LIMIT 1
               ) AS plan_decision_log_id
          FROM posts p
