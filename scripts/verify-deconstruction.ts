@@ -75,7 +75,8 @@ async function main() {
       master_uri: string | null; master_sha256: string | null; master_bytes: string | null;
       job_master_uri: string | null; job_master_sha256: string | null; registered_master_sha256: string | null;
       duration_ms: number | null; musical_key: string | null; key_confidence: string | null;
-      beat_count: number | null; downbeat_count: number | null; drop_count: number;
+      beat_count: number | null; downbeat_count: number | null;
+      heuristic_drop_count: number; human_drop_count: number;
       release_matches: boolean; beatgrid_matches_attempt: boolean | null; key_matches_attempt: boolean | null;
       analysis_gaps: unknown; claimed_at: Date | null; finished_at: Date | null;
       session_status: string | null; stopped_at: Date | null; hard_cap_minutes: number | null;
@@ -94,10 +95,18 @@ async function main() {
              (s.key_confidence = (j.result->>'key_confidence')::numeric
                AND s.camelot = (j.result->>'camelot')) AS key_matches_attempt,
              (SELECT count(*)::int FROM song_sections x WHERE x.song_id = s.id
-               AND x.label = 'drop' AND (
-                 (x.source = 'drop_heuristic' AND x.created_at BETWEEN j.claimed_at AND j.finished_at)
-                 OR (x.source = 'human' AND x.created_at <= j.finished_at)
-               )) AS drop_count,
+               AND x.label = 'drop' AND x.source = 'drop_heuristic'
+               AND x.created_at BETWEEN j.claimed_at AND j.finished_at) AS heuristic_drop_count,
+             (SELECT count(DISTINCT x.id)::int
+                FROM song_sections x
+                JOIN song_highlights h ON h.id::text = x.metadata->>'song_highlight_id'
+                 AND h.song_id = x.song_id AND h.start_ms = x.start_ms AND h.end_ms = x.end_ms
+                JOIN library_assets a ON a.song_highlight_id = h.id AND a.song_id = h.song_id
+                 AND a.actor_type = h.actor_type AND a.actor_id = h.actor_id
+               WHERE x.song_id = s.id AND x.label = 'drop' AND x.source = 'human'
+                 AND x.metadata->>'origin' = 'song_highlight'
+                 AND h.label = 'drop' AND h.actor_type IN ('curator', 'collaborator') AND h.created_at <= j.finished_at
+                 AND a.kind = 'drop' AND a.active AND a.created_at <= j.finished_at) AS human_drop_count,
              (SELECT count(*) = 3 FROM service_heartbeats
                WHERE service IN ('wfdj-bot','wfdj-worker','wfdj-watchdog')
                  AND detail->>'release_sha' = $2 AND at > now() - interval '90 seconds') AS release_matches
@@ -133,7 +142,8 @@ async function main() {
       'Beat grid and downbeats must come from the tested attempt');
     assert(job.key_matches_attempt && job.musical_key && Number(job.key_confidence) >= 0.15,
       'The musical key must match the attempt and meet the confidence threshold');
-    assert(job.drop_count > 0, 'The full-length fixture requires a heuristic or human-marked drop');
+    assert(job.heuristic_drop_count > 0 || job.human_drop_count > 0,
+      'The full-length fixture requires a heuristic or verified human-marked drop');
 
     const stems = await client.query<MediaRow & { stem_sha256: string }>(`
       SELECT st.id, st.stem_type AS label, st.storage_uri AS uri, st.sha256 AS stem_sha256, m.sha256, m.bytes
