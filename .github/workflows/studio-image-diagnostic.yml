@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SOURCE_SHA: 9c6dffcec953ba58e305ff8d09199305738cb544
+      SOURCE_SHA: 692b7f48edd959bb4da826e0d07abf20748a5749
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 9c6dffcec953ba58e305ff8d09199305738cb544
+          ref: 692b7f48edd959bb4da826e0d07abf20748a5749
           persist-credentials: false
       - name: Build the isolated analysis layer on Linux
         run: |
@@ -64,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 9c6dffcec953ba58e305ff8d09199305738cb544
+          ref: 692b7f48edd959bb4da826e0d07abf20748a5749
           persist-credentials: false
       - name: Build the public studio plugins and load them in REAPER
         run: |
@@ -79,7 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 9c6dffcec953ba58e305ff8d09199305738cb544
+          ref: 692b7f48edd959bb4da826e0d07abf20748a5749
           persist-credentials: false
       - name: Install and probe the separate Linux MIR environment
         run: |
