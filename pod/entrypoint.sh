@@ -153,6 +153,14 @@ fi
 # Step 4: Atomic sync of read-only image assets & directory permissions (§4.4 step 4)
 # ---------------------------------------------------------------------------
 log "Step 4/6: Syncing /opt/studio read-only assets into /workspace/studio"
+if [[ -n "${WFDJ_VITAL_ARCHIVE_SHA256:-}" ]]; then
+  log "Installing the private, digest-pinned Vital bundle"
+  /opt/wfdj/venv/bin/python /opt/wfdj/tools/install_private_vital.py \
+    /workspace/private-vendor/Vital.vst3.tar.gz "${WFDJ_VITAL_ARCHIVE_SHA256}" /usr/local/lib/vst3/Vital.vst3
+else
+  log "Private Vital bundle not configured; generation qualification remains incomplete"
+fi
+unset WFDJ_VITAL_ARCHIVE_SHA256
 mkdir -p \
   /workspace/hf \
   /workspace/cache/vllm \
