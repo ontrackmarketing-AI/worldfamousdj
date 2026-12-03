@@ -177,6 +177,11 @@ local function read_file(path)
   return data
 end
 
+-- Fence queued requests across REAPER restarts. Never reuse the previous
+-- process's identity, even if its heartbeat still looks fresh.
+local bridge_instance = (read_file("/proc/sys/kernel/random/uuid") or ""):match("^([%x%-]+)")
+if not bridge_instance or #bridge_instance ~= 36 then error("cannot create bridge instance") end
+
 -- ---------------------------------------------------------------------------
 -- REAPER helper utilities
 -- ---------------------------------------------------------------------------
@@ -775,6 +780,7 @@ local function write_heartbeat()
   local _, proj_path = reaper.EnumProjects(-1)
   local payload = {
     epoch_ms = math.floor(os.time() * 1000),
+    bridge_instance = bridge_instance,
     reaper_version = reaper.GetAppVersion(),
     project_path = proj_path or "",
     undo_depth = 0,
@@ -794,7 +800,9 @@ local function process_request_file(fname)
   local action = tostring(req.action or "")
   local fn = DISPATCH[action]
   local response
-  if type(fn) ~= "function" then
+  if req.bridge_instance ~= bridge_instance then
+    response = { ok = false, error = "stale_bridge_instance" }
+  elseif type(fn) ~= "function" then
     response = { ok = false, error = "unknown_action:" .. action }
   else
     local undo_block = req.undo_block
