@@ -68,17 +68,17 @@ BUILD_CMD=(
   "${REPO_ROOT}"
 )
 
+PREFLIGHT_MOUNTS=()
+if [[ -n "${WFDJ_VITAL_VST3_DIR:-}" ]]; then
+  [[ -d "${WFDJ_VITAL_VST3_DIR}" && "${WFDJ_VITAL_VST3_DIR}" = /* ]] || { echo 'ERROR: WFDJ_VITAL_VST3_DIR must be an absolute directory' >&2; exit 2; }
+  [[ "${WFDJ_VITAL_SHA256:-}" =~ ^[0-9a-f]{64}$ ]] || { echo 'ERROR: WFDJ_VITAL_SHA256 must be the lowercase SHA-256 of the Vital module' >&2; exit 2; }
+  PREFLIGHT_MOUNTS+=(--mount "type=bind,src=${WFDJ_VITAL_VST3_DIR},dst=/usr/local/lib/vst3/Vital.vst3,readonly" --env "WFDJ_VITAL_SHA256=${WFDJ_VITAL_SHA256}")
+fi
 if [[ "${DRY_RUN}" -eq 1 ]]; then
   echo "[DRY-RUN] ${BUILD_CMD[*]}"
-  echo "[DRY-RUN] docker run --rm --network none --entrypoint /bin/bash ${IMAGE_TAG} /opt/wfdj/tools/check-image.sh"
+  printf '[DRY-RUN]'; printf ' %q' docker run --rm --network none "${PREFLIGHT_MOUNTS[@]}" --entrypoint /bin/bash "${IMAGE_TAG}" /opt/wfdj/tools/check-image.sh; printf '\n'
 else
   "${BUILD_CMD[@]}"
-  PREFLIGHT_MOUNTS=()
-  if [[ -n "${WFDJ_VITAL_VST3_DIR:-}" ]]; then
-    [[ -d "${WFDJ_VITAL_VST3_DIR}" && "${WFDJ_VITAL_VST3_DIR}" = /* ]] || { echo 'ERROR: WFDJ_VITAL_VST3_DIR must be an absolute directory' >&2; exit 2; }
-    [[ "${WFDJ_VITAL_SHA256:-}" =~ ^[0-9a-f]{64}$ ]] || { echo 'ERROR: WFDJ_VITAL_SHA256 must be the lowercase SHA-256 of the Vital module' >&2; exit 2; }
-    PREFLIGHT_MOUNTS+=(--mount "type=bind,src=${WFDJ_VITAL_VST3_DIR},dst=/usr/local/lib/vst3/Vital.vst3,readonly" --env "WFDJ_VITAL_SHA256=${WFDJ_VITAL_SHA256}")
-  fi
   docker run --rm --network none "${PREFLIGHT_MOUNTS[@]}" --entrypoint /bin/bash "${IMAGE_TAG}" /opt/wfdj/tools/check-image.sh
 fi
 

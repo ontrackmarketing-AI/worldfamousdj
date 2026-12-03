@@ -6,6 +6,26 @@
 # and are NEVER baked into this image.
 
 ARG CUDA_BASE_IMAGE=nvidia/cuda:13.0.2-cudnn-runtime-ubuntu24.04@sha256:14d94b039cb94bbd5da559f303b46bc4b0d5d6c24ab1a9d7b186e566ed3400dc
+FROM ${CUDA_BASE_IMAGE} AS allin1-builder
+ENV PIP_NO_CACHE_DIR=1
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils git build-essential \
+    libssl-dev zlib1g-dev libbz2-dev libreadline-dev libsqlite3-dev libffi-dev liblzma-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL https://www.python.org/ftp/python/3.11.11/Python-3.11.11.tar.xz -o /tmp/python.tar.xz \
+    && echo '2a9920c7a0cd236de33644ed980a13cbbc21058bfdc528febb6081575ed73be3  /tmp/python.tar.xz' | sha256sum -c - \
+    && tar -xJf /tmp/python.tar.xz -C /tmp \
+    && cd /tmp/Python-3.11.11 && ./configure --prefix=/opt/wfdj/python311 --with-ensurepip=install \
+    && make -j2 && make install \
+    && /opt/wfdj/python311/bin/python3.11 -m venv /opt/wfdj/python311/venv
+RUN /opt/wfdj/python311/venv/bin/pip install 'pip<26' setuptools wheel 'numpy==1.23.5' 'scipy==1.13.1' 'Cython==0.29.37' \
+    && /opt/wfdj/python311/venv/bin/pip install 'torch==2.0.0+cpu' 'torchaudio==2.0.1+cpu' --index-url https://download.pytorch.org/whl/cpu \
+    && curl -fsSL 'https://github.com/SHI-Labs/NATTEN/releases/download/v0.14.6/natten-0.14.6%2Btorch200cpu-cp311-cp311-linux_x86_64.whl' -o '/tmp/natten-0.14.6+torch200cpu-cp311-cp311-linux_x86_64.whl' \
+    && echo '07940b22464072505165624df8792979f34947740097e10bc8cbd7ab11c278d7  /tmp/natten-0.14.6+torch200cpu-cp311-cp311-linux_x86_64.whl' | sha256sum -c - \
+    && /opt/wfdj/python311/venv/bin/pip install '/tmp/natten-0.14.6+torch200cpu-cp311-cp311-linux_x86_64.whl' \
+    && /opt/wfdj/python311/venv/bin/pip install --no-build-isolation 'madmom @ git+https://github.com/CPJKU/madmom.git@27f032e8947204902c675e5e341a3faf5dc86dae' 'numpy==1.23.5' 'scipy==1.13.1' \
+    && /opt/wfdj/python311/venv/bin/pip install 'allin1==1.1.0' 'demucs==4.0.1' 'torch==2.0.0+cpu' 'torchaudio==2.0.1+cpu' 'numpy==1.23.5' 'scipy==1.13.1' 'librosa==0.10.2.post1' 'numba==0.60.0' 'huggingface-hub<1' \
+    && /opt/wfdj/python311/venv/bin/pip check \
+    && /opt/wfdj/python311/venv/bin/python -c 'import allin1, madmom, torch, natten; from natten.functional import natten1dav, natten1dqkrpb, natten2dav, natten2dqkrpb'
 FROM ${CUDA_BASE_IMAGE} AS ffmpeg-builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils build-essential pkg-config nasm \
     libass-dev libx264-dev libfreetype-dev libfontconfig-dev libharfbuzz-dev \
@@ -106,6 +126,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libxkbcommon-x11-0 \
       libpango-1.0-0 \
       libpangocairo-1.0-0 \
+      libsqlite3-0 \
+      libreadline8t64 \
       libcurl4t64 \
       python3 \
       python3-venv \
@@ -120,6 +142,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=ffmpeg-builder /out/bin/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=ffmpeg-builder /out/bin/ffprobe /usr/local/bin/ffprobe
+COPY --from=ffmpeg-builder /tmp/ffmpeg-7.1.3/COPYING.GPLv2 /usr/share/doc/wfdj-ffmpeg/COPYING.GPLv2
+COPY --from=allin1-builder /opt/wfdj/python311 /opt/wfdj/python311
 
 # ---------------------------------------------------------------------------
 # 2. Tailscale (userspace-networking + --ssh) & runpodctl (Layer-4 guard)

@@ -98,11 +98,13 @@ def test_allin1_uses_pinned_offline_checkpoint(tmp_path: Path, monkeypatch: pyte
     )
     (package / '__init__.py').write_text(
         "from .models import loaders\n"
-        "def analyze(path):\n"
+        "def analyze(path, device):\n"
+        " assert device == 'cpu'\n"
         " loaders.hf_hub_download(repo_id='taejunkim/allinone', filename='fixture.pth')\n"
         " return type('Result', (), dict(bpm=120, beats=[.5], downbeats=[.5], beat_positions=[1], segments=[]))()\n"
     )
     monkeypatch.setenv('PYTHONPATH', str(tmp_path))
+    monkeypatch.setenv('WFDJ_ALLIN1_PYTHON', sys.executable)
     result = DeconstructStageRunner().analyze_structure_allin1(tmp_path / 'input.wav', tmp_path)
     assert result['beats_ms'] == [500]
     assert result['bpm'] == 120
