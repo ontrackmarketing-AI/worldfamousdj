@@ -164,6 +164,22 @@ describe('§3.3 Slack AuthZ Matrix', () => {
     assert.equal(wrongChannel.reason, 'wrong_channel');
   });
 
+  it('uses the authorized curator identity for the actual resume action', async () => {
+    let values: unknown[] = [];
+    const pool = createStubDbPool((sql, params = []) => {
+      if (sql.includes('INSERT INTO jobs')) { values = params; return {rows:[{id:'aaaaaaaa-0000-4000-8000-000000000001'}]}; }
+      return {rows: []};
+    });
+    const result = await handleButtonAction({actionId:'make_override_jev_degraded',
+      value: JSON.stringify({planningSessionId:'bbbbbbbb-0000-4000-8000-000000000002', actor_id:'U_SPOOFED'}),
+      teamId:TEST_CFG.SLACK_TEAM_ID, userId:TEST_CFG.SLACK_USER_BRYSON, channelId:TEST_CFG.SLACK_CHANNEL_GEN},
+      {pool, config:TEST_CFG, logger:SILENT_LOGGER});
+    assert.equal(result.ok, true);
+    const payload = JSON.parse(String(values[2]));
+    assert.equal(payload.overridden_by, TEST_CFG.SLACK_USER_BRYSON);
+    assert.equal(values[11], 'curator'); assert.equal(values[12], TEST_CFG.SLACK_USER_BRYSON);
+  });
+
   it('denies Grayson on all curator-only commands and spend-override buttons, allows collaborator surface', async () => {
     const auditLogs: Array<unknown[]> = [];
     const pool = createStubDbPool((sql, values) => {
