@@ -18,8 +18,9 @@ test('only a clear, attested sound-edit source can establish publish eligibility
       VALUES ($1, 1, 'commercial_clear', 'U_TEST', now()) RETURNING id`, [other.rows[0]!.id]);
     const plan = await pool.query<{id:string}>(`INSERT INTO planning_sessions (goal, actor_type, actor_id, status, plan)
       VALUES ('C4 fixture', 'curator', 'U_TEST', 'planned', '{"workflow":"sound_edit"}'::jsonb) RETURNING id`);
+    const sourceUri = `r2://wfdj-media/fixture-${plan.rows[0]!.id}.wav`;
     const source = await pool.query<{id:string}>(`INSERT INTO generations (planning_session_id, status, gear, commercial_track, duration_ms, master_stream_uri)
-      VALUES ($1, 'succeeded', 2, 'commercial_clear', 70000, 'r2://wfdj-media/fixture.wav') RETURNING id`, [plan.rows[0]!.id]);
+      VALUES ($1, 'succeeded', 2, 'commercial_clear', 70000, $2) RETURNING id`, [plan.rows[0]!.id, sourceUri]);
     await pool.query(`INSERT INTO clip_elements (generation_id, role, owned_element_version_id, commercial_track)
       VALUES ($1, 'owned', $2, 'commercial_clear')`, [source.rows[0]!.id, oev.rows[0]!.id]);
     const target = await pool.query<{id:string}>(`INSERT INTO generations (status, gear, commercial_track)
@@ -53,6 +54,10 @@ test('only a clear, attested sound-edit source can establish publish eligibility
     const invoke = (version: string) => handleSlashCommand({command:'/sound', text:`add ${version} ${source.rows[0]!.id}`,
       teamId:config.SLACK_TEAM_ID, userId:config.SLACK_USER_BRYSON, channelId:config.SLACK_CHANNEL_BRAIN},
       {pool, config, logger:createLogger('test', {stream:()=>undefined})});
+    assert.equal((await invoke(oev.rows[0]!.id)).ok, false); // no verified source object
+    await pool.query(`INSERT INTO media_objects (uri, sha256, bytes, kind, owner_table, owner_id, uploaded_by)
+      VALUES ($1, $2, 100, 'master_stream', 'generations', $3, 'fixture')`,
+      [sourceUri, 'a'.repeat(64), source.rows[0]!.id]);
     assert.equal((await invoke(otherVersion.rows[0]!.id)).ok, false);
     await pool.query(`UPDATE owned_element_versions SET originality_attested_at=NULL WHERE id=$1`, [oev.rows[0]!.id]);
     assert.equal((await invoke(oev.rows[0]!.id)).ok, false);
@@ -67,12 +72,12 @@ test('only a clear, attested sound-edit source can establish publish eligibility
     assert.equal((await invoke(oev.rows[0]!.id)).ok, false);
     const sound = await pool.query<{id:string; sound_edit_uri:string; duration_ms:number}>(`SELECT id, sound_edit_uri, duration_ms FROM official_sounds
       WHERE source_generation_id = $1 AND owned_element_version_id = $2`, [source.rows[0]!.id, oev.rows[0]!.id]);
-    assert.equal(sound.rows[0]!.sound_edit_uri, 'r2://wfdj-media/fixture.wav'); assert.equal(sound.rows[0]!.duration_ms, 70000);
+    assert.equal(sound.rows[0]!.sound_edit_uri, sourceUri); assert.equal(sound.rows[0]!.duration_ms, 70000);
     await pool.query(`UPDATE official_sounds SET status='live_on_tiktok', tiktok_sound_url='https://www.tiktok.com/music/valid-2', live_confirmed_at=now() WHERE id=$1`, [sound.rows[0]!.id]);
     assert.equal((await evaluatePublishGate(pool, target.rows[0]!.id)).status, 'deliver');
     await pool.query(`UPDATE official_sounds SET sound_edit_uri='r2://wfdj-media/unrelated.wav' WHERE id=$1`, [sound.rows[0]!.id]);
     assert.equal((await evaluatePublishGate(pool, target.rows[0]!.id)).status, 'held');
-    await pool.query(`UPDATE official_sounds SET sound_edit_uri='r2://wfdj-media/fixture.wav' WHERE id=$1`, [sound.rows[0]!.id]);
+    await pool.query(`UPDATE official_sounds SET sound_edit_uri=$2 WHERE id=$1`, [sound.rows[0]!.id, sourceUri]);
     await pool.query(`UPDATE generations SET gear=1 WHERE id=$1`, [source.rows[0]!.id]);
     assert.equal((await evaluatePublishGate(pool, target.rows[0]!.id)).status, 'held');
     assert.equal((await invoke(oev.rows[0]!.id)).ok, false);
