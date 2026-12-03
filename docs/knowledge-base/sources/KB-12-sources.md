@@ -3,7 +3,7 @@
 
 - **Topic ID:** `KB-12` (`NB-03 — Synthesis, Bass & Drum Sound Design`)
 - **ChatGPT Report:** `docs/knowledge-base/KB-12-drums-layering-and-transients.chatgpt.md` (`https://chatgpt.com/c/6b10b825-60ac-83ea-8fb9-1e0d4d6a06bd`)
-- **Gemini Report:** `docs/knowledge-base/KB-12-drums-layering-and-transients.gemini.md` *(queued for Gemini reset)*
+- **Gemini Report:** `docs/knowledge-base/KB-12-drums-layering-and-transients.gemini.md` (https://docs.google.com/document/d/1qebVE9MncJZPX2Bf1-5DGteDZB2fD6zlNDMZYIJpdMs/edit)
 
 ---
 
@@ -39,6 +39,57 @@
 
 ---
 
-## Gemini Deep Research Sources
+## Gemini Deep Research Sources (52)
 
-*(Queued for Gemini Deep Research reset.)*
+- [https\://www\.researchgate.net/publication/267630051\_The\_TR-808\_Cymbal\_a\_Physically-Informed\_Circuit-Bendable\_Digital\_Model](https://www.researchgate.net/publication/267630051_The_TR-808_Cymbal_a_Physically-Informed_Circuit-Bendable_Digital_Model)
+- [https\://www\.forasoft.com/learn/audio-for-video/articles-audio/true-peak-dbtp-inter-sample](https://www.forasoft.com/learn/audio-for-video/articles-audio/true-peak-dbtp-inter-sample)
+- [https\://ansv.net/en/knowledge-base/gear-acoustic-nvh/02-human-hearing-and-psychoacoustics/](https://ansv.net/en/knowledge-base/gear-acoustic-nvh/02-human-hearing-and-psychoacoustics/)
+- [https\://www\.reddit.com/r/FL\_Studio/comments/1xga7x9/does\_anyone\_know\_a\_drum\_kit\_with\_snares\_like\_these/](https://www.reddit.com/r/FL_Studio/comments/1xga7x9/does_anyone_know_a_drum_kit_with_snares_like_these/)
+- [https\://audiospectra.net/parallel-compression/](https://audiospectra.net/parallel-compression/)
+- [https\://pureadmin.qub.ac.uk/ws/portalfiles/portal/125044847/tr\_808\_cymbal\_a\_physically\_informed\_circuit\_bendable\_digital.pdf](https://pureadmin.qub.ac.uk/ws/portalfiles/portal/125044847/tr_808_cymbal_a_physically_informed_circuit_bendable_digital.pdf)
+- [https\://www\.soundonsound.com/techniques/synthesizing-drums-bass-drum](https://www.soundonsound.com/techniques/synthesizing-drums-bass-drum)
+- [https\://en.wikipedia.org/wiki/Equal-loudness\_contour](https://en.wikipedia.org/wiki/Equal-loudness_contour)
+- [https\://www\.soundonsound.com/techniques/practical-bass-drum-synthesis](https://www.soundonsound.com/techniques/practical-bass-drum-synthesis)
+- [https\://github.com/ip2k/lunar-modulator/blob/main/engines/README.md](https://github.com/ip2k/lunar-modulator/blob/main/engines/README.md)
+- [https\://github.com/athousanddetails/schwung-8W8](https://github.com/athousanddetails/schwung-8W8)
+- [https\://tapechild.com/blog/analog-drum-machines](https://tapechild.com/blog/analog-drum-machines)
+- [https\://thefreq.in/podcasts/why-loudness-changes-what-you-hear](https://thefreq.in/podcasts/why-loudness-changes-what-you-hear)
+- [https\://armaku.com/blogs/production-resources/drum-synthesis-sine-wave-noise](https://armaku.com/blogs/production-resources/drum-synthesis-sine-wave-noise)
+- [https\://pae-web.presonusmusic.com/downloads/products/pdf/Studio\_One\_4.1\_Reference\_Manual1.pdf](https://pae-web.presonusmusic.com/downloads/products/pdf/Studio_One_4.1_Reference_Manual1.pdf)
+- [https\://getdfos.com/manual/](https://getdfos.com/manual/)
+- [unknown\_url](http://docs.google.com/unknown_url)
+- [https\://www\.soundbridge.io/true-peak-metering](https://www.soundbridge.io/true-peak-metering)
+- [https\://dj.studio/blog/camelot-wheel](https://dj.studio/blog/camelot-wheel)
+- [https\://mixedinkey.com/camelot-wheel/](https://mixedinkey.com/camelot-wheel/)
+- [https\://thesonicsecrets.com/production/gm-drum-map/](https://thesonicsecrets.com/production/gm-drum-map/)
+- [https\://www\.intimateaudio.com/homerecording.html](https://www.intimateaudio.com/homerecording.html)
+- [https\://www\.soundonsound.com/techniques/practical-snare-drum-synthesis](https://www.soundonsound.com/techniques/practical-snare-drum-synthesis)
+- [https\://www\.soundonsound.com/techniques/synthesizing-drums-snare-drum](https://www.soundonsound.com/techniques/synthesizing-drums-snare-drum)
+- [https\://rhythmica.conceptualmachines.co.uk/guide/claps/](https://rhythmica.conceptualmachines.co.uk/guide/claps/)
+- [https\://music.subch.us/subch808/](https://music.subch.us/subch808/)
+- [https\://cim.mcgill.ca/\~clark/nordmodularbook/nordmodularbook.pdf](https://cim.mcgill.ca/~clark/nordmodularbook/nordmodularbook.pdf)
+- [https\://unison.audio/how-to-make-dubstep/](https://unison.audio/how-to-make-dubstep/)
+- [https\://www\.reddit.com/r/edmproduction/comments/3trl0z/skrillexstyle\_drums/?tl=hi-latn](https://www.reddit.com/r/edmproduction/comments/3trl0z/skrillexstyle_drums/?tl=hi-latn)
+- [https\://www\.soundonsound.com/techniques/practical-cymbal-synthesis](https://www.soundonsound.com/techniques/practical-cymbal-synthesis)
+- [https\://usermanuals.finalemusic.com/Finale2011Win/Content/Finale/General\_MIDI\_Percussion\_Map\_Table.htm](https://usermanuals.finalemusic.com/Finale2011Win/Content/Finale/General_MIDI_Percussion_Map_Table.htm)
+- [http\://www-i6.informatik.rwth-aachen.de/web/Misc/Coding/365/li/material/notes/Chap3/Chap3.1/percussion.html](http://www-i6.informatik.rwth-aachen.de/web/Misc/Coding/365/li/material/notes/Chap3/Chap3.1/percussion.html)
+- [https\://en.wikipedia.org/wiki/General\_MIDI](https://en.wikipedia.org/wiki/General_MIDI)
+- [http\://www\.terryewell.com/m116/Docs/GM1SoundSet.pdf](http://www.terryewell.com/m116/Docs/GM1SoundSet.pdf)
+- [https\://lib.rs/crates/phosphor-dsp](https://lib.rs/crates/phosphor-dsp)
+- [https\://essnce.io/beats/how-to.html](https://essnce.io/beats/how-to.html)
+- [https\://elktracker.io/manual/pdf](https://elktracker.io/manual/pdf)
+- [https\://audiospectra.net/crest-factor/](https://audiospectra.net/crest-factor/)
+- [https\://en.wikipedia.org/wiki/Parallel\_compression](https://en.wikipedia.org/wiki/Parallel_compression)
+- [https\://audizer.com/guides/compressor-settings-explained/](https://audizer.com/guides/compressor-settings-explained/)
+- [https\://vector-dsp.com/blog/true-peak-limiting-vs-clipping/](https://vector-dsp.com/blog/true-peak-limiting-vs-clipping/)
+- [https\://www\.reddit.com/r/audioengineering/comments/18rxgfj/what\_is\_the\_best\_way\_to\_achieve\_loud\_master/](https://www.reddit.com/r/audioengineering/comments/18rxgfj/what_is_the_best_way_to_achieve_loud_master/)
+- [https\://aaltodoc.aalto.fi/bitstreams/f91e8701-9acf-4cca-86a6-bbd977c67965/download](https://aaltodoc.aalto.fi/bitstreams/f91e8701-9acf-4cca-86a6-bbd977c67965/download)
+- [https\://www\.researchgate.net/publication/282978216\_Aliasing\_reduction\_in\_soft-clipping\_algorithms](https://www.researchgate.net/publication/282978216_Aliasing_reduction_in_soft-clipping_algorithms)
+- [https\://aaltodoc.aalto.fi/server/api/core/bitstreams/e0b34035-b20e-457e-85c3-e42c4951363f/content](https://aaltodoc.aalto.fi/server/api/core/bitstreams/e0b34035-b20e-457e-85c3-e42c4951363f/content)
+- [https\://projekter.aau.dk/projekter/files/795734201/Karl\_EmilHald\_Master\_Thesis\_2025\_2.pdf](https://projekter.aau.dk/projekter/files/795734201/Karl_EmilHald_Master_Thesis_2025_2.pdf)
+- [https\://audio-dubcheck.com/blog/true-peak-vs-sample-peak](https://audio-dubcheck.com/blog/true-peak-vs-sample-peak)
+- [https\://soundforgepro.com/true-peak-explained/](https://soundforgepro.com/true-peak-explained/)
+- [https\://gazillionindustries.com/glue-compression/](https://gazillionindustries.com/glue-compression/)
+- [https\://izotope.com/community/blog/choosing-the-right-compressor](https://izotope.com/community/blog/choosing-the-right-compressor)
+- [https\://homerecording.com/bbs/threads/transients-limiters-and-lufs.424868/](https://homerecording.com/bbs/threads/transients-limiters-and-lufs.424868/)
+- [https\://acestudio.ai/blog/parallel-compression-in-modern-sound-engineering/](https://acestudio.ai/blog/parallel-compression-in-modern-sound-engineering/)
