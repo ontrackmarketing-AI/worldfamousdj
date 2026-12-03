@@ -213,6 +213,9 @@ run env AUDIO_SEPARATOR_MODEL_DIR="${CKPT_DIR}/audio-separator" WFDJ_BS_CHECKPOI
 echo "[seed-volume] Loading ${HTDEMUCS_MODEL} into ${CKPT_DIR}/demucs"
 run env TORCH_HOME="${CKPT_DIR}/demucs" WFDJ_DEMUCS_MODEL="${HTDEMUCS_MODEL}" "${WFDJ_MIR_PYTHON:-/opt/wfdj/mir/bin/python}" -c \
   'import os; from demucs.pretrained import get_model; get_model(os.environ["WFDJ_DEMUCS_MODEL"])'
+echo "[seed-volume] Loading allin1's ${ALLIN1_DEMUCS_MODEL} into ${CKPT_DIR}/demucs"
+run env TORCH_HOME="${CKPT_DIR}/demucs" WFDJ_DEMUCS_MODEL="${ALLIN1_DEMUCS_MODEL}" "${WFDJ_ALLIN1_PYTHON:-/opt/wfdj/python311/venv/bin/python}" -c \
+  'import os; from demucs.pretrained import get_model; get_model(os.environ["WFDJ_DEMUCS_MODEL"])'
 if [[ "${DRY_RUN}" -eq 0 ]]; then
   chmod -R a+rX "${CKPT_DIR}/audio-separator" "${CKPT_DIR}/demucs"
   test -s "${CKPT_DIR}/audio-separator/${BS_ROFORMER_CKPT}"
