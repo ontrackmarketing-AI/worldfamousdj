@@ -124,6 +124,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libjack-jackd2-0 \
       libgl1 \
       libglib2.0-0 \
+      libgtk-3-0t64 \
       libfreetype6 \
       libfontconfig1 \
       libx11-6 \
