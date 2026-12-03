@@ -98,9 +98,10 @@ if [[ -n "${TAILSCALE_AUTHKEY_STUDIO:-}" ]]; then
 fi
 
 # Seed initial heartbeat timestamp so wfdj-pod-guard grants startup window
-date +%s > /run/wfdj/last_neon_heartbeat
-chown wfdjsvc:wfdjsvc /run/wfdj/last_neon_heartbeat
-chmod 0640 /run/wfdj/last_neon_heartbeat
+install -d -o wfdjsvc -g wfdjsvc -m 0700 /run/wfdj/heartbeat
+date +%s > /run/wfdj/heartbeat/last_neon_heartbeat
+chown wfdjsvc:wfdjsvc /run/wfdj/heartbeat/last_neon_heartbeat
+chmod 0600 /run/wfdj/heartbeat/last_neon_heartbeat
 
 # ---------------------------------------------------------------------------
 # Step 2: Scrub EVERY secret from PID 1 environment (§4.4 step 2)

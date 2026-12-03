@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import tempfile
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -25,9 +26,14 @@ def touch_neon_heartbeat_file(heartbeat_file: Path, now_epoch: int | None = None
     ts = int(time.time()) if now_epoch is None else int(now_epoch)
     try:
         heartbeat_file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = heartbeat_file.with_name(f".{heartbeat_file.name}.tmp.{os.getpid()}")
-        tmp.write_text(f"{ts}\n", encoding="utf-8")
-        os.replace(tmp, heartbeat_file)
+        fd, tmp = tempfile.mkstemp(prefix=".heartbeat-", dir=heartbeat_file.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(f"{ts}\n")
+            os.replace(tmp, heartbeat_file)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
     except OSError:
         # In unprivileged local dev environments /run/wfdj may not be writable.
         pass

@@ -581,11 +581,14 @@ export async function ensureGpuSession(
         });
       }
     } catch (err) {
-      logger.warn('gpu_session_list_pods_before_create_failed', {
-        sessionId,
-        attempt,
-        err,
-      });
+      logger.warn('gpu_session_list_pods_before_create_failed', { sessionId, attempt, err });
+      if (attempt < maxRetries) {
+        const delay = backoffScheduleSec[Math.min(attempt, backoffScheduleSec.length - 1)] ?? 30;
+        await sleepFn(delay * 1000);
+        continue;
+      }
+      // Preserve the active session lock: unknown inventory cannot authorize another allocation.
+      return { ok: false, reason: 'error', sessionId, message: 'Runpod inventory unavailable; allocation blocked pending reconciliation' };
     }
 
     // 4c. Create pod if not adopted
@@ -639,6 +642,11 @@ export async function ensureGpuSession(
         }
 
         const errMsg = err instanceof Error ? err.message : String(err);
+        // A timeout or server error may have created a pod despite the missing response.
+        // Retain the active lock and let discovery/reconciliation resolve it.
+        if (!(err instanceof RunPodApiError) || err.isRetryable || err.status === 0) {
+          return { ok: false, reason: 'error', sessionId, message: `Runpod create outcome uncertain: ${errMsg}` };
+        }
         await pool.query(
           `UPDATE gpu_sessions
               SET status = 'failed',

@@ -1509,7 +1509,7 @@ describe('Incident Relay, 10-Min Dedupe & Neon-Down Webhook Fallback', () => {
     assert.match(webhookPosts[0]!, /Neon DB unreachable/);
   });
 
-  it('14. HttpRunPodClient enforces REST v2 Secure Cloud, empty ports, action terminate, and strips env', async () => {
+  it('14. HttpRunPodClient enforces REST v2 Secure Cloud, empty ports, DELETE terminate, and strips env', async () => {
     const requests: Array<{ url: string; method: string; body: unknown }> = [];
     const mockFetch: typeof fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -1529,7 +1529,7 @@ describe('Incident Relay, 10-Min Dedupe & Neon-Down Webhook Fallback', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      if (method === 'POST' && url.endsWith('/pods/rp_live_1/action')) {
+      if (method === 'DELETE' && url.endsWith('/pods/rp_live_1')) {
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
       if (method === 'GET' && url.endsWith('/pods/rp_live_1')) {
@@ -1563,11 +1563,40 @@ describe('Incident Relay, 10-Min Dedupe & Neon-Down Webhook Fallback', () => {
 
     const term = await client.terminatePod('rp_live_1');
     assert.equal(term.terminated, true);
-    assert.equal(requests[1]!.url, 'https://api.runpod.io/v2/pods/rp_live_1/action');
-    assert.deepEqual(requests[1]!.body, { action: 'terminate' });
+    assert.equal(requests[1]!.url, 'https://api.runpod.io/v2/pods/rp_live_1');
+    assert.equal(requests[1]!.method, 'DELETE');
+    assert.equal(requests[1]!.body, undefined);
 
     const gone = await client.getPod('rp_live_1');
     assert.equal(gone, null);
+  });
+
+  it('walks all inventory pages and rejects incomplete inventory', async () => {
+    const urls: string[] = [];
+    const client = new HttpRunPodClient({ apiKey: 'test', fetchImpl: async (input) => {
+      const url = String(input); urls.push(url);
+      return new Response(JSON.stringify(url.includes('cursor=')
+        ? { pods: [{ id: 'b', name: 'second', status: 'RUNNING' }], pagination: { hasNextPage: false, nextCursor: null } }
+        : { pods: [{ id: 'a', name: 'first', status: 'RUNNING' }], pagination: { hasNextPage: true, nextCursor: 'next' } }), { status: 200 });
+    }});
+    assert.deepEqual((await client.listPods()).map((p) => p.id), ['a', 'b']);
+    assert.match(urls[1]!, /cursor=next/);
+    const broken = new HttpRunPodClient({ apiKey: 'test', fetchImpl: async () => new Response('{}', { status: 200 }) });
+    await assert.rejects(() => broken.listPods(), /malformed/);
+  });
+
+  it('blocks creation when inventory discovery remains unavailable', async () => {
+    const db = new InMemoryWfdjDb();
+    const runpod = new StubRunPodClient();
+    let attempts = 0;
+    runpod.listPods = async () => { attempts++; throw new Error('inventory outage'); };
+    const result = await ensureGpuSession(
+      { pool: db, runpod, tailscale: new StubTailscaleOAuthClient(), cfg: makeWorkerCfg(), logger: silentLogger,
+        now: () => new Date('2026-12-01T18:00:00Z'), sleep: async () => undefined },
+      { actorType: 'curator', actorId: 'U_BRYSON' }, 'music_start');
+    assert.equal(result.ok, false);
+    assert.ok(attempts > 1);
+    assert.equal(runpod.getCreateCalls().length, 0);
   });
 
   it('15. classifyStuckJob evaluates lease -> stall -> deadline in strict §10.3 order', () => {

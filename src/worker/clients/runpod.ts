@@ -5,7 +5,7 @@
  * Rules:
  * - Secure Cloud only (`cloud: 'SECURE'`).
  * - Empty `ports: []` (zero exposed public ports; Tailscale only).
- * - Every stop is a terminate (`POST /pods/{id}/action {"action":"terminate"}`).
+ * - Every stop is a terminate (`DELETE /pods/{id}`).
  * - List filters are NOT trusted: `listPods()` returns all pods for client-side filtering.
  * - `env` payloads are NEVER returned or logged.
  */
@@ -299,10 +299,7 @@ export class HttpRunPodClient implements RunPodClient {
       env: req.env,
     };
     if (req.registryAuthId) {
-      payload.containerRegistryAuthId = req.registryAuthId;
-    }
-    if (req.tags && Object.keys(req.tags).length > 0) {
-      payload.tags = req.tags;
+      payload.registry = req.registryAuthId;
     }
 
     this.logger?.info('runpod_create_pod_request', {
@@ -335,40 +332,52 @@ export class HttpRunPodClient implements RunPodClient {
       'GET',
       `/pods/${encodeURIComponent(podId)}`,
     );
-    if (res.status === 404 || !res.data) {
-      return null;
+    if (res.status === 404) return null;
+    if (!res.data || typeof res.data.id !== 'string') {
+      throw new RunPodApiError('Runpod pod response is malformed', { status: res.status });
     }
     return normalizeRunPodPod(res.data);
   }
 
   async listPods(): Promise<RunPodPod[]> {
-    const res = await this.requestJson<unknown>('GET', '/pods');
-    if (!res.data) return [];
-
-    let rawList: unknown[] = [];
-    if (Array.isArray(res.data)) {
-      rawList = res.data;
-    } else if (typeof res.data === 'object') {
-      const obj = res.data as Record<string, unknown>;
-      if (Array.isArray(obj.pods)) rawList = obj.pods;
-      else if (Array.isArray(obj.data)) rawList = obj.data;
-      else if (Array.isArray(obj.items)) rawList = obj.items;
-    }
-
-    return rawList
-      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-      .map((item) => normalizeRunPodPod(item));
+    const pods: RunPodPod[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const res = await this.requestJson<unknown>('GET', `/pods${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
+      const data = res.data as Record<string, unknown> | null;
+      if (!data || !Array.isArray(data.pods) || !data.pagination || typeof data.pagination !== 'object') {
+        throw new RunPodApiError('Runpod inventory response is malformed', { status: res.status });
+      }
+      for (const item of data.pods) {
+        if (!item || typeof item !== 'object' || typeof item.id !== 'string' || typeof item.name !== 'string') {
+          throw new RunPodApiError('Runpod inventory contains a malformed pod', { status: res.status });
+        }
+        pods.push(normalizeRunPodPod(item));
+      }
+      const page = data.pagination as Record<string, unknown>;
+      if (typeof page.hasNextPage !== 'boolean') throw new RunPodApiError('Runpod inventory pagination is malformed', { status: res.status });
+      if (!page.hasNextPage) break;
+      if (typeof page.nextCursor !== 'string' || !page.nextCursor || seen.has(page.nextCursor)) {
+        throw new RunPodApiError('Runpod inventory cursor is invalid', { status: res.status });
+      }
+      cursor = page.nextCursor;
+      seen.add(cursor);
+    } while (true);
+    return pods;
   }
 
   async tagPod(podId: string, tags: Record<string, string>): Promise<void> {
-    await this.requestJson('PATCH', `/pods/${encodeURIComponent(podId)}`, { tags });
+    // v2 tags are managed by separate tag resources, not PATCH /pods/{id}.
+    // Deterministic session names provide reconciliation until tag IDs are configured.
+    void podId;
+    void tags;
   }
 
   async terminatePod(podId: string): Promise<TerminatePodResult> {
     const res = await this.requestJson(
-      'POST',
-      `/pods/${encodeURIComponent(podId)}/action`,
-      { action: 'terminate' },
+      'DELETE',
+      `/pods/${encodeURIComponent(podId)}`,
     );
     if (res.status === 404) {
       return { terminated: true, alreadyGone: true };

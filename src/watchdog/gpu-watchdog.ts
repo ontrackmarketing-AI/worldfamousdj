@@ -213,41 +213,27 @@ export class GpuWatchdog {
     // 1. pod_id IS NULL -> check provision timeout (420 s)
     if (!session.pod_id) {
       if (nowMs - startedAtMs > provisionTimeoutMs) {
-        await this.pool.query(
-          `UPDATE gpu_sessions
-              SET status = 'failed',
-                  stop_reason = 'provision_timeout',
-                  fail_reason = 'pod_id remained NULL past RUNPOD_PROVISION_TIMEOUT_SEC',
-                  stopped_at = $2,
-                  updated_at = $2
-            WHERE id = $1
-              AND status = 'starting'`,
-          [session.id, nowUtc.toISOString()],
-        );
-
-        // Clean up any pod already created on RunPod under `pod_name`
-        if (session.pod_name) {
-          try {
-            const pods = await this.runpod.listPods();
-            for (const p of pods) {
-              if (p.name === session.pod_name && !isPodGone(p)) {
-                await this.terminateAndVerify(p.id);
-              }
-            }
-          } catch (err) {
-            this.logger.warn('gpu_provision_timeout_cleanup_error', {
-              sessionId: session.id,
-              podName: session.pod_name,
-              err,
-            });
+        // An empty or failed inventory cannot prove an in-flight create did not
+        // allocate a pod. Keep the single-active lock until a matching pod is
+        // found and termination is verified; never release it on discovery error.
+        try {
+          const pods = await this.runpod.listPods();
+          const matches = pods.filter((p) => p.name === session.pod_name && !isPodGone(p));
+          if (matches.length === 1) {
+            await this.pool.query(
+              `UPDATE gpu_sessions SET pod_id = $2, status = 'stopping', stop_reason = 'provision_timeout', updated_at = $3 WHERE id = $1 AND status = 'starting'`,
+              [session.id, matches[0]!.id, nowUtc.toISOString()],
+            );
           }
+        } catch (err) {
+          this.logger.error('gpu_provision_timeout_cleanup_error', { sessionId: session.id, err });
         }
 
         await recordIncident(this.pool, {
-          severity: 'error',
+          severity: 'critical',
           source: 'watchdog',
           gpuSessionId: session.id,
-          dedupeKey: `gpu:provision_timeout:${session.id}`,
+          dedupeKey: `gpu:provision_timeout:${session.id}:${Math.floor(nowMs / 300_000)}`,
           message: `GPU session \`${session.id}\` timed out during provisioning (${this.cfg.RUNPOD_PROVISION_TIMEOUT_SEC} s with pod_id=NULL).`,
         });
 

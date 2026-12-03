@@ -4,7 +4,7 @@
 #
 # Self-terminates the pod via `runpodctl remove pod "$RUNPOD_POD_ID"` if ANY condition holds:
 #   1. Pod uptime >= POD_GUARD_MAX_UPTIME_MIN (default 250 min = 4 h 10 m)
-#   2. /run/wfdj/last_neon_heartbeat missing or age >= POD_GUARD_HEARTBEAT_LOSS_MIN (default 15 min)
+#   2. /run/wfdj/heartbeat/last_neon_heartbeat missing or age >= POD_GUARD_HEARTBEAT_LOSS_MIN (default 15 min)
 #   3. Current UTC time > NIGHTLY_BOUNDARY_AT + 10 min
 #
 # Usage:
@@ -14,7 +14,7 @@
 set -euo pipefail
 
 GUARD_ENV="/run/wfdj/guard.env"
-HEARTBEAT_FILE="/run/wfdj/last_neon_heartbeat"
+HEARTBEAT_FILE="/run/wfdj/heartbeat/last_neon_heartbeat"
 DRY_RUN=0
 RUN_ONCE=0
 OVERRIDE_UPTIME_SEC=""
@@ -72,10 +72,8 @@ get_now_epoch() {
 get_uptime_sec() {
   if [[ -n "${OVERRIDE_UPTIME_SEC}" ]]; then
     echo "${OVERRIDE_UPTIME_SEC}"
-  elif [[ -r /proc/uptime ]]; then
-    awk '{printf "%d\n", $1}' /proc/uptime
   else
-    echo "0"
+    echo $(( $(get_now_epoch) - SESSION_START_EPOCH ))
   fi
 }
 
@@ -92,6 +90,7 @@ parse_iso_to_epoch() {
 }
 
 NIGHTLY_EPOCH="$(parse_iso_to_epoch "${NIGHTLY_BOUNDARY_AT:-}")"
+SESSION_START_EPOCH="$(get_now_epoch)"
 
 terminate_self() {
   local reason="$1"
@@ -116,14 +115,16 @@ check_once() {
 
   # Check 1: Hard uptime ceiling (>= 250 min)
   if (( uptime_sec >= MAX_UPTIME_SEC )); then
-    terminate_self "uptime_exceeded:${uptime_sec}s>=${MAX_UPTIME_SEC}s"
-    return 0
+    terminate_self "uptime_exceeded:${uptime_sec}s>=${MAX_UPTIME_SEC}s" || return 1
+    [[ "${DRY_RUN}" -eq 1 ]] && return 0
+    return 1
   fi
 
   # Check 2: Neon heartbeat freshness (< 15 min)
   if [[ ! -f "${HEARTBEAT_FILE}" ]]; then
-    terminate_self "heartbeat_missing:${HEARTBEAT_FILE}"
-    return 0
+    terminate_self "heartbeat_missing:${HEARTBEAT_FILE}" || return 1
+    [[ "${DRY_RUN}" -eq 1 ]] && return 0
+    return 1
   fi
   hb_epoch="$(tr -d '[:space:]' < "${HEARTBEAT_FILE}" 2>/dev/null || echo 0)"
   if ! [[ "${hb_epoch}" =~ ^[0-9]+$ ]]; then
@@ -131,14 +132,16 @@ check_once() {
   fi
   hb_age=$(( now_epoch - hb_epoch ))
   if (( hb_age >= HEARTBEAT_LOSS_SEC )); then
-    terminate_self "heartbeat_stale:${hb_age}s>=${HEARTBEAT_LOSS_SEC}s"
-    return 0
+    terminate_self "heartbeat_stale:${hb_age}s>=${HEARTBEAT_LOSS_SEC}s" || return 1
+    [[ "${DRY_RUN}" -eq 1 ]] && return 0
+    return 1
   fi
 
   # Check 3: UTC time past NIGHTLY_BOUNDARY_AT + 10 min
   if [[ -n "${NIGHTLY_EPOCH}" ]] && (( now_epoch > NIGHTLY_EPOCH + NIGHTLY_GRACE_SEC )); then
-    terminate_self "nightly_boundary_exceeded:${now_epoch}>$(( NIGHTLY_EPOCH + NIGHTLY_GRACE_SEC ))"
-    return 0
+    terminate_self "nightly_boundary_exceeded:${now_epoch}>$(( NIGHTLY_EPOCH + NIGHTLY_GRACE_SEC ))" || return 1
+    [[ "${DRY_RUN}" -eq 1 ]] && return 0
+    return 1
   fi
 
   if [[ "${DRY_RUN}" -eq 1 && "${RUN_ONCE}" -eq 1 ]]; then
