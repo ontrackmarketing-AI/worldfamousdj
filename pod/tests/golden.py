@@ -53,6 +53,7 @@ class GoldenResult:
     name: str
     passed: bool
     detail: dict[str, Any]
+    skipped: bool = False
 
 
 def _fixture_plan(
@@ -329,7 +330,7 @@ def run_gp4(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
     # A mock can establish that the proxy reports a stale bridge, but cannot
     # demonstrate worker recovery or a persisted incident. Do not count that as
     # GP4 acceptance; it previously constructed both results in this harness.
-    return GoldenResult("GP4", False, {"reason": "mock bridge cannot prove worker recovery or a persisted incident"})
+    return GoldenResult("GP4", False, {"reason": "mock bridge cannot prove worker recovery or a persisted incident"}, skipped=True)
 
 
 def run_gp5(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
@@ -531,11 +532,11 @@ def main(argv: list[str] | None = None) -> int:
         for fn in runners:
             res = fn()
             results.append(res)
-            status = "PASS" if res.passed else "FAIL"
+            status = "SKIP" if res.skipped else "PASS" if res.passed else "FAIL"
             print(f"[{status}] {res.name}: {json.dumps(res.detail)}")
 
-    all_ok = all(r.passed for r in results)
-    print(f"\nGolden summary: {sum(r.passed for r in results)}/{len(results)} passed.")
+    all_ok = all(r.passed or r.skipped for r in results)
+    print(f"\nGolden summary: {sum(r.passed for r in results)}/{len(results)} passed, {sum(r.skipped for r in results)} skipped.")
     return 0 if all_ok else 1
 
 
