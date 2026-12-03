@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { consumeEnrollment, type EnrollmentProvider } from './oauth-state.js';
 import { HttpSoundCloudClient, saveEncryptedOAuthToken, type SoundCloudClient } from '../worker/clients/soundcloud.js';
-import { HttpTikTokDisplayClient, type TikTokDisplayClient } from '../worker/clients/tiktok.js';
+import { HttpTikTokDisplayClient, TIKTOK_DISPLAY_SCOPES, type TikTokDisplayClient } from '../worker/clients/tiktok.js';
 import { withTransaction } from '../shared/index.js';
 
 export interface CallbackDeps {
@@ -30,6 +30,10 @@ export async function handleOAuthCallback(req: IncomingMessage, res: ServerRespo
       ? await deps.soundcloud!.exchangeAuthorizationCode(codes[0]!, enrollment.verifier)
       : await deps.tiktok!.exchangeAuthorizationCode(codes[0]!);
     if (!token.accessToken || !token.refreshToken || !Number.isFinite(token.expiresInSec) || token.expiresInSec <= 0) throw new Error('Incomplete token response');
+    if (provider === 'tiktok') {
+      const granted = new Set((token.scope ?? '').split(',').map(value => value.trim()).filter(Boolean));
+      if (TIKTOK_DISPLAY_SCOPES.split(',').some(scope => !granted.has(scope))) return reply(403, 'Required TikTok permissions were not granted. Start again in Slack.');
+    }
     let identity: {id: string; permalink: string | null} | undefined;
     if (provider === 'soundcloud') {
       const resolve = deps.resolveSoundCloudIdentity ?? (async (accessToken: string) => {

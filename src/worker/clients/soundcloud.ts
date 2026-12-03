@@ -541,8 +541,7 @@ export class HttpSoundCloudClient implements SoundCloudClient {
     });
     await this.checkRateLimit(resp);
     if (!resp.ok) {
-      const text = await resp.text().catch(() => '');
-      throw new Error(`SoundCloud token exchange failed (${resp.status}): ${text.slice(0, 200)}`);
+      throw new Error(`SoundCloud token exchange failed (${resp.status})`);
     }
     const json = (await resp.json()) as {
       access_token: string;
@@ -572,8 +571,7 @@ export class HttpSoundCloudClient implements SoundCloudClient {
     });
     await this.checkRateLimit(resp);
     if (!resp.ok) {
-      const text = await resp.text().catch(() => '');
-      throw new Error(`SoundCloud token refresh failed (${resp.status}): ${text.slice(0, 200)}`);
+      throw new Error(`SoundCloud token refresh failed (${resp.status})`);
     }
     const json = (await resp.json()) as {
       access_token: string;

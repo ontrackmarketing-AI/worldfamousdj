@@ -121,6 +121,7 @@ export interface PackagingHandlerDeps {
   gemini: GeminiClient;
   tiktok: TikTokDisplayClient;
   tiktokDisabled?: boolean;
+  oauthPool?: import('pg').default.Pool;
   slack: PackagingSlackClient;
   cfg: Pick<
     WorkerConfig,
@@ -2383,7 +2384,7 @@ export function createPackagingHandlers(deps: PackagingHandlerDeps): PackagingHa
     let accessToken: string;
     try {
       ({ accessToken } = await getValidTikTokAccessToken({
-        client: db, tiktok: deps.tiktok, encKeyB64: deps.cfg.WFDJ_TOKEN_ENC_KEY,
+        client: db, directPool: deps.oauthPool, tiktok: deps.tiktok, encKeyB64: deps.cfg.WFDJ_TOKEN_ENC_KEY,
         prevEncKeyB64: deps.cfg.WFDJ_TOKEN_ENC_KEY_PREV, now,
       }));
     } catch (err) {
