@@ -24,6 +24,7 @@ SEPARATION_ONLY=0
 WHISPER_ONLY=0
 ALLIN1_ONLY=0
 BTC_ONLY=0
+ALIGN_EN_ONLY=0
 for arg in "$@"; do
   case "${arg}" in
     --dry-run) DRY_RUN=1 ;;
@@ -31,6 +32,7 @@ for arg in "$@"; do
     --whisper-only) WHISPER_ONLY=1 ;;
     --allin1-only) ALLIN1_ONLY=1 ;;
     --btc-only) BTC_ONLY=1 ;;
+    --alignment-en-only) ALIGN_EN_ONLY=1 ;;
     *)
       echo "Unknown argument: ${arg}" >&2
       exit 2
@@ -40,11 +42,11 @@ done
 
 # The full seed also needs verified allin1, BTC, WhisperX and Qwen provisioning.
 # Refuse to report success while those paths remain unimplemented.
-if (( SEPARATION_ONLY + WHISPER_ONLY + ALLIN1_ONLY + BTC_ONLY > 1 )); then
+if (( SEPARATION_ONLY + WHISPER_ONLY + ALLIN1_ONLY + BTC_ONLY + ALIGN_EN_ONLY > 1 )); then
   echo "ERROR: select one seed mode" >&2
   exit 2
 fi
-if (( SEPARATION_ONLY + WHISPER_ONLY + ALLIN1_ONLY + BTC_ONLY == 0 )); then
+if (( SEPARATION_ONLY + WHISPER_ONLY + ALLIN1_ONLY + BTC_ONLY + ALIGN_EN_ONLY == 0 )); then
   echo "ERROR: full volume seeding is incomplete (allin1, BTC and WhisperX checkpoints are not provisioned). Use --separation-only for the two separation models." >&2
   exit 2
 fi
@@ -88,6 +90,31 @@ run mkdir -p \
 
 # Existing seed directories may have been created under a restrictive umask.
 run chmod 0755 "${HF_DIR}" "${CKPT_DIR}" "${CKPT_DIR}/audio-separator" "${CKPT_DIR}/demucs"
+
+if [[ "${ALIGN_EN_ONLY}" -eq 1 ]]; then
+  align_dir="${CKPT_DIR}/demucs/hub/checkpoints"
+  align_path="${align_dir}/${WHISPERX_EN_ALIGN_FILE}"
+  run mkdir -p "${align_dir}"
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    echo "[DRY-RUN] fetch English alignment checkpoint and verify ${WHISPERX_EN_ALIGN_SHA256}"
+  else
+    if [[ ! -f "${align_path}" ]]; then
+      tmp="$(mktemp "${align_dir}/.alignment.XXXXXX")"
+      trap 'rm -f "${tmp}"' EXIT
+      curl --fail --location --retry 2 "https://download.pytorch.org/torchaudio/models/${WHISPERX_EN_ALIGN_FILE}" -o "${tmp}"
+      printf '%s  %s\n' "${WHISPERX_EN_ALIGN_SHA256}" "${tmp}" | sha256sum --check --status
+      chmod 0644 "${tmp}"
+      mv "${tmp}" "${align_path}"
+      trap - EXIT
+    fi
+    printf '%s  %s\n' "${WHISPERX_EN_ALIGN_SHA256}" "${align_path}" | sha256sum --check --status || { echo 'ERROR: English alignment digest mismatch' >&2; exit 1; }
+    chmod -R a+rX "${CKPT_DIR}/demucs"
+  fi
+  run env TORCH_HOME="${CKPT_DIR}/demucs" "${WFDJ_MIR_PYTHON:-/opt/wfdj/mir/bin/python}" -c \
+    'import whisperx; whisperx.load_align_model(language_code="en", device="cpu")'
+  echo "[seed-volume] English alignment only; other languages and ASR load remain unverified."
+  exit 0
+fi
 
 if [[ "${BTC_ONLY}" -eq 1 ]]; then
   # The 170-class checkpoint is an independently reviewable asset. The BTC

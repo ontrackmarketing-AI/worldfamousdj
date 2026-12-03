@@ -70,6 +70,8 @@ for module in vllm transformers matchering; do
 done
 /opt/wfdj/mir/bin/python -c 'import audio_separator, demucs, whisperx, torch, torchaudio; from importlib.metadata import version; assert torch.__version__ == "2.8.0+cu128" and torchaudio.__version__ == "2.8.0+cu128" and all(version(n) == v for n, v in (("audio-separator", "0.30.2"), ("demucs", "4.0.1"), ("whisperx", "3.3.1")))' \
   || missing 'isolated separation and WhisperX imports failed'
+/opt/wfdj/mir/bin/python -c 'import hashlib, pathlib, whisperx; p = pathlib.Path(whisperx.__file__).parent / "assets/pytorch_model.bin"; assert hashlib.sha256(p.read_bytes()).hexdigest() == "0b5b3216d60a2d32fc086b47ea8c67589aaeb26b7e07fcbe620d6d0b83e209ea"' \
+  || missing 'WhisperX bundled VAD checkpoint is missing or mismatched'
 /opt/wfdj/python311/venv/bin/python -c 'import allin1, madmom, torch, natten; from importlib.metadata import version; from natten.functional import natten1dav, natten1dqkrpb, natten2dav, natten2dqkrpb; assert torch.__version__ == "2.0.0+cpu" and version("allin1") == "1.1.0" and version("natten") == "0.14.6+torch200cpu"' \
   || missing 'isolated allin1 CPU dependencies are incomplete'
 
