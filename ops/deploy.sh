@@ -6,6 +6,7 @@
 #   ops/deploy.sh <git-tag-or-ref> [--force]
 
 set -euo pipefail
+umask 022
 
 if [[ $# -lt 1 ]]; then
   echo "Usage: $0 <git-tag-or-ref> [--force]" >&2
@@ -97,6 +98,8 @@ fi
 
 RELEASE_INSTANCE="${RELEASE_DIR##*/}"
 printf '%s\n%s\n' "${GIT_SHA}" "${RELEASE_INSTANCE}" > "${TMP_CLONE}/.wfdj-release"
+# mktemp creates mode 0700. The systemd service UIDs need to traverse the release.
+chmod 0755 "${TMP_CLONE}"
 mv "${TMP_CLONE}" "${RELEASE_DIR}"
 trap - EXIT
 
