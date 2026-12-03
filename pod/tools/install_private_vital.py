@@ -3,12 +3,12 @@
 import argparse
 import hashlib
 import os
-from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
 import tarfile
 import tempfile
+from pathlib import Path, PurePosixPath
 
 
 def inventory(bundle: Path, *, check_access: bool = False) -> dict[str, tuple[str, str]]:
@@ -61,9 +61,9 @@ def install(archive: Path, expected: str, destination: Path) -> None:
         if not binary.is_file() or not binary.stat().st_size:
             raise ValueError("missing Vital Linux module")
         for root, dirs, files in os.walk(bundle):
-            os.chmod(root, 0o755)
+            os.chmod(root, 0o755)  # noqa: S103 - REAPER runs as a separate unprivileged UID; no write access.
             for name in dirs:
-                os.chmod(Path(root) / name, 0o755)
+                os.chmod(Path(root) / name, 0o755)  # noqa: S103 - allow REAPER traversal without write access.
             for name in files:
                 os.chmod(Path(root) / name, 0o755 if name.endswith(".so") else 0o644)
         if destination.is_symlink():
