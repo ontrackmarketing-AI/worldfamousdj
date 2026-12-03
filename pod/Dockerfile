@@ -6,6 +6,20 @@
 # and are NEVER baked into this image.
 
 ARG CUDA_BASE_IMAGE=nvidia/cuda:13.0.2-cudnn-runtime-ubuntu24.04@sha256:14d94b039cb94bbd5da559f303b46bc4b0d5d6c24ab1a9d7b186e566ed3400dc
+FROM ${CUDA_BASE_IMAGE} AS mir-builder
+ENV PIP_NO_CACHE_DIR=1
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 python3-venv python3-dev build-essential \
+    libsndfile1 ffmpeg git && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv /opt/wfdj/mir
+# NumPy <2 for audio-separator conflicts with vLLM's OpenCV requirement. Keep
+# the deconstruction environment separate; GPU model loads still need proof.
+RUN /opt/wfdj/mir/bin/pip install --upgrade 'pip<26' wheel setuptools \
+    && /opt/wfdj/mir/bin/pip install 'torch==2.11.0' 'torchaudio==2.11.0' 'torchvision==0.26.0' \
+      'transformers==5.8.0' 'numpy==1.26.4' 'scipy==1.13.1' 'librosa==0.10.2.post1' 'soundfile==0.13.1' 'pandas==2.2.3' \
+      'pyannote.core==5.0.0' 'pyannote.database==5.1.0' 'pyannote.metrics==3.2.1' 'pyannote.pipeline==3.0.1' \
+      'audio-separator==0.30.2' 'demucs==4.0.1' 'whisperx==3.3.1' \
+    && /opt/wfdj/mir/bin/pip check \
+    && /opt/wfdj/mir/bin/python -c 'import audio_separator, demucs, whisperx'
 FROM ${CUDA_BASE_IMAGE} AS allin1-builder
 ENV PIP_NO_CACHE_DIR=1
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils git build-essential \
@@ -110,6 +124,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libjack-jackd2-0 \
       libgl1 \
       libglib2.0-0 \
+      libgtk-3-0t64 \
       libfreetype6 \
       libfontconfig1 \
       libx11-6 \
@@ -239,6 +254,7 @@ COPY --from=ffmpeg-builder /out/bin/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=ffmpeg-builder /out/bin/ffprobe /usr/local/bin/ffprobe
 COPY --from=ffmpeg-builder /tmp/ffmpeg-7.1.3/COPYING.GPLv2 /usr/share/doc/wfdj-ffmpeg/COPYING.GPLv2
 COPY --from=allin1-builder /opt/wfdj/python311 /opt/wfdj/python311
+COPY --from=mir-builder /opt/wfdj/mir /opt/wfdj/mir
 
 # ---------------------------------------------------------------------------
 # 5. Python venv: vLLM (pinned), matchering, analysis CLIs, wfdj-pod package

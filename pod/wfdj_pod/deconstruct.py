@@ -357,7 +357,7 @@ class DeconstructStageRunner:
             run_isolated_stage(
                 "bs_roformer",
                 [
-                    sys.executable,
+                    os.environ.get("WFDJ_MIR_PYTHON", "/opt/wfdj/mir/bin/python"),
                     "-c",
                     "from audio_separator.utils.cli import main; main()",
                     str(wav_path),
@@ -394,7 +394,7 @@ class DeconstructStageRunner:
         with tempfile.TemporaryDirectory(prefix="demucs-", dir=out_dir) as raw_dir:
             run_isolated_stage(
                 "htdemucs_ft",
-                [sys.executable, "-m", "demucs.separate", "-n", model, "-o", raw_dir, str(wav_path)],
+                [os.environ.get("WFDJ_MIR_PYTHON", "/opt/wfdj/mir/bin/python"), "-m", "demucs.separate", "-n", model, "-o", raw_dir, str(wav_path)],
                 timeout_sec=300,
             )
             stem_dir = Path(raw_dir) / model / wav_path.stem
@@ -492,7 +492,7 @@ class DeconstructStageRunner:
         run_isolated_stage(
             "whisperx",
             [
-                sys.executable,
+                os.environ.get("WFDJ_MIR_PYTHON", "/opt/wfdj/mir/bin/python"),
                 "-c",
                 """import json, sys, whisperx
 import torch

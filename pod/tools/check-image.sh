@@ -51,7 +51,7 @@ done
 python - <<'PY' || missing 'Python image dependencies are incomplete'
 from importlib.metadata import PackageNotFoundError, version
 
-packages = ('vllm', 'transformers', 'matchering', 'audio-separator', 'demucs', 'whisperx')
+packages = ('vllm', 'transformers', 'matchering')
 missing = []
 for package in packages:
     try:
@@ -64,11 +64,13 @@ PY
 
 # Metadata alone cannot catch native ABI failures or the removed NATTEN symbols
 # imported by allin1 1.1.0. Probe each import in a fresh interpreter.
-for module in vllm transformers matchering audio_separator demucs whisperx; do
+for module in vllm transformers matchering; do
   python -c 'import importlib, sys; importlib.import_module(sys.argv[1])' "${module}" \
     || missing "Python import failed: ${module}"
 done
-/opt/wfdj/python311/venv/bin/python -c 'import allin1, madmom, torch, natten; from natten.functional import natten1dav, natten1dqkrpb, natten2dav, natten2dqkrpb; assert torch.__version__ == "2.0.0+cpu"' \
+/opt/wfdj/mir/bin/python -c 'import audio_separator, demucs, whisperx; from importlib.metadata import version; assert all(version(n) == v for n, v in (("audio-separator", "0.30.2"), ("demucs", "4.0.1"), ("whisperx", "3.3.1")))' \
+  || missing 'isolated separation and WhisperX imports failed'
+/opt/wfdj/python311/venv/bin/python -c 'import allin1, madmom, torch, natten; from importlib.metadata import version; from natten.functional import natten1dav, natten1dqkrpb, natten2dav, natten2dqkrpb; assert torch.__version__ == "2.0.0+cpu" and version("allin1") == "1.1.0" and version("natten") == "0.14.6+torch200cpu"' \
   || missing 'isolated allin1 CPU dependencies are incomplete'
 
 exit "${failed}"

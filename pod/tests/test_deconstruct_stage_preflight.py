@@ -48,6 +48,7 @@ def test_missing_ffmpeg_is_not_a_stub(tmp_path: Path, monkeypatch: pytest.Monkey
 
 
 def test_whisper_script_calls_alignment_and_preserves_measured_scores(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('WFDJ_MIR_PYTHON', sys.executable)
     (tmp_path / 'torch.py').write_text('class Cuda:\n def empty_cache(self): pass\ncuda = Cuda()\n')
     (tmp_path / 'whisperx.py').write_text("""def load_audio(path): return path
 class Model:
