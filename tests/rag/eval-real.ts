@@ -4,7 +4,8 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import pg from 'pg';
-import { e9DatasetEntrySchema, evaluateE9Recall, retrieveAssets } from '../../src/rag/retrieve.js';
+import { evaluateE9Recall, retrieveAssets } from '../../src/rag/retrieve.js';
+import { assessA05, realE9EntrySchema, validateRealE9Coverage } from './e9-ablation.js';
 
 const dbUrl = process.env.E9_DATABASE_URL;
 const dataset = process.env.E9_DATASET;
@@ -14,10 +15,8 @@ if ([resolve('tests/rag/e9.jsonl'), resolve('tests/rag/d2-e9.jsonl')].includes(r
   throw Error('Use an independently judged corpus tied to actual indexed asset IDs');
 }
 const rows = (await readFile(dataset,'utf8')).split(/\r?\n/).filter(line => line.trim() && !line.trim().startsWith('#'))
-  .map(line => e9DatasetEntrySchema.parse(JSON.parse(line)));
-if (rows.length !== 20 || new Set(rows.map(row => row.id)).size !== 20 ||
-    !['L1','L2','L3','L4'].every(lane => rows.filter(row => row.lane === lane).length === 5))
-  throw Error('E9 requires 20 distinct briefs, five in each L1-L4 lane');
+  .map(line => realE9EntrySchema.parse(JSON.parse(line)));
+validateRealE9Coverage(rows);
 const vectorData = JSON.parse(await readFile(vectorsPath,'utf8')) as Record<string, unknown>;
 for (const row of rows) {
   const value = vectorData[row.id];
@@ -37,12 +36,19 @@ try {
     const ids = new Set(present.rows.map(r => r.id));
     if (row.relevant_asset_ids.some(id => !ids.has(id))) throw Error(`Missing or ineligible labeled asset in ${row.id}`);
   }
+  const legs: Record<string, {textHits: number; audioHits: number}> = {};
   const evaluate = async (audio: boolean) => evaluateE9Recall(dataset, async input => {
     const hits = await retrieveAssets(pool, {brief:input.brief,gear:input.gear,targetCamelot:input.target_camelot,
       queryVector:vectorData[input.id] as number[],ragAudioLeg:audio,k:40});
+    if (audio) legs[input.id] = {textHits: hits.filter(hit => hit.textRank !== null).length,
+      audioHits: hits.filter(hit => hit.audioRank !== null).length};
     return hits.map(hit => hit.id);
   });
   const full = await evaluate(true), ablated = await evaluate(false);
-  console.log(JSON.stringify({full, audioDisabled:ablated, recallDelta:full.meanRecallAt8-ablated.meanRecallAt8},null,2));
-  if (!full.passed || Object.values(full.perLaneRecall).some(recall => recall < full.gate)) process.exitCode=1;
+  const a05 = assessA05(rows, full, ablated);
+  const independentLegs = {perBrief: legs, textBriefs: Object.values(legs).filter(x => x.textHits > 0).length,
+    audioBriefs: Object.values(legs).filter(x => x.audioHits > 0).length};
+  console.log(JSON.stringify({full, audioDisabled:ablated, a05, independentLegs},null,2));
+  if (!full.passed || Object.values(full.perLaneRecall).some(recall => recall < full.gate) || !a05.passed ||
+      independentLegs.textBriefs === 0 || independentLegs.audioBriefs === 0) process.exitCode=1;
 } finally { await pool.end(); }
