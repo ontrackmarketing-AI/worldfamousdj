@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SOURCE_SHA: 1bbb97b2f14d0608cefeabdedba0b69bb2433e7a
+      SOURCE_SHA: 22110c02d060cefef0438df77348e9830d5ee4de
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1bbb97b2f14d0608cefeabdedba0b69bb2433e7a
+          ref: 22110c02d060cefef0438df77348e9830d5ee4de
           persist-credentials: false
       - name: Build the isolated analysis layer on Linux
         run: |
@@ -64,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1bbb97b2f14d0608cefeabdedba0b69bb2433e7a
+          ref: 22110c02d060cefef0438df77348e9830d5ee4de
           persist-credentials: false
       - name: Build the public studio plugins and load them in REAPER
         run: |
@@ -79,14 +79,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1bbb97b2f14d0608cefeabdedba0b69bb2433e7a
+          ref: 22110c02d060cefef0438df77348e9830d5ee4de
           persist-credentials: false
       - name: Install and probe the separate Linux MIR environment
         run: |
           git rev-parse HEAD
           docker build --progress=plain --file pod/Dockerfile --target mir-builder --tag wfdj-mir-probe .
           docker image inspect wfdj-mir-probe --format '{{.Id}} {{.Size}}'
-          docker run --rm --network none --entrypoint /opt/wfdj/mir/bin/python wfdj-mir-probe -c 'import audio_separator, demucs, whisperx; print("MIR imports passed")'
+          docker run --rm --network none --entrypoint /opt/wfdj/mir/bin/python wfdj-mir-probe -c 'from audio_separator.separator import Separator; from audio_separator.utils.cli import main; from demucs.pretrained import get_model; from whisperx import load_model, load_align_model; import onnxruntime; assert onnxruntime.__version__ == '1.22.1'; print("MIR loader imports passed")'
   whisper-seed:
     if: ${{ contains(github.event.head_commit.message, '[whisper-only]') }}
     runs-on: ubuntu-24.04
@@ -94,7 +94,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1bbb97b2f14d0608cefeabdedba0b69bb2433e7a
+          ref: 22110c02d060cefef0438df77348e9830d5ee4de
           persist-credentials: false
       - name: Build MIR and generate original synthetic speech
         run: |
