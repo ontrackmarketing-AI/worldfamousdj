@@ -621,6 +621,17 @@ class PostgresPodDatabase:
         """Atomic final transaction (§6.4, §8.2 step 11): writes outputs + hydration_status + job succeeded."""
         with self._connect() as conn:
             with conn.cursor() as cur:
+                cur.execute(
+                    """SELECT id FROM jobs
+                         WHERE id = %s::uuid AND job_type = 'deconstruct_track'
+                           AND status = 'running' AND claimed_by = %s
+                           AND gpu_session_id = %s::uuid AND lease_expires_at > now()
+                         FOR UPDATE""",
+                    (job_id, worker_id, session_id),
+                )
+                if cur.fetchone() is None:
+                    raise RuntimeError("Deconstruction lease no longer valid")
+
                 for m in media_rows:
                     cur.execute(
                         """
