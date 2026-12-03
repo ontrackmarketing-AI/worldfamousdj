@@ -40,6 +40,7 @@ SOUNDFILE_VERSION="0.13.1"
 
 # Deconstruction / MIR models (checkpoints stored on /workspace/hf, never baked into image)
 AUDIO_SEPARATOR_VERSION="0.30.2"
+MIR_ONNXRUNTIME_VERSION="1.22.1"
 MIR_TORCH_VERSION="2.8.0+cu128"
 MIR_TORCHAUDIO_VERSION="2.8.0+cu128"
 MIR_TORCHVISION_VERSION="0.23.0+cu128"
