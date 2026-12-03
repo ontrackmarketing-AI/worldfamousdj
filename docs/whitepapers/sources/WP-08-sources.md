@@ -1,0 +1,71 @@
+# WP-08 — Music Analysis Stack (allin1, librosa, BTC Chords, WhisperX)
+## NotebookLM Source URLs
+
+- **Topic ID:** `WP-08` (`NB-08 — System Whitepapers: DAW, Plugins & Audio ML`)
+- **ChatGPT Report:** `docs/whitepapers/WP-08-music-analysis-stack.chatgpt.md` (`https://chatgpt.com/c/6b10e8e9-f1f4-83e9-bc5b-cab2d7c7dc05`)
+- **Gemini Report:** `docs/whitepapers/WP-08-music-analysis-stack.gemini.md` *(queued for Gemini)*
+
+---
+
+## ChatGPT Deep Research Sources (54)
+
+- [All-In-One Metrical and Functional Structure Analysis With Neighborhood Attentions on Demixed Audio](https://arxiv.org/abs/2307.16425)
+- [WhisperX: Time-Accurate Speech Transcription of Long-Form Audio](https://arxiv.org/abs/2303.00747)
+- [All-In-One Music Structure Analyzer — Official Repository](https://github.com/mir-aidj/all-in-one)
+- [All-In-One — Concerning MP3 Files](https://github.com/mir-aidj/all-in-one#concerning-mp3-files)
+- [All-In-One — Model Loader Source](https://github.com/mir-aidj/all-in-one/blob/main/src/allin1/models/loaders.py)
+- [PyTorch Security Policy](https://github.com/pytorch/pytorch/blob/SECURITY.md)
+- [allin1 1.1.0 — PyPI Release](https://pypi.org/project/allin1/1.1.0/)
+- [librosa 0.11.0 — Changelog](https://librosa.org/doc/0.11.0/changelog.html)
+- [WhisperX v3.8.6 — Release Notes](https://github.com/m-bain/whisperX/releases/tag/v3.8.6)
+- [All-In-One — Analysis API Source](https://github.com/mir-aidj/all-in-one/blob/main/src/allin1/analyze.py)
+- [librosa 0.11.0 — estimate_tuning](https://librosa.org/doc/0.11.0/generated/librosa.estimate_tuning.html)
+- [librosa 0.11.0 — cqt](https://librosa.org/doc/0.11.0/generated/librosa.cqt.html)
+- [BTC — Inference Script, Master Branch](https://github.com/jayg996/BTC-ISMIR19/blob/master/test.py)
+- [BTC — Inference Script, Pinned Reference Commit](https://github.com/jayg996/BTC-ISMIR19/blob/2682317be668032e6e4b269ded36adaa2ad57df0/test.py)
+- [WhisperX v3.8.6 — Output Writers and Utilities](https://github.com/m-bain/whisperX/blob/v3.8.6/whisperx/utils.py)
+- [All-In-One — Tempo Postprocessing Source](https://github.com/mir-aidj/all-in-one/blob/main/src/allin1/postprocessing/tempo.py)
+- [All-In-One — Advanced Usage for Research](https://github.com/mir-aidj/all-in-one#advanced-usage-for-research)
+- [BTC — Chord Vocabulary Definitions](https://raw.githubusercontent.com/jayg996/BTC-ISMIR19/2682317be668032e6e4b269ded36adaa2ad57df0/utils/chords.py)
+- [BTC — Transformer Modules and Output Layer](https://raw.githubusercontent.com/jayg996/BTC-ISMIR19/2682317be668032e6e4b269ded36adaa2ad57df0/utils/transformer_modules.py)
+- [WhisperX v3.8.6 — Forced Alignment Implementation](https://raw.githubusercontent.com/m-bain/whisperX/v3.8.6/whisperx/alignment.py)
+- [librosa 0.11.0 — piptrack](https://librosa.org/doc/0.11.0/generated/librosa.piptrack.html)
+- [librosa 0.11.0 — chroma_cqt](https://librosa.org/doc/0.11.0/generated/librosa.feature.chroma_cqt.html)
+- [What's Key for Key? The Krumhansl–Schmuckler Key-Finding Algorithm Reconsidered](https://online.ucpress.edu/mp/article-abstract/17/1/65/62051/What-s-Key-for-Key-The-Krumhansl-Schmuckler-Key)
+- [music21 — Discrete Analysis and Key-Profile Implementation](https://music21.org/music21docs/_modules/music21/analysis/discrete.html)
+- [All-In-One — Model Configuration](https://github.com/mir-aidj/all-in-one/blob/main/src/allin1/config.py)
+- [All-In-One — Metrical Postprocessing Source](https://github.com/mir-aidj/all-in-one/blob/main/src/allin1/postprocessing/metrical.py)
+- [BTC — Configuration, Master Branch](https://github.com/jayg996/BTC-ISMIR19/blob/master/run_config.yaml)
+- [BTC — Configuration, Pinned Reference Commit](https://github.com/jayg996/BTC-ISMIR19/blob/2682317be668032e6e4b269ded36adaa2ad57df0/run_config.yaml)
+- [WhisperX v3.8.6 — CLI Arguments and Defaults](https://github.com/m-bain/whisperX/blob/v3.8.6/whisperx/__main__.py)
+- [MIREX 2016 — Audio Tempo Estimation](https://music-ir.org/mirex/wiki/2016%3AAudio_Tempo_Estimation)
+- [librosa 0.11.0 — Onset Detection](https://librosa.org/doc/0.11.0/onset.html)
+- [Mixed In Key — Official Camelot Wheel](https://mixedinkey.com/camelot-wheel/)
+- [Mixed In Key — Interactive Camelot Wheel and Key Chart](https://mixedinkey.com/camelot-wheel-/)
+- [librosa 0.11.0 — onset_detect and Backtracking](https://librosa.org/doc/0.11.0/generated/librosa.onset.onset_detect.html)
+- [FFmpeg — Filters Documentation](https://ffmpeg.org/ffmpeg-filters.html)
+- [FFmpeg — atrim Filter](https://ffmpeg.org/ffmpeg-filters.html#atrim)
+- [python-soundfile 0.13.1 — Documentation](https://python-soundfile.readthedocs.io/en/latest/)
+- [WhisperX v3.8.6 — Audio Loader](https://github.com/m-bain/whisperX/blob/v3.8.6/whisperx/audio.py)
+- [WhisperX — Official Repository and Format Notes](https://github.com/m-bain/whisperX)
+- [libass — ASS File Format Guide](https://github.com/libass/libass/wiki/ASS-File-Format-Guide)
+- [Aegisub — ASS Override Tags](https://aegisub.org/docs/latest/ass_tags/)
+- [FFmpeg — ASS Subtitle Renderer](https://ffmpeg.org/ffmpeg-filters.html#ass)
+- [All-In-One Issue 30 — Incompatibility with NATTEN v0.17.5](https://github.com/mir-aidj/all-in-one/issues/30)
+- [BTC — Audio Feature Extraction and Evaluation Helpers](https://raw.githubusercontent.com/jayg996/BTC-ISMIR19/2682317be668032e6e4b269ded36adaa2ad57df0/utils/mir_eval_modules.py)
+- [BTC — YAML Configuration Loader](https://raw.githubusercontent.com/jayg996/BTC-ISMIR19/2682317be668032e6e4b269ded36adaa2ad57df0/utils/hparams.py)
+- [WhisperX v3.8.6 — Package Requirements](https://github.com/m-bain/whisperX/blob/v3.8.6/pyproject.toml)
+- [PyTorch 2.6 — Serialization Semantics](https://docs.pytorch.org/docs/2.6/notes/serialization.html)
+- [WhisperX Issue 1449 — Reported Wildcard Alignment Regression](https://github.com/m-bain/whisperX/issues/1449)
+- [CTranslate2 4.5.0 — Release Notes and cuDNN 9 Compatibility](https://github.com/OpenNMT/CTranslate2/releases/tag/v4.5.0)
+- [PyTorch 2.8 — Reproducibility](https://docs.pytorch.org/docs/2.8/notes/randomness.html)
+- [BTC Issue 1 — CPU Checkpoint Deserialization](https://github.com/jayg996/BTC-ISMIR19/issues/1)
+- [BTC Issue 7 — PyYAML Loader Compatibility](https://github.com/jayg996/BTC-ISMIR19/issues/7)
+- [librosa 0.11.0 — Pitch and Tuning Implementation](https://librosa.org/doc/0.11.0/_modules/librosa/core/pitch.html)
+- [WhisperX — cuDNN Troubleshooting](https://github.com/m-bain/whisperX/blob/main/CUDNN_TROUBLESHOOTING.md)
+
+---
+
+## Gemini Deep Research Sources
+
+*(Queued for Gemini Deep Research.)*
