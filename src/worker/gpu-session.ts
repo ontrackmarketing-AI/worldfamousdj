@@ -69,6 +69,7 @@ export interface GpuSessionRow {
   fail_reason: string | null;
   estimated_cost_usd: number | string | null;
   meta: Record<string, unknown>;
+  trial_target_job_id?: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -365,6 +366,7 @@ export async function ensureGpuSession(
   deps: EnsureGpuSessionDeps,
   actor: ActorIdentity,
   originCommand: GpuOriginCommand,
+  trial?: { targetJobId: string },
 ): Promise<EnsureGpuSessionResult> {
   const nowFn = deps.now ?? (() => new Date());
   const sleepFn =
@@ -375,6 +377,19 @@ export async function ensureGpuSession(
   const { cfg, pool, runpod, tailscale, logger } = deps;
 
   const startNow = nowFn();
+
+  if (trial && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(trial.targetJobId)) {
+    return { ok: false, reason: 'error', message: 'Dedicated trial requires a canonical target job UUID.' };
+  }
+  if (trial) {
+    const target = await pool.query<{ id: string }>(
+      `SELECT id FROM jobs WHERE id=$1 AND job_type='deconstruct_track' AND run_on='runpod'
+         AND status='pending' AND attempts=0 AND run_after<=now()
+         AND NOT EXISTS (SELECT 1 FROM gpu_sessions WHERE trial_target_job_id=jobs.id)`,
+      [trial.targetJobId],
+    );
+    if (!target.rows[0]) return { ok: false, reason: 'error', message: 'Dedicated trial target is unavailable or already reserved.' };
+  }
 
   // 1. Nightly drain window guard (§10.5)
   const drainStatus = getNightlyDrainStatus(
@@ -426,7 +441,8 @@ export async function ensureGpuSession(
   // 3. Insert single-active `starting` session row
   const sessionId = genId();
   const podName = `${cfg.RUNPOD_POD_PREFIX}${sessionId.slice(0, 8)}`;
-  const hardCapAt = new Date(startNow.getTime() + cfg.RUNPOD_HARD_CAP_MINUTES * 60_000);
+  const hardCapMinutes = trial ? Math.min(30, cfg.RUNPOD_HARD_CAP_MINUTES) : cfg.RUNPOD_HARD_CAP_MINUTES;
+  const hardCapAt = new Date(startNow.getTime() + hardCapMinutes * 60_000);
   const nightlyBoundaryAt = drainStatus.boundaryUtc;
   const startedBySlackUser =
     actor.actorType === 'curator' || actor.actorType === 'collaborator'
@@ -441,14 +457,14 @@ export async function ensureGpuSession(
          started_by_slack_user, started_by_actor_type, started_by_actor_id,
          origin_command, started_at, last_activity_at,
          idle_minutes, hard_cap_minutes, hard_cap_at, nightly_boundary_at,
-         hourly_rate_usd
+         hourly_rate_usd, trial_target_job_id
        )
        VALUES (
          $1, 'runpod', $2, $3, 'starting', $4,
          $5, $6, $7,
          $8, $9, $9,
          $10, $11, $12, $13,
-         $14
+         $14, $15
        )
        RETURNING *`,
       [
@@ -462,10 +478,11 @@ export async function ensureGpuSession(
         originCommand,
         startNow.toISOString(),
         cfg.RUNPOD_IDLE_MINUTES,
-        cfg.RUNPOD_HARD_CAP_MINUTES,
+        hardCapMinutes,
         hardCapAt.toISOString(),
         nightlyBoundaryAt.toISOString(),
         cfg.RUNPOD_HOURLY_RATE_USD,
+        trial?.targetJobId ?? null,
       ],
     );
     const inserted = ins.rows[0];
@@ -478,6 +495,9 @@ export async function ensureGpuSession(
       const existingRes = await pool.query<GpuSessionRow>(ACTIVE_SESSION_SQL);
       const existing = existingRes.rows[0];
       if (existing) {
+        if (trial || existing.trial_target_job_id) {
+          return { ok: false, reason: 'error', message: 'A dedicated trial cannot reuse an active GPU session.' };
+        }
         logger.info('gpu_session_already_active', {
           existingSessionId: existing.id,
           status: existing.status,
@@ -490,6 +510,7 @@ export async function ensureGpuSession(
           message: `Studio is already ${existing.status}`,
         };
       }
+      if (trial) return { ok: false, reason: 'error', message: 'Dedicated trial target was already reserved.' };
     }
     throw err;
   }
@@ -538,6 +559,10 @@ export async function ensureGpuSession(
     NIGHTLY_BOUNDARY_AT: nightlyBoundaryAt.toISOString(),
     TAILSCALE_AUTHKEY_STUDIO: tailscaleAuthKey,
   };
+  if (trial) {
+    podEnv.WFDJ_TRIAL_JOB_ID = trial.targetJobId;
+    podEnv.POD_GUARD_MAX_UPTIME_MIN = String(hardCapMinutes);
+  }
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     // 4a. Atomically verify session is STILL 'starting' before every RunPod call
@@ -558,6 +583,19 @@ export async function ensureGpuSession(
         sessionId,
         message: `Session ${sessionId} is no longer starting (status=${currentStatus ?? 'missing'})`,
       };
+    }
+    if (trial) {
+      const stillEligible = await pool.query<{ ok: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM gpu_sessions s JOIN jobs j ON j.id=s.trial_target_job_id
+          WHERE s.id=$1 AND s.status='starting' AND s.trial_target_job_id=$2
+            AND j.job_type='deconstruct_track' AND j.run_on='runpod' AND j.status='pending'
+            AND j.attempts=0 AND j.run_after<=now()) AS ok`, [sessionId, trial.targetJobId]);
+      if (!stillEligible.rows[0]?.ok) {
+        await pool.query(`UPDATE gpu_sessions SET status='failed', stop_reason='error',
+          fail_reason='Dedicated trial target no longer eligible', stopped_at=now(), updated_at=now()
+          WHERE id=$1 AND status='starting'`, [sessionId]);
+        return {ok:false, reason:'session_aborted', sessionId, message:'Dedicated trial target is no longer eligible.'};
+      }
     }
 
     const gpuTypeId = gpuCandidates[attempt % gpuCandidates.length]!;

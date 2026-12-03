@@ -60,6 +60,7 @@ class PodDatabase(Protocol):
         lease_ttl_sec: int,
         allow_deconstruct: bool = True,
         allow_make: bool = True,
+        trial_target_job_id: str | None = None,
     ) -> dict[str, Any] | None: ...
     def mark_job_running(
         self,
@@ -250,6 +251,7 @@ class PostgresPodDatabase:
         lease_ttl_sec: int,
         allow_deconstruct: bool = True,
         allow_make: bool = True,
+        trial_target_job_id: str | None = None,
     ) -> dict[str, Any] | None:
         job_types = [kind for kind, allowed in (("music_make", allow_make), ("deconstruct_track", allow_deconstruct)) if allowed]
         if not job_types:
@@ -265,6 +267,17 @@ class PostgresPodDatabase:
                          AND status = 'pending'
                          AND job_type = ANY(%s)
                          AND run_after <= now()
+                         AND EXISTS (
+                           SELECT 1 FROM gpu_sessions s
+                            WHERE s.id = %s::uuid AND s.status IN ('starting', 'on')
+                              AND (
+                                (s.trial_target_job_id IS NULL AND %s::text IS NULL
+                                  AND NOT EXISTS (SELECT 1 FROM gpu_sessions reserved
+                                    WHERE reserved.trial_target_job_id = jobs.id))
+                                OR (s.trial_target_job_id = jobs.id AND s.trial_target_job_id::text = %s::text
+                                  AND jobs.job_type = 'deconstruct_track' AND jobs.attempts = 0)
+                              )
+                         )
                        ORDER BY priority ASC, created_at ASC
                        FOR UPDATE SKIP LOCKED
                        LIMIT 1
@@ -285,7 +298,8 @@ class PostgresPodDatabase:
                     RETURNING j.id::text, j.job_type, j.payload, j.attempts, j.max_attempts,
                               j.priority, j.actor_type::text, j.actor_id
                     """,
-                    (job_types, worker_id, lease_ttl_sec, session_id),
+                    (job_types, session_id, trial_target_job_id, trial_target_job_id,
+                     worker_id, lease_ttl_sec, session_id),
                 )
                 job = cur.fetchone()
                 if job is not None:
@@ -1121,14 +1135,21 @@ class InMemoryPodDatabase:
         lease_ttl_sec: int,
         allow_deconstruct: bool = True,
         allow_make: bool = True,
+        trial_target_job_id: str | None = None,
     ) -> dict[str, Any] | None:
         allowed = {kind for kind, enabled in (("music_make", allow_make), ("deconstruct_track", allow_deconstruct)) if enabled}
+        session = self.sessions.get(session_id, {})
+        bound = session.get("trial_target_job_id")
+        reserved = {s.get("trial_target_job_id") for s in self.sessions.values() if s.get("trial_target_job_id")}
         candidates = [
             j
             for j in self.jobs.values()
             if j.get("run_on", "runpod") == "runpod"
             and j.get("status") == "pending"
             and j.get("job_type") in allowed
+            and ((bound is None and trial_target_job_id is None and j.get("id") not in reserved)
+                 or (bound is not None and bound == trial_target_job_id == j.get("id")
+                     and j.get("job_type") == "deconstruct_track" and int(j.get("attempts", 0)) == 0))
         ]
         if not candidates:
             self._touch()

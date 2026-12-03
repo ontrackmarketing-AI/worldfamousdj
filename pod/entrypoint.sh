@@ -13,6 +13,10 @@ log() {
 
 POD_SESSION_STARTED_AT_EPOCH="${POD_SESSION_STARTED_AT_EPOCH:-$(date -u +%s)}"
 SESSION_ID="${WFDJ_SESSION_ID:-$(cat /proc/sys/kernel/random/uuid)}"
+if [[ -n ${WFDJ_TRIAL_JOB_ID:-} && ! ${WFDJ_TRIAL_JOB_ID} =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+  echo 'Invalid WFDJ_TRIAL_JOB_ID' >&2
+  exit 1
+fi
 TAILSCALE_HOSTNAME="${TAILSCALE_HOSTNAME_GPU_POD:-wfdj-music}"
 GUARD_PID=""
 TAILSCALED_PID=""
@@ -49,6 +53,7 @@ chmod 0700 /run/tailscale
 cat <<EOF > /run/wfdj/svc.env
 DATABASE_URL_MUSIC=${DATABASE_URL_MUSIC:-}
 WFDJ_SESSION_ID=${SESSION_ID}
+WFDJ_TRIAL_JOB_ID=${WFDJ_TRIAL_JOB_ID:-}
 VLLM_API_KEY=${VLLM_API_KEY:-}
 QWEN_BASE_URL_POD=${QWEN_BASE_URL_POD:-http://127.0.0.1:8000/v1}
 DECONSTRUCT_MAX_BATCH_MIN=${DECONSTRUCT_MAX_BATCH_MIN:-45}

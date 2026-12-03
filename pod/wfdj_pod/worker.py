@@ -560,6 +560,7 @@ class PodWorker:
             lease_ttl_sec=self.config.worker_lease_ttl_sec,
             allow_deconstruct=allow_deconstruct,
             allow_make=self.harness is not None,
+            trial_target_job_id=self.config.trial_target_job_id,
         )
         if job is None:
             return False

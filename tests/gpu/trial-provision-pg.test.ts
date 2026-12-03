@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import pg from 'pg';
+import { createLogger, loadWatchdogConfig, loadWorkerConfig } from '../../src/shared/index.js';
+import { StubRunPodClient, StubTailscaleOAuthClient } from '../../src/worker/clients/runpod.js';
+import { ensureGpuSession } from '../../src/worker/gpu-session.js';
+import { GpuWatchdog } from '../../src/watchdog/gpu-watchdog.js';
+
+const url = process.env.TEST_TRIAL_DATABASE_URL;
+test('trial provisioning binds one target and applies watchdog and pod-guard caps', { skip: !url }, async () => {
+  const pool = new pg.Pool({ connectionString: url });
+  const sessionId = randomUUID();
+  try {
+    const target = (await pool.query<{id:string}>(`INSERT INTO jobs(job_type,run_on,status)
+      VALUES ('deconstruct_track','runpod','pending') RETURNING id`)).rows[0]!.id;
+    const runpod = new StubRunPodClient();
+    const deps = { pool, runpod, tailscale: new StubTailscaleOAuthClient(),
+      cfg: loadWorkerConfig({WFDJ_STUB:'1'}), logger: createLogger('trial-fixture', {level:'error', stream:() => undefined}),
+      now: () => new Date('2026-12-01T18:00:00Z'), sleep: async () => undefined,
+      generateSessionId: () => sessionId };
+    const result = await ensureGpuSession(deps, {actorType:'curator', actorId:'U_TEST'}, 'music_start', {targetJobId:target});
+    assert.equal(result.ok, true);
+    assert.equal(result.session.id, sessionId);
+    assert.equal(result.session.trial_target_job_id, target);
+    assert.equal(result.session.hard_cap_minutes, 30);
+    assert.equal(new Date(result.session.hard_cap_at!).getTime() - new Date(result.session.started_at).getTime(), 30 * 60_000);
+    const env = runpod.getCreatedEnv(result.session.pod_id!)!;
+    assert.equal(env.WFDJ_TRIAL_JOB_ID, target);
+    assert.equal(env.POD_GUARD_MAX_UPTIME_MIN, '30');
+    const replay = await ensureGpuSession(deps, {actorType:'curator', actorId:'U_TEST'}, 'music_start', {targetJobId:target});
+    assert.equal(replay.ok, false);
+    assert.equal(runpod.getCreateCalls().length, 1);
+    const capTime = new Date(result.session.hard_cap_at!);
+    await pool.query("UPDATE gpu_sessions SET status='on',pod_heartbeat_at=$2 WHERE id=$1", [sessionId, capTime]);
+    const watchdog = new GpuWatchdog({pool, runpod, cfg:loadWatchdogConfig({WFDJ_STUB:'1'}),
+      logger:deps.logger, now:() => capTime, sleep:async () => undefined});
+    const stop = await watchdog.reconcileActiveSession(capTime);
+    assert.equal(stop.action, 'stopping_started');
+    assert.equal(stop.stopReason, 'hard_cap');
+  } finally {
+    await pool.query("UPDATE gpu_sessions SET status='off', pod_id=NULL WHERE id=$1", [sessionId]);
+    await pool.end();
+  }
+});
+
+test('trial refuses provisioning if its target changes during preflight', {skip: !url}, async () => {
+  const pool = new pg.Pool({connectionString: url});
+  const sessionId = randomUUID();
+  try {
+    const target = (await pool.query<{id:string}>(`INSERT INTO jobs(job_type,run_on,status)
+      VALUES ('deconstruct_track','runpod','pending') RETURNING id`)).rows[0]!.id;
+    const runpod = new StubRunPodClient();
+    const result = await ensureGpuSession({pool, runpod,
+      tailscale:{mintStudioAuthKey: async () => { await pool.query("UPDATE jobs SET status='cancelled' WHERE id=$1", [target]); return 'fixture'; }},
+      cfg:loadWorkerConfig({WFDJ_STUB:'1'}), logger:createLogger('trial-fixture', {level:'error', stream:() => undefined}),
+      now:() => new Date('2026-12-01T18:00:00Z'), sleep:async () => undefined, generateSessionId:() => sessionId},
+      {actorType:'curator', actorId:'U_TEST'}, 'music_start', {targetJobId:target});
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'session_aborted');
+    assert.equal(runpod.getCreateCalls().length, 0);
+  } finally {
+    await pool.query("UPDATE gpu_sessions SET status='off', pod_id=NULL WHERE id=$1", [sessionId]);
+    await pool.end();
+  }
+});
