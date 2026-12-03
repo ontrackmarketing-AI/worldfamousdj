@@ -1,0 +1,62 @@
+name: Isolated Linux video handler
+on:
+  push:
+    branches: [mvp/dec3-data-probe]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  video-handler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CANDIDATE_SHA: 22110c02d060cefef0438df77348e9830d5ee4de
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_dev_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - name: Install local video tools if needed
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null || [ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf ]; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg fonts-dejavu-core
+          fi
+      - name: Run actual video handler with synthetic media
+        working-directory: candidate
+        env:
+          PGPASSWORD: postgres_dev_password
+          DATABASE_URL_DIRECT: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/wfdj_video_fixture
+          VIDEO_FIXTURE_DATABASE_URL: postgresql://wfdj_app:wfdj_app_dev_password@127.0.0.1:5432/wfdj_video_fixture
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          npm ci
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f docker/init-roles.sql
+          createdb -h 127.0.0.1 -U postgres wfdj_video_fixture
+          npm run db:migrate
+          cp ../scripts/video-handler-fixture.ts scripts/video-handler-fixture.ts
+          npx tsx scripts/video-handler-fixture.ts
