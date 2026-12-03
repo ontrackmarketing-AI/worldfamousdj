@@ -704,6 +704,8 @@ async function hydrateRetrievedCandidates(
          LEFT JOIN songs s ON s.id = la.song_id
          JOIN media_objects mo ON mo.uri = la.storage_uri AND mo.deleted_at IS NULL AND mo.bytes > 0
         WHERE la.id = ANY($1::uuid[]) AND la.active AND la.audio_ready AND s.deleted_at IS NULL
+          AND (s.id IS NULL OR (s.progression_status IN ('in_library','created_from')
+            AND COALESCE((s.metadata->>'do_not_use')::boolean, false) = false))
           AND (mo.expires_at IS NULL OR mo.expires_at > now())`,
       [laIds],
     );
@@ -760,7 +762,8 @@ async function hydrateRetrievedCandidates(
          JOIN owned_elements oe ON oe.id = oev.owned_element_id
          JOIN media_objects mo ON mo.uri = oev.stem_uri AND mo.deleted_at IS NULL AND mo.bytes > 0
         WHERE oev.id = ANY($1::uuid[]) AND oe.deleted_at IS NULL
-          AND oev.originality_attested_at IS NOT NULL AND oev.commercial_track = 'commercial_clear'
+          AND oev.originality_attested_at IS NOT NULL AND oev.originality_attested_by IS NOT NULL
+          AND oev.commercial_track = 'commercial_clear'
           AND (mo.expires_at IS NULL OR mo.expires_at > now())`,
       [oevIds],
     );
