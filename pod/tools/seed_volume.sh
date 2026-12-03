@@ -7,6 +7,8 @@
 #   WORKSPACE_DIR=/workspace ./pod/tools/seed_volume.sh --separation-only [--dry-run]
 
 set -euo pipefail
+# Checkpoints are public model artifacts and must be readable by wfdjsvc.
+umask 0022
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=pod/versions.lock
@@ -69,6 +71,9 @@ run mkdir -p \
   "${STUDIO_DIR}/logs" \
   "${LICENCE_DIR}"
 
+# Existing seed directories may have been created under a restrictive umask.
+run chmod 0755 "${HF_DIR}" "${CKPT_DIR}" "${CKPT_DIR}/audio-separator" "${CKPT_DIR}/demucs"
+
 # Warm the exact caches used by the pod worker. The upstream loaders fetch
 # companion config files as well as model weights; merely printing names is not
 # a successful seed. Runtime must set the same AUDIO_SEPARATOR_MODEL_DIR and
@@ -86,6 +91,7 @@ else
       "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/${BS_ROFORMER_CKPT}" \
       -o "${tmp}"
     printf '%s  %s\n' "${BS_ROFORMER_SHA256}" "${tmp}" | sha256sum --check --status
+    chmod 0644 "${tmp}"
     mv "${tmp}" "${BS_PATH}"
     trap - EXIT
   fi
@@ -93,6 +99,7 @@ else
     echo "ERROR: BS-RoFormer checkpoint digest mismatch: ${BS_PATH}" >&2
     exit 1
   }
+  chmod 0644 "${BS_PATH}"
 fi
 echo "[seed-volume] Loading ${BS_ROFORMER_CKPT} into ${CKPT_DIR}/audio-separator"
 run env AUDIO_SEPARATOR_MODEL_DIR="${CKPT_DIR}/audio-separator" WFDJ_BS_CHECKPOINT="${BS_ROFORMER_CKPT}" python3 -c \
@@ -101,6 +108,7 @@ echo "[seed-volume] Loading ${HTDEMUCS_MODEL} into ${CKPT_DIR}/demucs"
 run env TORCH_HOME="${CKPT_DIR}/demucs" WFDJ_DEMUCS_MODEL="${HTDEMUCS_MODEL}" python3 -c \
   'import os; from demucs.pretrained import get_model; get_model(os.environ["WFDJ_DEMUCS_MODEL"])'
 if [[ "${DRY_RUN}" -eq 0 ]]; then
+  chmod -R a+rX "${CKPT_DIR}/audio-separator" "${CKPT_DIR}/demucs"
   test -s "${CKPT_DIR}/audio-separator/${BS_ROFORMER_CKPT}"
   find "${CKPT_DIR}/audio-separator" "${CKPT_DIR}/demucs" -type f -exec sha256sum {} + > "${CKPT_DIR}/separation-sha256.txt"
   echo "[seed-volume] Separation checkpoint hashes: ${CKPT_DIR}/separation-sha256.txt"
