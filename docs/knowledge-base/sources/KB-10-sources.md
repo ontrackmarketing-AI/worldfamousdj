@@ -3,7 +3,7 @@
 
 - **Topic ID:** `KB-10` (`NB-03 — Synthesis, Bass & Drum Sound Design`)
 - **ChatGPT Report:** `docs/knowledge-base/KB-10-synthesis-fundamentals.chatgpt.md` (`https://chatgpt.com/c/6b10b525-23e8-83ea-bb87-d7d06b4a9ec4`)
-- **Gemini Report:** `docs/knowledge-base/KB-10-synthesis-fundamentals.gemini.md` *(queued for Gemini reset)*
+- **Gemini Report:** `docs/knowledge-base/KB-10-synthesis-fundamentals.gemini.md` (https://docs.google.com/document/d/1BOgQ6X7ZSwMsxzHpUkGiw88RheGzS6jsdZsB99R4YkM/edit)
 
 ---
 
@@ -43,6 +43,33 @@
 
 ---
 
-## Gemini Deep Research Sources
+## Gemini Deep Research Sources (28)
 
-*(Queued for Gemini Deep Research reset.)*
+- [https\://surge-synthesizer.github.io/manual-xt/](https://surge-synthesizer.github.io/manual-xt/)
+- [https\://www\.scribd.com/document/515268055/Vital-User-Manual](https://www.scribd.com/document/515268055/Vital-User-Manual)
+- [https\://davidmvogel.com/docs/Vital/UserGuide/Oscillators-and-Sampler](https://davidmvogel.com/docs/Vital/UserGuide/Oscillators-and-Sampler)
+- [https\://integraudio.com/review-serum-vital-sylenth1/](https://integraudio.com/review-serum-vital-sylenth1/)
+- [https\://surge-synth-team.org/surge-xt/](https://surge-synth-team.org/surge-xt/)
+- [https\://www\.scribd.com/document/627597554/Surge-XT-Manual](https://www.scribd.com/document/627597554/Surge-XT-Manual)
+- [https\://surge-synthesizer.github.io/manual-xt/\#oscillator-algorithms](https://surge-synthesizer.github.io/manual-xt/#oscillator-algorithms)
+- [https\://tomasmulcahy.com/the-casio-cz-series/](https://tomasmulcahy.com/the-casio-cz-series/)
+- [https\://noisehack.com/research/VAFilterDesign\_1.0.3.pdf](https://noisehack.com/research/VAFilterDesign_1.0.3.pdf)
+- [https\://cycling74.com/forums/upsample-to-reduce-aliasing-using-only-gen-not-poly-object](https://cycling74.com/forums/upsample-to-reduce-aliasing-using-only-gen-not-poly-object)
+- [https\://www\.unlikelyware.com/category/synthesis-notes/](https://www.unlikelyware.com/category/synthesis-notes/)
+- [https\://csound.com/docs/manual/zdf\_ladder.html](https://csound.com/docs/manual/zdf_ladder.html)
+- [https\://faustlibraries.grame.fr/libs/vaeffects/](https://faustlibraries.grame.fr/libs/vaeffects/)
+- [https\://www\.etherloops.com/ambient-pad-surge-xt/](https://www.etherloops.com/ambient-pad-surge-xt/)
+- [https\://surge-synthesizer.github.io/manual/](https://surge-synthesizer.github.io/manual/)
+- [https\://www\.scribd.com/document/658744970/Surge-XT-Manual](https://www.scribd.com/document/658744970/Surge-XT-Manual)
+- [https\://www\.scribd.com/document/764609642/vital-user-manual](https://www.scribd.com/document/764609642/vital-user-manual)
+- [https\://www\.databroth.com/blog/vital-review](https://www.databroth.com/blog/vital-review)
+- [https\://bunkiman-works.com/vital-perfect-guide/](https://bunkiman-works.com/vital-perfect-guide/)
+- [https\://signalfunctionset.com/synthesis/phase-distortion/](https://signalfunctionset.com/synthesis/phase-distortion/)
+- [https\://community.vcvrack.com/t/surge-xt/18631?page=6](https://community.vcvrack.com/t/surge-xt/18631?page=6)
+- [https\://amath390.sibeliusp.com/episodes/ep34/](https://amath390.sibeliusp.com/episodes/ep34/)
+- [https\://grokipedia.com/page/Frequency\_modulation](https://grokipedia.com/page/Frequency_modulation)
+- [https\://www\.scribd.com/document/512116578/Synthesis](https://www.scribd.com/document/512116578/Synthesis)
+- [https\://aaltodoc.aalto.fi/bitstreams/3972dcf2-2b17-4a25-af56-f419d3c540a1/download](https://aaltodoc.aalto.fi/bitstreams/3972dcf2-2b17-4a25-af56-f419d3c540a1/download)
+- [https\://picclick.com/Musical-Instruments-Gear/Pro-Audio-Equipment/Synthesizers/](https://picclick.com/Musical-Instruments-Gear/Pro-Audio-Equipment/Synthesizers/)
+- [https\://www\.scribd.com/document/463412079/Real-Sound-Synthesis-for-Interactive-Applications-pdf](https://www.scribd.com/document/463412079/Real-Sound-Synthesis-for-Interactive-Applications-pdf)
+- [https\://www\.researchgate.net/publication/286994878\_Spectral\_Delay\_Filters](https://www.researchgate.net/publication/286994878_Spectral_Delay_Filters)
