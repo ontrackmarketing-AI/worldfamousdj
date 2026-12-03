@@ -57,7 +57,7 @@ jobs:
           '
 
   postgres-schema-and-roles:
-    name: Postgres 16 + pgvector — Migrations 0001-0018 & Role/RLS Tests
+    name: Postgres 16 + pgvector — Migrations, Roles & Queue Tests
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -91,7 +91,7 @@ jobs:
           PGPASSWORD: postgres_dev_password
         run: psql -h 127.0.0.1 -U postgres -d worldfamousdj -v ON_ERROR_STOP=1 -f docker/init-roles.sql
 
-      - name: Run checksummed migrations (0001-0018)
+      - name: Run checksummed migrations
         env:
           DATABASE_URL_DIRECT: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/worldfamousdj
         run: |
@@ -112,7 +112,7 @@ jobs:
           DATABASE_URL_MUSIC: postgresql://wfdj_music:wfdj_music_dev_password@127.0.0.1:5432/worldfamousdj
           DATABASE_URL_READONLY: postgresql://wfdj_readonly:wfdj_readonly_dev_password@127.0.0.1:5432/worldfamousdj
           WFDJ_STUB: "1"
-        run: npx tsx --test tests/db/schema-and-roles.test.ts
+        run: npx tsx --test tests/db/schema-and-roles.test.ts tests/gpu/scheduler-occurrence.test.ts
 
   python-pod:
     name: Python 3.12 — Pod Tests & Ruff Lint

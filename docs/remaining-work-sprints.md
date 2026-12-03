@@ -4,7 +4,14 @@
 
 ## Staffing and sequence
 
-Astra integrates and accepts each increment. Use three implementation agents at a time. **Control** owns TypeScript bot, worker, watchdog and deploy operations. **Studio** owns the Python pod, image, seed, bridge and audio tools. **Data** owns contracts, migrations, RAG, learning and evaluation. Exceptions are listed per ticket to allow parallel work without shared-file conflicts. Bryson owns accounts, spend, licensed assets, publishing, listening and final sign-off. Grayson participates in collaborator access, grading and operator checks.
+Sol integrates and accepts each increment. Three Terra agents implement in parallel. **Control** owns TypeScript bot, worker, watchdog and deploy operations. **Studio** owns the Python pod, image, seed, bridge and audio tools. **Data** owns contracts, migrations, RAG, learning and evaluation. Exceptions are listed per ticket. Bryson owns accounts, spend, licensed assets, publishing, listening and final sign-off. Grayson participates in collaborator access, grading and operator checks.
+
+## Current evidence · December 3, 2026
+
+- Workspace and GitHub main matched the audited `14eb072`. GitHub showed no open PRs or other remote branches at dispatch. The worktree branches are `mvp/control`, `mvp/studio` and `mvp/data`, based on `1f83af8` with both planning documents available.
+- `ttt-ci` reported all three services active. The app symlink resolves to release `779909e13698`. Git history shows no changes to `src`, `pod`, `ops`, migrations or CI between that commit and the audit. A read-only Neon query found fresh heartbeats for all three and matching checksums for all 18 migrations.
+- Before C1a deployment, Neon showed 394 failed `stats_pull` jobs across two keys and one pending `stats_pull` job. C1a and C1b are in implementation. Live OAuth enrollment and the post-deploy queue comparison are awaiting evidence.
+- S1 and D1 are in implementation. Legacy job `92df1cd6-a5a9-473c-9e35-8e2e7fe830a5` remains pending for hydrated song `003505db-8c41-47c2-96fb-268da60fd646`, with a recorded master digest and zero stems. Production has zero recorded GPU sessions, generations, official sounds or posts.
 
 Estimates assume three agents, a five-working-day sprint and timely human inputs. Budget **five sprints, approximately 25 working days**, with a sixth week of contingency for provider access, GPU stock, audio integration and delayed sound availability. This is a planning estimate. Re-estimate after the first real deconstruction. The 72-hour and seven-day observation windows run on calendar time. Start distributor submissions immediately and start the controlled post as soon as its publish gate passes.
 
