@@ -10,6 +10,7 @@
  * Rule: NEVER hold a Postgres transaction open across external HTTP / R2 / Slack calls.
  */
 
+import { serializedOAuthRefresh } from '../clients/oauth-refresh.js';
 import { alertDisabledProvider } from '../provider-status.js';
 import { execFile } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
@@ -25,7 +26,6 @@ import {
   type JobRow,
   type Logger,
   type MediaStore,
-  type OAuthProvider,
   type WorkerConfig,
 } from '../../shared/index.js';
 import {
@@ -37,7 +37,6 @@ import {
   SoundCloudRateLimitError,
   loadDecryptedOAuthToken,
   resolveAndCanonicalizeTrackUrl,
-  saveEncryptedOAuthToken,
   validateAndCanonicalizeTrackUrl,
   type SoundCloudClient,
   type SoundCloudTrackMeta,
@@ -389,6 +388,7 @@ export interface ProgressionHandlerDeps {
   mediaStore: MediaStore;
   soundCloud: SoundCloudClient;
   soundCloudDisabled?: boolean;
+  oauthPool?: pg.Pool;
   slack?: SlackPostClient;
   probeBuffer?: (buf: Buffer, filenameHint?: string) => Promise<AudioProbeResult>;
   fetchMetadataForExternalUrl?: (
@@ -1132,81 +1132,28 @@ export function createProgressionHandlers(deps: ProgressionHandlerDeps): {
   };
 
   const token_refresh: WorkerJobHandler = async ({ job, pool, logger, progress }) => {
-    const now = nowFn();
-    const res = await pool.query<{
-      provider: OAuthProvider;
-      access_expires_at: Date | string | null;
-      last_refresh_at: Date | string | null;
-      updated_at: Date | string;
-    }>(
-      `SELECT provider, access_expires_at, last_refresh_at, updated_at
-         FROM oauth_tokens
-        WHERE provider = 'soundcloud'`,
-    );
-
-    const refreshed: string[] = [];
-    for (const row of res.rows) {
-      const expiresAt = row.access_expires_at ? new Date(row.access_expires_at) : null;
-      const lastRef = new Date(row.last_refresh_at ?? row.updated_at);
-      if (!expiresAt) continue;
-
-      const totalLifeMs = Math.max(60_000, expiresAt.getTime() - lastRef.getTime());
-      const halfLifeAt = new Date(lastRef.getTime() + totalLifeMs / 2);
-      if (now.getTime() < halfLifeAt.getTime()) {
-        continue;
-      }
-
-      const token = await loadDecryptedOAuthToken(
-        pool,
-        row.provider,
-        deps.config.WFDJ_TOKEN_ENC_KEY,
-        deps.config.WFDJ_TOKEN_ENC_KEY_PREV,
-      );
-      if (!token?.refreshToken) continue;
-
-      await progress(`refreshing_${row.provider}_token`);
-
-      try {
-        // HTTP refresh OUTSIDE DB TX.
-        const nextTok = await deps.soundCloud.refreshAccessToken(token.refreshToken);
-        const nextAccessExp = new Date(now.getTime() + nextTok.expiresInSec * 1000);
-        const nextRefreshExp = nextTok.refreshExpiresInSec
-          ? new Date(now.getTime() + nextTok.refreshExpiresInSec * 1000)
-          : null;
-
-        // Atomic single-use refresh token commit in one TX.
-        await withTransaction(pool, async (client) => {
-          await saveEncryptedOAuthToken(client, {
-            provider: row.provider,
-            accessToken: nextTok.accessToken,
-            refreshToken: nextTok.refreshToken,
-            accessExpiresAt: nextAccessExp,
-            refreshExpiresAt: nextRefreshExp,
-            scopes: nextTok.scope ?? token.scopes,
-            accountRef: token.accountRef,
-            encKeyB64: deps.config.WFDJ_TOKEN_ENC_KEY,
-          });
-        });
-
-        refreshed.push(row.provider);
-      } catch (err) {
-        const errMsg = err instanceof Error ? err.message : String(err);
-        await pool.query(
-          `UPDATE oauth_tokens SET last_error = $2, updated_at = now() WHERE provider = $1`,
-          [row.provider, errMsg],
-        );
-        await recordIncident(pool, {
-          severity: 'error',
-          source: row.provider,
-          message: `OAuth token refresh failed for ${row.provider}: ${errMsg}. Re-authorize via /ops ${row.provider}-auth.`,
-          dedupeKey: `oauth_refresh_fail:${row.provider}`,
-          jobId: job.id,
-        });
-        logger.error('oauth_token_refresh_failed', { provider: row.provider, err });
-      }
+    if (deps.soundCloudDisabled) return { refreshed: [] };
+    const initial = await loadDecryptedOAuthToken(pool, 'soundcloud', deps.config.WFDJ_TOKEN_ENC_KEY, deps.config.WFDJ_TOKEN_ENC_KEY_PREV);
+    if (!initial) return { refreshed: [] };
+    const directPool = deps.oauthPool ?? pool;
+    try {
+      const result = await serializedOAuthRefresh({ pool: directPool, provider: 'soundcloud',
+        key: deps.config.WFDJ_TOKEN_ENC_KEY, previousKey: deps.config.WFDJ_TOKEN_ENC_KEY_PREV,
+        now: nowFn, shouldRefresh: token => {
+          if (!token.accessExpiresAt || !token.refreshToken) return false;
+          const last = token.lastRefreshAt ?? token.updatedAt;
+          const life = Math.max(60_000, token.accessExpiresAt.getTime() - last.getTime());
+          return nowFn().getTime() >= last.getTime() + life / 2;
+        }, exchange: token => deps.soundCloud.refreshAccessToken(token) });
+      if (result.refreshed) await progress('refreshed_soundcloud_token');
+      return { refreshed: result.refreshed ? ['soundcloud'] : [] };
+    } catch (err) {
+      await recordIncident(pool, { severity: 'error', source: 'soundcloud',
+        message: 'SoundCloud OAuth token refresh failed. Re-authorize via /ops soundcloud-auth.',
+        dedupeKey: 'oauth_refresh_fail:soundcloud', jobId: job.id });
+      logger.error('oauth_token_refresh_failed', { provider: 'soundcloud' });
+      throw err;
     }
-
-    return { refreshed };
   };
 
   return { sc_poll, ingest_track, hydrate_track, token_refresh };

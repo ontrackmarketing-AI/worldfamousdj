@@ -1086,10 +1086,13 @@ describe('TikTok Display API & stats_pull Reconcile (§9.3, §9.4)', () => {
           ],
         };
       }
-      if (sql.includes('INSERT INTO oauth_tokens')) {
-        persistedAccessExpiresAt = String(values?.[3] ?? '');
-        persistedRefreshExpiresAt = String(values?.[4] ?? '');
-        return { rows: [] };
+      if (sql.includes('SELECT access_token_enc, refresh_token_enc')) {
+        return { rows: [{access_token_enc: initialAccessEnc, refresh_token_enc: initialRefreshEnc}] };
+      }
+      if (sql.includes('UPDATE oauth_tokens SET access_token_enc')) {
+        persistedAccessExpiresAt = (values?.[5] as Date).toISOString();
+        persistedRefreshExpiresAt = (values?.[6] as Date).toISOString();
+        return { rows: [{ provider: 'tiktok' }] };
       }
       return { rows: [] };
     });

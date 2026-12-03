@@ -58,6 +58,7 @@ import {
   createTikTokDisplayClient,
   type TikTokDisplayClient,
 } from './clients/tiktok.js';
+import { assertDirectOAuthDatabaseUrl } from './clients/oauth-refresh.js';
 import { createGpuStartHandler } from './gpu-session.js';
 import { createBackupDumpHandler } from './handlers/backup-and-rotation.js';
 import { createCachePruneHandler } from './handlers/cache-prune.js';
@@ -93,6 +94,7 @@ export interface WorkerRuntimeDeps {
   cfg: WorkerConfig;
   logger: Logger;
   pool: pg.Pool;
+  oauthPool?: pg.Pool;
   mediaStore: MediaStore;
   runpod: RunPodClient;
   tailscale: TailscaleAuthKeyMinter;
@@ -335,6 +337,7 @@ export function buildWorkerHandlerRegistry(
     config: deps.cfg,
     mediaStore: deps.mediaStore,
     soundCloud: deps.soundCloud,
+    oauthPool: deps.oauthPool,
     soundCloudDisabled: !deps.cfg.WFDJ_STUB && !(deps.cfg.SOUNDCLOUD_CLIENT_ID && deps.cfg.SOUNDCLOUD_CLIENT_SECRET),
     slack: deps.slack,
   });
@@ -349,6 +352,7 @@ export function buildWorkerHandlerRegistry(
     mediaStore: deps.mediaStore,
     gemini: deps.gemini,
     tiktok: deps.tiktok,
+    oauthPool: deps.oauthPool,
     tiktokDisabled: !deps.cfg.WFDJ_STUB && !(deps.cfg.TIKTOK_CLIENT_KEY && deps.cfg.TIKTOK_CLIENT_SECRET),
     slack: deps.slack,
     cfg: deps.cfg,
@@ -485,6 +489,9 @@ export function createWorkerRuntime(
       stub: cfg.WFDJ_STUB,
     });
 
+  if (!cfg.WFDJ_STUB && !overrides.pool) assertDirectOAuthDatabaseUrl(cfg.DATABASE_URL_APP_DIRECT);
+  const oauthPool = overrides.pool ?? createDbPool(cfg.DATABASE_URL_APP_DIRECT, logger, { applicationName: `wfdj-worker-oauth:${cfg.WORKER_ID}`, stub: cfg.WFDJ_STUB });
+
   const mediaStore = overrides.mediaStore ?? createMediaStore(cfg);
 
   const runpod: RunPodClient =
@@ -549,6 +556,7 @@ export function createWorkerRuntime(
     cfg,
     logger,
     pool,
+    oauthPool,
     mediaStore,
     runpod,
     tailscale,
@@ -642,6 +650,7 @@ export function createWorkerRuntime(
       }
       await toolGateLoop.stop();
       await worker.stop(50_000);
+      if (oauthPool !== pool) await closePool(oauthPool, logger);
       await closePool(pool, logger);
     },
   };

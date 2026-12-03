@@ -7,10 +7,11 @@
  */
 
 import { z } from 'zod';
+import type pg from 'pg';
+import { serializedOAuthRefresh } from './oauth-refresh.js';
 import type { Queryable } from '../../shared/index.js';
 import {
   loadDecryptedOAuthToken,
-  saveEncryptedOAuthToken,
   type StoredOAuthToken,
 } from './soundcloud.js';
 
@@ -337,9 +338,8 @@ export class HttpTikTokDisplayClient implements TikTokDisplayClient {
     });
     this.checkRateLimit(resp);
     if (!resp.ok) {
-      const text = await resp.text().catch(() => '');
       throw new TikTokApiError(
-        `TikTok /v2/oauth/token/ exchange failed (HTTP ${resp.status}): ${text.slice(0, 200)}`,
+        `TikTok /v2/oauth/token/ exchange failed (HTTP ${resp.status})`,
         { httpStatus: resp.status },
       );
     }
@@ -365,9 +365,8 @@ export class HttpTikTokDisplayClient implements TikTokDisplayClient {
     });
     this.checkRateLimit(resp);
     if (!resp.ok) {
-      const text = await resp.text().catch(() => '');
       throw new TikTokApiError(
-        `TikTok /v2/oauth/token/ refresh failed (HTTP ${resp.status}): ${text.slice(0, 200)}`,
+        `TikTok /v2/oauth/token/ refresh failed (HTTP ${resp.status})`,
         { httpStatus: resp.status },
       );
     }
@@ -526,6 +525,7 @@ export class HttpTikTokDisplayClient implements TikTokDisplayClient {
 
 export interface TikTokTokenRefreshOptions {
   client: Queryable;
+  directPool?: pg.Pool;
   tiktok: TikTokDisplayClient;
   encKeyB64: string;
   prevEncKeyB64?: string;
@@ -543,49 +543,17 @@ export interface TikTokTokenRefreshOptions {
  */
 export async function refreshAndPersistTikTokToken(
   opts: TikTokTokenRefreshOptions,
-  existing?: StoredOAuthToken | null,
+  _existing?: StoredOAuthToken | null,
 ): Promise<StoredOAuthToken> {
-  const now = opts.now ?? (() => new Date());
-  const stored =
-    existing ??
-    (await loadDecryptedOAuthToken(opts.client, 'tiktok', opts.encKeyB64, opts.prevEncKeyB64));
-
-  if (!stored || !stored.refreshToken) {
-    throw new Error('No TikTok refresh token stored in oauth_tokens; run /ops tiktok-auth first');
-  }
-
-  // External HTTP call outside any DB transaction
-  const refreshed = await opts.tiktok.refreshAccessToken(stored.refreshToken);
-  const nowMs = now().getTime();
-  const accessExpiresAt = new Date(nowMs + refreshed.expiresInSec * 1000);
-  const refreshExpiresAt =
-    refreshed.refreshExpiresInSec !== null
-      ? new Date(nowMs + refreshed.refreshExpiresInSec * 1000)
-      : stored.refreshExpiresAt;
-
-  await saveEncryptedOAuthToken(opts.client, {
-    provider: 'tiktok',
-    accessToken: refreshed.accessToken,
-    refreshToken: refreshed.refreshToken ?? stored.refreshToken,
-    accessExpiresAt,
-    refreshExpiresAt,
-    scopes: refreshed.scope ?? stored.scopes ?? TIKTOK_DISPLAY_SCOPES,
-    accountRef: refreshed.openId ?? stored.accountRef,
-    encKeyB64: opts.encKeyB64,
+  const pool = opts.directPool ?? opts.client as pg.Pool;
+  if (typeof pool.connect !== 'function') throw new Error('TikTok refresh requires a direct database pool');
+  const result = await serializedOAuthRefresh({ pool, provider: 'tiktok', key: opts.encKeyB64,
+    previousKey: opts.prevEncKeyB64, now: opts.now ?? (() => new Date()),
+    shouldRefresh: token => token.accessExpiresAt !== null &&
+      token.accessExpiresAt.getTime() - (opts.now ?? (() => new Date()))().getTime() <= (opts.minValidSec ?? 300) * 1000,
+    exchange: token => opts.tiktok.refreshAccessToken(token),
   });
-
-  return {
-    provider: 'tiktok',
-    accessToken: refreshed.accessToken,
-    refreshToken: refreshed.refreshToken ?? stored.refreshToken,
-    accessExpiresAt,
-    refreshExpiresAt,
-    scopes: refreshed.scope ?? stored.scopes ?? TIKTOK_DISPLAY_SCOPES,
-    accountRef: refreshed.openId ?? stored.accountRef,
-    lastRefreshAt: new Date(nowMs),
-    lastError: null,
-    updatedAt: new Date(nowMs),
-  };
+  return result.token;
 }
 
 /**

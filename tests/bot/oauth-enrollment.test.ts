@@ -9,11 +9,11 @@ import { loadDecryptedOAuthToken, type SoundCloudClient } from '../../src/worker
 import type { TikTokDisplayClient } from '../../src/worker/clients/tiktok.js';
 
 const key = Buffer.alloc(32, 7).toString('base64');
-test('OAuth callbacks reject forged, duplicate, replayed and expired state and persist encrypted tokens', {skip: !process.env.TEST_DATABASE_URL_DIRECT}, async () => {
-  const pool = new pg.Pool({connectionString: process.env.TEST_DATABASE_URL_DIRECT});
-  let calls = 0; let verifierSeen = '';
+test('OAuth callbacks reject forged, duplicate, replayed and expired state and persist encrypted tokens', {skip: !(process.env.TEST_APP_DATABASE_URL_DIRECT ?? process.env.TEST_DATABASE_URL_DIRECT)}, async () => {
+  const pool = new pg.Pool({connectionString: process.env.TEST_APP_DATABASE_URL_DIRECT ?? process.env.TEST_DATABASE_URL_DIRECT});
+  let calls = 0; let verifierSeen = ''; let tiktokScope = 'user.info.basic,user.info.stats,video.list';
   const soundcloud = { async exchangeAuthorizationCode(_code: string, verifier: string) { calls++; verifierSeen = verifier; return {accessToken:'sc-secret',refreshToken:'sc-refresh',expiresInSec:3600}; }} as SoundCloudClient;
-  const tiktok = { async exchangeAuthorizationCode() { calls++; return {accessToken:'tt-secret',refreshToken:'tt-refresh',expiresInSec:3600, refreshExpiresInSec:86400,scope:'video.list',openId:'test-open-id',tokenType:'Bearer'}; }} as unknown as TikTokDisplayClient;
+  const tiktok = { async exchangeAuthorizationCode() { calls++; return {accessToken:'tt-secret',refreshToken:'tt-refresh',expiresInSec:3600, refreshExpiresInSec:86400,scope:tiktokScope,openId:'test-open-id',tokenType:'Bearer'}; }} as unknown as TikTokDisplayClient;
   const server = createServer((req, res) => { void handleOAuthCallback(req, res, {db: pool, key, soundcloud, tiktok, resolveSoundCloudIdentity: async () => ({id: 'sc-test-id', permalink: null})}); });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('missing address');
@@ -31,7 +31,10 @@ test('OAuth callbacks reject forged, duplicate, replayed and expired state and p
     assert.equal((await request(`/oauth/soundcloud/callback?state=${expired.state}&code=abc`)).status, 400);
     const tt = await beginEnrollment(pool, 'tiktok', key, {id:'U_TEST', type:'curator'});
     assert.equal((await request(`/oauth/tiktok/callback?state=${tt.state}&code=abc`)).status, 200);
-    assert.equal(calls, 2);
+    const denied = await beginEnrollment(pool, 'tiktok', key, {id:'U_TEST', type:'curator'});
+    tiktokScope = 'user.info.basic';
+    assert.equal((await request(`/oauth/tiktok/callback?state=${denied.state}&code=abc`)).status, 403);
+    assert.equal(calls, 3);
     assert.equal((await loadDecryptedOAuthToken(pool, 'soundcloud', key))?.accessToken, 'sc-secret');
     assert.equal((await loadDecryptedOAuthToken(pool, 'tiktok', key))?.refreshToken, 'tt-refresh');
     const raw = await pool.query("SELECT access_token_enc FROM oauth_tokens WHERE provider='soundcloud'");

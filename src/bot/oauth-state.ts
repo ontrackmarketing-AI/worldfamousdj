@@ -6,6 +6,9 @@ export type EnrollmentProvider = 'soundcloud' | 'tiktok';
 const hash = (state: string) => createHash('sha256').update(state).digest('hex');
 
 export async function beginEnrollment(db: Queryable, provider: EnrollmentProvider, key: string, actor: {id: string; type: 'curator' | 'collaborator'}, now = new Date()) {
+  // Each enrollment prunes at most 100 stale rows, keeping cleanup work bounded.
+  await db.query(`DELETE FROM oauth_enrollment_states WHERE state_hash IN
+    (SELECT state_hash FROM oauth_enrollment_states WHERE expires_at < now() - interval '1 day' LIMIT 100)`);
   const pair = generatePkcePair();
   await db.query(`INSERT INTO oauth_enrollment_states (state_hash, provider, verifier_enc, expires_at, slack_user_id, actor_type)
     VALUES ($1, $2, $3, $4, $5, $6)`, [hash(pair.state), provider,
