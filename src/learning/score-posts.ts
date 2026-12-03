@@ -1165,14 +1165,23 @@ export function createScorePostsHandler(deps: ScorePostsDeps): JobHandler {
       }
     }
 
-    // Chain nightly_rollup with date-scoped idempotency key
+    // Preserve the scheduler occurrence across delayed retries; manual chains retain
+    // the historical execution-date key when no scheduled instant was supplied.
     let chainedRollupJobId: string | null = null;
     if (chainRollup) {
       const dateTag = now.toISOString().slice(0, 10);
+      const rawScheduledFor = payload.scheduled_for;
+      let scheduledFor: string | null = null;
+      if (rawScheduledFor !== undefined && rawScheduledFor !== null) {
+        if (typeof rawScheduledFor !== 'string' || !/(?:Z|[+-]\d{2}:\d{2})$/i.test(rawScheduledFor) || !Number.isFinite(Date.parse(rawScheduledFor))) {
+          throw new Error('score_posts scheduled_for must be a valid timestamp');
+        }
+        scheduledFor = new Date(rawScheduledFor).toISOString();
+      }
       const enqueued = await enqueueJob(deps.pool, {
         jobType: 'nightly_rollup',
-        payload: { triggered_by_job_id: ctx.job.id, date: dateTag },
-        idempotencyKey: `nightly_rollup:${dateTag}`,
+        payload: { triggered_by_job_id: ctx.job.id, date: dateTag, ...(scheduledFor ? { scheduled_for: scheduledFor } : {}) },
+        idempotencyKey: `nightly_rollup:${scheduledFor ?? dateTag}`,
         parentJobId: ctx.job.id,
         actorType: 'system',
         actorId: 'wfdj-worker',
