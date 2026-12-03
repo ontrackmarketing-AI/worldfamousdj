@@ -23,11 +23,13 @@ import {
   MemoryMediaStore,
   createLogger,
   createStubDbPool,
+  loadBotConfig,
   loadWorkerConfig,
   type JobRow,
   type Queryable,
 } from '../../src/shared/index.js';
 import { StubGeminiClient } from '../../src/worker/clients/gemini.js';
+import { handleButtonAction } from '../../src/bot/actions.js';
 import {
   HttpJevClient,
   JevOutageError,
@@ -1470,5 +1472,57 @@ describe('`make_plan` Handler (src/worker/handlers/make-plan.ts)', () => {
     assert.equal(gpuCalls, 0);
     assert.ok(cards[0]!.text.includes('Jev is down. Run with unranked retrieval?'));
     assert.ok(JSON.stringify(cards[0]!.blocks).includes('make_override_jev_degraded'));
+  });
+
+  it('resumes degraded RRF order through the authenticated curator button and starts one GPU attempt', async () => {
+    const { pool, state } = createInMemoryMakePlanDb();
+    const cfg = makeStubConfig();
+    const botCfg = loadBotConfig({ WFDJ_STUB: '1' });
+    const jev = new StubJevClient({ simulateOutage: true });
+    const cards: SlackCardUpdateArgs[] = [];
+    let gpuCalls = 0;
+    const handler = createMakePlanHandler({
+      pool, cfg, logger: makeTestLogger(), gemini: new StubGeminiClient(), jev,
+      mediaStore: new MemoryMediaStore(), runpod: new StubRunPodClient(), tailscale: new StubTailscaleOAuthClient(),
+      updateCard: async args => { cards.push(args); },
+      ensureGpuSessionFn: async () => {
+        gpuCalls++;
+        return { ok: true, created: true, alreadyActive: false,
+          session: { id: 'gpu-sess-1', status: 'starting', pod_id: 'pod-1', pod_name: 'fixture' } as GpuSessionRow,
+          message: 'Studio starting' };
+      },
+      now: () => new Date('2026-12-01T18:00:00Z'),
+    });
+    const paused = await handler(makeJobContext(pool, makeJobRow({payload:{brief:'rap vocal over bass house drop in 8A'}}))) as MakePlanResult;
+    assert.equal(paused.status, 'awaiting_confirm');
+    assert.equal(gpuCalls, 0);
+    const actionBlock = cards[0]!.blocks!.find(block => Array.isArray(block.elements));
+    const button = (actionBlock?.elements as Array<{action_id:string; value:string}> | undefined)
+      ?.find(element => element.action_id === 'make_override_jev_degraded');
+    assert.ok(button, 'outage card must expose the curator confirmation button');
+    const saved = state.planningSessions.get(paused.planning_session_id!)!;
+    const kept = (saved.context as {keptAssets:Array<{id:string}>}).keptAssets.map(asset => asset.id);
+    assert.deepEqual(kept, [
+      '30000001-0000-4000-8000-000000000001',
+      '30000001-0000-4000-8000-000000000002',
+      '30000001-0000-4000-8000-000000000003',
+    ]);
+    const confirmation = await handleButtonAction({actionId:'make_override_jev_degraded',
+      value:button.value, teamId:botCfg.SLACK_TEAM_ID,
+      userId:botCfg.SLACK_USER_BRYSON, channelId:botCfg.SLACK_CHANNEL_GEN},
+      {pool,config:botCfg,logger:makeTestLogger()});
+    assert.equal(confirmation.ok, true);
+    const resumeId = String(confirmation.data?.jobId);
+    const resume = state.jobs.get(resumeId)!;
+    assert.equal(resume.job_type, 'make_plan');
+    const jevCallsBeforeResume = jev.calls.length;
+    const completed = await handler(makeJobContext(pool, makeJobRow({id:resumeId,
+      actor_type:'curator',actor_id:botCfg.SLACK_USER_BRYSON,payload:resume.payload as Record<string, unknown>}))) as MakePlanResult;
+    assert.equal(completed.status, 'planned');
+    assert.equal(completed.jev_degraded, true);
+    assert.deepEqual(completed.plan!.assets.map(asset => asset.library_asset_id), kept);
+    assert.equal(jev.calls.length, jevCallsBeforeResume, 'resume must not require recovered reranker');
+    assert.equal(gpuCalls, 1);
+    assert.equal(state.generations.size, 1);
   });
 });

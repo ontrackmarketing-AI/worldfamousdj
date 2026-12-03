@@ -23,7 +23,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +72,83 @@ def normalize_window_bars(bpm: float, bars: int = 4) -> float:
     """
     effective_bpm = bpm / 2.0 if bpm >= 132.0 else bpm
     return bars * 4.0 * 60_000.0 / max(effective_bpm, 30.0)
+
+
+def measure_drop_boundaries(
+    segments: Sequence[Mapping[str, Any]], master: Path, bass: Path, drums: Path, bpm: float
+) -> list[SectionEnvelope]:
+    """Measure adjacent section windows from aligned PCM WAVs, not model labels alone."""
+    import numpy as np
+    from scipy.io import wavfile
+    from scipy.signal import butter, find_peaks, sosfilt
+
+    if not math.isfinite(bpm) or bpm <= 0:
+        raise ValueError("drop measurement requires a positive BPM")
+
+    def read(path: Path) -> tuple[int, Any]:
+        rate, samples = wavfile.read(path)
+        if samples.ndim == 1:
+            samples = samples[:, None]
+        if samples.ndim != 2 or not len(samples):
+            raise ValueError(f"invalid audio for drop measurement: {path}")
+        if np.issubdtype(samples.dtype, np.integer):
+            if samples.dtype == np.uint8:
+                samples = (samples.astype(np.float32) - 128.0) / 128.0
+            else:
+                samples = samples.astype(np.float32) / float(np.iinfo(samples.dtype).max)
+        else:
+            samples = samples.astype(np.float32)
+        if not np.isfinite(samples).all():
+            raise ValueError("non-finite audio in drop measurement")
+        return int(rate), samples
+
+    rate, mix = read(master)
+    bass_rate, bass_data = read(bass)
+    drum_rate, drum_data = read(drums)
+    if rate != bass_rate or rate != drum_rate or rate <= 300:
+        raise ValueError("drop measurement requires matching audio sample rates")
+    length = min(len(mix), len(bass_data), len(drum_data))
+    bass_mono = np.mean(bass_data[:length], axis=1)
+    drum_mono = np.mean(drum_data[:length], axis=1)
+    lowpass = butter(4, 120, fs=rate, output="sos")
+    sub = sosfilt(lowpass, bass_mono)
+    kick = sosfilt(lowpass, drum_mono)
+    frame = max(1, round(rate * 0.01))
+    frame_count = len(kick) // frame
+    if not frame_count:
+        return []
+    energy = np.sqrt(np.mean(kick[: frame_count * frame].reshape(-1, frame) ** 2, axis=1))
+    threshold = max(1e-5, float(np.percentile(energy, 90)) * 0.15)
+    peaks, _ = find_peaks(energy, height=threshold, prominence=threshold * 0.5, distance=15)
+    peak_samples = peaks * frame
+    window = round(normalize_window_bars(bpm) * rate / 1000)
+
+    def db(samples: Any) -> float:
+        rms = float(np.sqrt(np.mean(np.square(samples, dtype=np.float64))))
+        return 20 * math.log10(max(rms, 1e-6))
+
+    def density(start: int, end: int) -> float:
+        return float(np.count_nonzero((peak_samples >= start) & (peak_samples < end))) / ((end - start) / rate)
+
+    result = []
+    for previous, current in zip(segments, segments[1:], strict=False):
+        boundary = round(int(current["start_ms"]) * rate / 1000)
+        prev_start = max(0, round(int(previous["start_ms"]) * rate / 1000))
+        next_end = min(length, round(int(current["end_ms"]) * rate / 1000))
+        before_end = min(boundary, round(int(previous["end_ms"]) * rate / 1000), length)
+        before_start = max(prev_start, before_end - window)
+        after_end = min(next_end, boundary + window)
+        if before_end <= before_start or after_end <= boundary or boundary >= length:
+            continue
+        result.append(SectionEnvelope(
+            label=str(current["label"]), prev_label=str(previous["label"]),
+            start_ms=int(current["start_ms"]), end_ms=int(current["end_ms"]),
+            before_mix_rms_db=db(mix[before_start:before_end]), after_mix_rms_db=db(mix[boundary:after_end]),
+            before_bass_rms_db=db(bass_data[before_start:before_end]), after_bass_rms_db=db(bass_data[boundary:after_end]),
+            before_sub120_rms_db=db(sub[before_start:before_end]), after_sub120_rms_db=db(sub[boundary:after_end]),
+            before_kick_onset_density=density(before_start, before_end), after_kick_onset_density=density(boundary, after_end),
+        ))
+    return result
 
 
 def detect_drops(
@@ -427,30 +504,34 @@ class DeconstructStageRunner:
                 "segments": segments,
             }
 
-        out_json = out_dir / "allin1.json"
-        run_isolated_stage(
-            "allin1",
-            [
-                os.environ.get("WFDJ_ALLIN1_PYTHON", "/opt/wfdj/python311/venv/bin/python"),
-                "-c",
-                (
-                    "import allin1, allin1.models.loaders as loaders, json, sys; "
-                    "original = loaders.hf_hub_download; "
-                    "loaders.hf_hub_download = lambda *a, **kw: original(*a, revision=sys.argv[3], local_files_only=True, **kw); "
-                    "res = allin1.analyze(sys.argv[1], device='cpu'); "
-                    "json.dump({'bpm': float(res.bpm), "
-                    "'beats_ms': [int(round(t*1000)) for t in res.beats], "
-                    "'downbeats_ms': [int(round(t*1000)) for t in res.downbeats], "
-                    "'beat_positions': [int(p) for p in res.beat_positions], "
-                    "'segments': [{'label': s.label, 'start_ms': int(round(s.start*1000)), 'end_ms': int(round(s.end*1000))} for s in res.segments]}, "
-                    "open(sys.argv[2], 'w'))"
-                ),
-                str(wav_path),
-                str(out_json),
-                self.versions.get("ALLIN1_HF_REVISION", "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"),
-            ],
-            timeout_sec=240,
-        )
+        out_json = (out_dir / "allin1.json").resolve()
+        # allin1 writes ./demix and ./spec, so give every job its own writable
+        # scratch directory rather than the worker's read-only image cwd.
+        with tempfile.TemporaryDirectory(prefix="allin1-", dir=out_dir) as work_dir:
+            run_isolated_stage(
+                "allin1",
+                [
+                    os.environ.get("WFDJ_ALLIN1_PYTHON", "/opt/wfdj/python311/venv/bin/python"),
+                    "-c",
+                    (
+                        "import allin1, allin1.models.loaders as loaders, json, sys; "
+                        "original = loaders.hf_hub_download; "
+                        "loaders.hf_hub_download = lambda *a, **kw: original(*a, revision=sys.argv[3], local_files_only=True, **kw); "
+                        "res = allin1.analyze(sys.argv[1], device='cpu'); "
+                        "json.dump({'bpm': float(res.bpm), "
+                        "'beats_ms': [int(round(t*1000)) for t in res.beats], "
+                        "'downbeats_ms': [int(round(t*1000)) for t in res.downbeats], "
+                        "'beat_positions': [int(p) for p in res.beat_positions], "
+                        "'segments': [{'label': s.label, 'start_ms': int(round(s.start*1000)), 'end_ms': int(round(s.end*1000))} for s in res.segments]}, "
+                        "open(sys.argv[2], 'w'))"
+                    ),
+                    str(wav_path.resolve()),
+                    str(out_json),
+                    self.versions.get("ALLIN1_HF_REVISION", "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"),
+                ],
+                timeout_sec=240,
+                cwd=Path(work_dir),
+            )
         return json.loads(out_json.read_text(encoding="utf-8"))
 
     def detect_chords_btc(self, bass_wav: Path, other_wav: Path, out_dir: Path) -> list[dict[str, Any]]:
@@ -644,6 +725,7 @@ def run_deconstruct_job(
     media_rows: list[dict[str, Any]] = []
     stems_rows: list[dict[str, Any]] = []
     analysis_gaps: list[str] = []
+    drop_boundary_report: list[dict[str, Any]] = []
 
     def _upload_verified(key: str, uri: str, path: Path) -> tuple[str, int]:
         # A successful PUT alone does not prove that the complete object is readable.
@@ -716,8 +798,13 @@ def run_deconstruct_job(
                     "source": "allin1",
                 }
             )
-        # Build boundary descriptors if caller/stub provided measured envelopes
-        drop_candidates = list(struct_data.get("drop_boundaries", []))
+        if stage_runner.stub_mode:
+            drop_candidates = list(struct_data.get("drop_boundaries", []))
+            drop_boundary_report = drop_candidates
+        else:
+            measured = measure_drop_boundaries(raw_segments, master_wav, stem_paths["bass"], stem_paths["drums"], detected_bpm)
+            drop_candidates = measured
+            drop_boundary_report = [asdict(item) for item in measured]
         sections_out.extend(detect_drops(drop_candidates, bpm=detected_bpm, thresholds=drop_thresholds))
 
         # Step 6: Tempo sanity (2:1 alt_bpm)
@@ -923,6 +1010,7 @@ def run_deconstruct_job(
         "camelot": camelot,
         "key_confidence": key_confidence,
         "analysis_gaps": analysis_gaps,
+        "drop_boundaries": drop_boundary_report,
     }
     db.write_deconstruct_outputs(
         song_id=song_id,
