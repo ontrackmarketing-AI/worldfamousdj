@@ -3,7 +3,7 @@
 
 - **Topic ID:** `KB-11` (`NB-03 — Synthesis, Bass & Drum Sound Design`)
 - **ChatGPT Report:** `docs/knowledge-base/KB-11-bass-sound-design-encyclopedia.chatgpt.md` (`https://chatgpt.com/c/6b10b559-9f94-83e9-beea-4433a288ad84`)
-- **Gemini Report:** `docs/knowledge-base/KB-11-bass-sound-design-encyclopedia.gemini.md` *(queued for Gemini reset)*
+- **Gemini Report:** `docs/knowledge-base/KB-11-bass-sound-design-encyclopedia.gemini.md` (https://docs.google.com/document/d/1dO3MRX_o2li8j-VhK5Ojc8YTfJSI_IlzgS-jYsyPxyM/edit)
 
 ---
 
@@ -30,6 +30,46 @@
 
 ---
 
-## Gemini Deep Research Sources
+## Gemini Deep Research Sources (41)
 
-*(Queued for Gemini Deep Research reset.)*
+- [unknown\_url](http://docs.google.com/unknown_url)
+- [https\://monkaaudiolab.com/en/resources/db-peak-rms-lufs-true-peak-and-crest-factor-comparison-and-summary-table](https://monkaaudiolab.com/en/resources/db-peak-rms-lufs-true-peak-and-crest-factor-comparison-and-summary-table)
+- [https\://www\.researchgate.net/publication/374956941\_Revision\_of\_ISO\_226\_Normal\_Equal-Loudness-Level\_Contours\_from\_2003\_to\_2023\_edition\_the\_background\_and\_results](https://www.researchgate.net/publication/374956941_Revision_of_ISO_226_Normal_Equal-Loudness-Level_Contours_from_2003_to_2023_edition_the_background_and_results)
+- [https\://dael.euracoustics.org/confs/fa2023/data/articles/000585.pdf](https://dael.euracoustics.org/confs/fa2023/data/articles/000585.pdf)
+- [https\://www\.scribd.com/document/531454210/Equal-loudness-Contours-3](https://www.scribd.com/document/531454210/Equal-loudness-Contours-3)
+- [https\://web.eecs.umich.edu/\~fessler/course/100/misc/chowning-73-tso.pdf](https://web.eecs.umich.edu/~fessler/course/100/misc/chowning-73-tso.pdf)
+- [https\://yamahasynth.com/wp-content/uploads/images/fm\_synthesispaper-2.pdf](https://yamahasynth.com/wp-content/uploads/images/fm_synthesispaper-2.pdf)
+- [https\://hubertech.be/playground/2026-11-25-vowel-formants/](https://hubertech.be/playground/2026-11-25-vowel-formants/)
+- [https\://stardance.hackclub.com/projects/17830/devlogs/6927](https://stardance.hackclub.com/projects/17830/devlogs/6927)
+- [https\://www\.ranecommercial.com/legacy/pdf/ranenotes/Linkwitz\_Riley\_Crossovers\_Primer.pdf](https://www.ranecommercial.com/legacy/pdf/ranenotes/Linkwitz_Riley_Crossovers_Primer.pdf)
+- [https\://tantrumaudio.co.uk/learn/what-is-group-delay](https://tantrumaudio.co.uk/learn/what-is-group-delay)
+- [https\://www\.edmprod.com/ott-plugin/](https://www.edmprod.com/ott-plugin/)
+- [https\://github.com/Rui-727/OTT/blob/main/RESEARCH.md](https://github.com/Rui-727/OTT/blob/main/RESEARCH.md)
+- [https\://www\.kvraudio.com/forum/viewtopic.php?t=499108](https://www.kvraudio.com/forum/viewtopic.php?t=499108)
+- [https\://www\.masteringthemix.com/pages/mixing-with-levels](https://www.masteringthemix.com/pages/mixing-with-levels)
+- [https\://magicmaster.pro/blog/edm-mastering-guide](https://magicmaster.pro/blog/edm-mastering-guide)
+- [https\://webstore.ansi.org/standards/iso/iso2262023](https://webstore.ansi.org/standards/iso/iso2262023)
+- [https\://en.wikipedia.org/wiki/Equal-loudness\_contour](https://en.wikipedia.org/wiki/Equal-loudness_contour)
+- [https\://aaltodoc.aalto.fi/bitstreams/37b47c0a-6e21-42e4-9371-09badec63c69/download](https://aaltodoc.aalto.fi/bitstreams/37b47c0a-6e21-42e4-9371-09badec63c69/download)
+- [https\://cycling74.com/forums/equal-loudness-curves-implementation](https://cycling74.com/forums/equal-loudness-curves-implementation)
+- [https\://giovannicordova.com/blog/low-volume-mixing-iso-226-2023-equal-loudness-compensation](https://giovannicordova.com/blog/low-volume-mixing-iso-226-2023-equal-loudness-compensation)
+- [https\://williamssoundstudio.com/tools/iso-226-equal-loudness-calculator-fletcher-munson.php](https://williamssoundstudio.com/tools/iso-226-equal-loudness-calculator-fletcher-munson.php)
+- [https\://www\.neuralframes.com/tools/key-bpm-finder](https://www.neuralframes.com/tools/key-bpm-finder)
+- [https\://www\.echotonemusic.net/subwoofer](https://www.echotonemusic.net/subwoofer)
+- [https\://en.wikipedia.org/wiki/Subwoofer](https://en.wikipedia.org/wiki/Subwoofer)
+- [https\://acson.com/pdf/catalogos/ev\_prosound\_speaker\_and\_electronics\_fullcatalog\_lr-spread(1).pdf](https://acson.com/pdf/catalogos/ev_prosound_speaker_and_electronics_fullcatalog_lr-spread\(1\)
+- [https\://www\.waves.com/sub-bass-mixing-tips-from-the-pros](https://www.waves.com/sub-bass-mixing-tips-from-the-pros)
+- [https\://electronics.alibaba.com/buyingguides/admark-subwoofer-guide-how-to-choose-the-right-model](https://electronics.alibaba.com/buyingguides/admark-subwoofer-guide-how-to-choose-the-right-model)
+- [https\://studylib.net/doc/18419749/convention-program---audio-engineering-society](https://studylib.net/doc/18419749/convention-program---audio-engineering-society)
+- [https\://www\.audeobox.com/learn/ableton/how-to-master-in-ableton/](https://www.audeobox.com/learn/ableton/how-to-master-in-ableton/)
+- [https\://en.wikipedia.org/wiki/Linkwitz%E2%80%93Riley\_filter](https://en.wikipedia.org/wiki/Linkwitz%E2%80%93Riley_filter)
+- [https\://www\.linkwitzlab.com/crossovers.htm](https://www.linkwitzlab.com/crossovers.htm)
+- [https\://trueaudio.com/st\_lrxo1.htm](https://trueaudio.com/st_lrxo1.htm)
+- [https\://tantrumaudio.co.uk/learn/why-linear-phase-correction-costs-latency](https://tantrumaudio.co.uk/learn/why-linear-phase-correction-costs-latency)
+- [https\://www\.researchgate.net/publication/2488601\_Classification\_of\_Peterson\_Barney's\_vowels\_using\_Weka](https://www.researchgate.net/publication/2488601_Classification_of_Peterson_Barney's_vowels_using_Weka)
+- [https\://phasorium.com/learn/dsp/speech-model/](https://phasorium.com/learn/dsp/speech-model/)
+- [https\://www\.scribd.com/document/550220548/Peterson-Barney-1952-Control](https://www.scribd.com/document/550220548/Peterson-Barney-1952-Control)
+- [https\://www\.sfu.ca/sonic-studio-webdav/handbook/Formant.html](https://www.sfu.ca/sonic-studio-webdav/handbook/Formant.html)
+- [https\://www\.researchgate.net/publication/291691466\_Acoustics\_of\_the\_Vowel\_-\_Preliminaries](https://www.researchgate.net/publication/291691466_Acoustics_of_the_Vowel_-_Preliminaries)
+- [https\://pdxscholar.library.pdx.edu/cgi/viewcontent.cgi?article=3576\&context=open\_access\_etds](https://pdxscholar.library.pdx.edu/cgi/viewcontent.cgi?article=3576&context=open_access_etds)
+- [https\://www\.researchgate.net/publication/234034614\_Reduced-complexity\_modeling\_of\_high-ordernonlinear\_audio\_systems\_using\_swept-sineand\_principal\_component\_analysis](https://www.researchgate.net/publication/234034614_Reduced-complexity_modeling_of_high-ordernonlinear_audio_systems_using_swept-sineand_principal_component_analysis)
