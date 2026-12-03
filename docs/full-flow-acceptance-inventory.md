@@ -1,0 +1,69 @@
+# Full-flow acceptance inventory — December 3
+
+Baseline examined: `260cedf5679c4b60bf3983ea15fc75199436727e`. This is an operator inventory, not a production sign-off. Record for every run: release SHA and image digest, UTC time, operator, environment, command/action, expected and actual result, redacted evidence location, relevant object/job/session IDs, and cost. Status defaults to **awaiting production evidence** unless linked evidence proves otherwise. Do not put secrets or signed URLs in evidence. Do not mutate production, spend, post, rotate credentials or perform disruptive drills without the specific authorization applicable to that action.
+
+## Existing evidence and first gate
+
+The previous source-linked evidence is in `docs/remaining-work-sprints.md` Current evidence. The queued compatibility job `92df1cd6-a5a9-473c-9e35-8e2e7fe830a5` points at song `003505db-8c41-47c2-96fb-268da60fd646`, an approximately five-second master with no recorded source. Preserve it. It does not satisfy the full-track fixture gate. Obtain a full-length bass source master, ownership/licence and allowed processing record, reference material, and owned material with attestation from Bryson; retain hashes, duration, source, rights scope and custodian. Never infer clearance from possession. Independently judge actual indexed eligible asset IDs against 20 briefs (five each L1–L4), including a marked cross-modal subset, before collecting query embeddings. No real E9 or new provider spend is authorized by this inventory.
+
+`tests/rag/eval-real.ts` accepts `E9_DATABASE_URL`, `E9_DATASET`, `E9_QUERY_VECTORS`; it rejects the checked-in synthetic datasets, validates actual eligible UUIDs, runs retrieval with and without audio, and prints recall. Run `npx tsx tests/rag/eval-real.ts` only with independently authored labels and real precomputed vectors. Capture per-lane and total recall >= 0.70, and separately compare cross-modal recall and overall recall with/without audio (A-05 requires no overall regression and improvement on the cross-modal subset). The runner's exit status alone does not prove that ablation condition or that either vector leg independently returned results; retain those separate queries/results. `tests/rag/D2-FIXTURE.md` documents synthetic fixture limitations.
+
+Local component check on this baseline: `node --import tsx --test tests/packaging/packaging-and-stats.test.ts tests/learning/learning-and-backup.test.ts tests/rag/rag-and-plan.test.ts tests/learning/grade-outcome.test.ts` passed 66 tests on Windows after `npm ci`. It uses stubs and is not production evidence.
+
+## Original wave inventory
+
+Each row is owned by the named operator; execute exact full requirements in `docs/impl-plan.md` section 4, record the above evidence and use the indicated action as the minimum assertion.
+
+| Wave | Command or operator action; expected assertion | Environment / owner |
+| --- | --- | --- |
+| 0 | `npm run typecheck`, `npm test`, pod `pytest` and CI; all pass, hygiene and banned-tool audit clean | Clean checkout / Control + Studio + Data |
+| 0.5 | Run each spike below and record pass or explicitly activated fallback; five submissions | Provider/human / owners below |
+| 1 | `npm run db:migrate` on isolated PG16, repeat checksum verification and role/RLS tests; 0013–0018 and prior migrations match; production read-only verification | Disposable DB then production read-only / Data |
+| 2 | Control-plane CP1–CP8, CP10–CP11, reboot, AC2, TS1–TS8, authorization and rollback; expected denials and recovery | Isolated host then authorized ops / Control |
+| 3 | Playlist → grade → library → hydration → text search; accept queues no GPU work | Production with approved source / Control |
+| 4 | RP1–RP6/RP8–RP9 and all ten billing proofs below; session IDs and zero orphan billing | Stub first; authorized isolated live / Control |
+| 5 | RP7, DAW1–DAW9, UID isolation, F-016, DAW7 and full-track deconstruction <=3 min | Qualified live GPU / Studio |
+| 6 | E1–E9, independent vector legs and A-05; GP1–GP6 and workflows A/B/C with actual artifacts | Actual indexed corpus and live GPU / Data + Studio |
+| 7 | Hold/release, real encode, post registration, API/OCR, 72h score and strike governor | Controlled fixtures, then authorized post / Control + Data |
+| 8 | Learning, dataset, scoreboard, restore, rotation, alerts and all twelve rows below | Isolated fixtures then production evidence / Data + Control + Bryson |
+
+## M0 spikes
+
+| Spike / owner | Action and pass assertion; evidence / environment |
+| --- | --- |
+| SP-TIKTOK / Bryson | Submit five 62–90s edits, capture submit→live lag, test three sound-volume levels and Display API; verify sound-page association, unmuted clips and counts. Authorized account/post; retain timestamps and IDs. |
+| SP-R2 / Control | Presigned 300 MB PUT/GET from host and pod under 15s, private bucket denied and no standing pod keys; retain hashes and timings. |
+| SP-RUNPOD / Control | Verify scoped create/tag/list/terminate/404, self-termination and Tailscale; record payload and no orphan billing in approved isolated session. |
+| SP-JEV / Data | Gateway score/noul/choice schema valid <2s or record approved RRF + curator fallback; authorized provider test. |
+| SP-QWEN / Studio | Approved GPU benchmark >=128-token decode >=100 tokens/s, 50 calls no parser errors, cold boot <=300s, concurrent deconstruct fit; record fallback or accepted deviation. |
+| SP-REAPER / Studio + Bryson | Licence review, 50 dialog-free renders, banned-tool stripping, actual plugin/preset loading and three-premaster ear sign-off; retain version, results and human sign-off. |
+| SP-OPS / Control + Bryson | SoundCloud playlist access, Gemini data terms, pgvector iterative scan + 1,000-job concurrency, headless 1Password rendering; capture each result or fallback. |
+
+## Twelve production checks
+
+Use §15.2 for the complete assertions. The actions below identify the route and minimum evidence; a local pass does not close a production row.
+
+| Category / owner | Action and expected evidence |
+| --- | --- |
+| Schema & CI / Data | Read checksum ledger and seven-day restore setting; link green CI including F-016 and DAW7. |
+| Roles / Data | Run AC7, AC11–AC14 in isolated migrated DB and verify production grants/policies read-only; record each denial. |
+| Access / Control + Studio | AC2/TS2/TS8 and crew restrictions; test identities and paths, show denied access. |
+| Authorization / Control | Third user and collaborator attempt every restricted command/button; record denials. |
+| Progression / Control + Studio | Source→card→grade→library→search→hydration→five downloaded stems, grid, sections/drop, confident key and audio-ready slices. Correlate IDs and digests; acceptance requires the cleared full track. |
+| Plan / Data | Empty brief causes no GPU spend; Jev outage/curator resume; independent text/audio results and E9 >=0.70. |
+| Create / Studio | GP1–6 and workflows A/B/C; both masters, critic, QA, clip provenance, rights and throughput evidence. |
+| Package / Control + Data | Hold has no file; live release gives playable preview and signed links; captions/alignment, actual post, API/OCR snapshots and 72h score. |
+| Billing safety / Control | Ten named demonstrations in §15.2 with session IDs and alerts; live disruptive tests require specific authority. |
+| Learning / Data | Same generation grade and 72h outcomes, six independent Proof Law failures, confidence watermark, decay, checksummed private export and Sunday scoreboard. |
+| Operations / Control | Authorized rollback, encrypted backup restore, rotation/re-encryption, low-disk stop and each alert. |
+| Legal controls / Data + Control | Two simulated removals pause delivery, denylist blocks planning, Gear 1 cannot attach to sound. |
+
+## Restore and observation procedure
+
+The earlier downloaded 6,264,536-byte encrypted backup matched its registered digest; only a separate synthetic age/PG round trip was restored. For the actual drill, obtain access to the private age identity through the designated break-glass owner and create a disposable isolated target with no production connection as restore destination. Verify source object digest; decrypt to a protected temporary location; inspect `pg_restore --list`; restore using `pg_restore` against the isolated target only. Compare each of six append-only table counts and deterministic checksums with a snapshot taken at backup time (or a documented consistent comparable source); capture identifiers, timestamps and mismatches, then dispose of the isolated target and protected plaintext according to operator policy. Do not claim equality to a later changing live database. Verify 35 daily/12 monthly retention separately with a read-only inventory. No private key was available or used in this pass.
+
+For a qualifying authorized post, record post ID, generation ID, Official Sound ID and actual posted UTC time T. Schedule and collect genuine snapshots no earlier than T+24h, T+72h, T+7d; correlate source, event time and score to that same post. Run controlled-clock fixture checks separately; they validate scheduling logic and cannot replace elapsed observations. Record any missed window and actual collection time, not a fabricated timestamp. Verify prior posts only if their provenance matches the qualifying workflow.
+
+## Procedural test fixture
+
+`python scripts/fixtures/generate-bass.py <empty-output-directory>` creates original synthetic 64-second mono 22.05 kHz PCM at 126 BPM with isolated drums, bass and lead, a designed bass entry at 32 seconds, and a SHA-256 manifest. It refuses to overwrite component files. Media must stay outside Git. On this baseline, the generated mix SHA-256 was `0ee0b171ef0c4fc2f7d8ba3322a60401ad8c0dfa1e4ba5679e317c60125df786`; `ffprobe` reported 64.000000 seconds and FFmpeg decoded it without errors. This is a procedural test source, not a producer-attested production master, reference, independent judgment set, or evidence that the actual deconstruction pipeline detects the drop.
