@@ -1,0 +1,35 @@
+name: Studio image diagnostic
+on:
+  push:
+    branches: [mvp/dec3-image-probe]
+permissions:
+  contents: read
+jobs:
+  linux-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Identify source and check Linux builder
+        run: |
+          git rev-parse HEAD^
+          git diff --exit-code HEAD^ HEAD -- pod
+          df -h / /var/lib/docker
+          docker version
+          docker buildx ls
+          printf 'FROM scratch\nLABEL com.wfdj.diagnostic=builder-health\n' | docker build --progress=plain -t wfdj-builder-health -
+      - name: Build and run offline image preflight
+        env:
+          GHCR_OWNER: ontrackmarketing-ai
+          BUILDKIT_PROGRESS: plain
+        run: |
+          export GIT_SHA="$(git rev-parse HEAD^)"
+          bash pod/build.sh --no-push
+      - name: Record image metadata and disk
+        if: always()
+        run: |
+          sha="$(git rev-parse HEAD^)"
+          docker image inspect "ghcr.io/ontrackmarketing-ai/wfdj-pro6000-qwen-dsh:${sha}" --format '{{.Id}} {{.RepoDigests}} {{.Size}}' || true
+          df -h / /var/lib/docker
