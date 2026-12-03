@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   linux-build:
-    if: ${{ !contains(github.event.head_commit.message, '[layer-only]') && !contains(github.event.head_commit.message, '[plugins-only]') && !contains(github.event.head_commit.message, '[mir-only]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[layer-only]') && !contains(github.event.head_commit.message, '[plugins-only]') && !contains(github.event.head_commit.message, '[mir-only]') && !contains(github.event.head_commit.message, '[layers-skip]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
