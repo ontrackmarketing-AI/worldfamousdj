@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Offline checks required before the image can be published or used for a trial.
+set -euo pipefail
+
+source /opt/studio/versions.lock
+failed=0
+missing() {
+  echo "Preflight failed: $*" >&2
+  failed=1
+}
+
+for binary in /opt/REAPER/reaper /usr/local/bin/wfdj-dsh /usr/local/bin/wfdj-master-reaper runpodctl tailscale tailscaled ffmpeg ffprobe; do
+  command -v "${binary}" >/dev/null || missing "missing executable ${binary}"
+done
+
+ffmpeg_release="$(ffmpeg -version 2>/dev/null | sed -nE '1s/^ffmpeg version ([0-9]+)\..*/\1/p' || true)"
+if [[ ! "${ffmpeg_release}" =~ ^[0-9]+$ ]] || (( ffmpeg_release < ${FFMPEG_MIN_VERSION%%.*} )); then
+  missing "FFmpeg ${FFMPEG_MIN_VERSION} or later is required"
+fi
+
+for plugin in SurgeXT Vital sfizz lsp-plugins AirwindowsConsolidated; do
+  binary="$(find "/usr/local/lib/vst3/${plugin}.vst3" -type f -name '*.so' -print -quit 2>/dev/null || true)"
+  [[ -n "${binary}" && -s "${binary}" ]] || missing "missing VST3 binary for ${plugin}"
+done
+
+python - <<'PY' || missing 'Python image dependencies are incomplete'
+from importlib.metadata import PackageNotFoundError, version
+
+packages = ('vllm', 'transformers', 'matchering', 'audio-separator', 'demucs', 'allin1', 'whisperx')
+missing = []
+for package in packages:
+    try:
+        print(f'{package} {version(package)}')
+    except PackageNotFoundError:
+        missing.append(package)
+if missing:
+    raise SystemExit('Missing packages: ' + ', '.join(missing))
+PY
+
+exit "${failed}"

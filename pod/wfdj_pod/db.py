@@ -59,6 +59,7 @@ class PodDatabase(Protocol):
         session_id: str,
         lease_ttl_sec: int,
         allow_deconstruct: bool = True,
+        allow_make: bool = True,
     ) -> dict[str, Any] | None: ...
     def mark_job_running(
         self,
@@ -248,8 +249,11 @@ class PostgresPodDatabase:
         session_id: str,
         lease_ttl_sec: int,
         allow_deconstruct: bool = True,
+        allow_make: bool = True,
     ) -> dict[str, Any] | None:
-        job_types = ("music_make", "deconstruct_track") if allow_deconstruct else ("music_make",)
+        job_types = [kind for kind, allowed in (("music_make", allow_make), ("deconstruct_track", allow_deconstruct)) if allowed]
+        if not job_types:
+            return None
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -281,7 +285,7 @@ class PostgresPodDatabase:
                     RETURNING j.id::text, j.job_type, j.payload, j.attempts, j.max_attempts,
                               j.priority, j.actor_type::text, j.actor_id
                     """,
-                    (list(job_types), worker_id, lease_ttl_sec, session_id),
+                    (job_types, worker_id, lease_ttl_sec, session_id),
                 )
                 job = cur.fetchone()
                 if job is not None:
@@ -976,6 +980,7 @@ class PostgresPodDatabase:
                            bpm = COALESCE(%s, bpm),
                            camelot = COALESCE(%s, camelot),
                            bars = COALESCE(%s, bars),
+                           duration_ms = COALESCE(%s, duration_ms),
                            drop_start_ms = COALESCE(%s, drop_start_ms),
                            qa_report = COALESCE(%s::jsonb, qa_report),
                            render_attempts = COALESCE(%s, render_attempts),
@@ -995,6 +1000,7 @@ class PostgresPodDatabase:
                         fields.get("bpm"),
                         fields.get("camelot"),
                         fields.get("bars"),
+                        fields.get("duration_ms"),
                         fields.get("drop_start_ms"),
                         json.dumps(fields["qa_report"]) if "qa_report" in fields and fields["qa_report"] is not None else None,
                         fields.get("render_attempts"),
@@ -1073,8 +1079,9 @@ class InMemoryPodDatabase:
         session_id: str,
         lease_ttl_sec: int,
         allow_deconstruct: bool = True,
+        allow_make: bool = True,
     ) -> dict[str, Any] | None:
-        allowed = {"music_make", "deconstruct_track"} if allow_deconstruct else {"music_make"}
+        allowed = {kind for kind, enabled in (("music_make", allow_make), ("deconstruct_track", allow_deconstruct)) if enabled}
         candidates = [
             j
             for j in self.jobs.values()

@@ -80,6 +80,7 @@ chmod 0600 /run/wfdj/guard.env
 cat <<EOF > /run/wfdj-studio/vllm.env
 VLLM_API_KEY=${VLLM_API_KEY:-}
 QWEN_MODEL=${QWEN_MODEL:-Qwen/Qwen3.8-27B-FP8}
+QWEN_MODEL_REVISION=${QWEN_MODEL_REVISION:-c3a462cc3d38cf351f3b26cbd763469eeb74ef81}
 QWEN_MAX_MODEL_LEN=${QWEN_MAX_MODEL_LEN:-262144}
 QWEN_GPU_MEMORY_UTILIZATION=${QWEN_GPU_MEMORY_UTILIZATION:-0.80}
 QWEN_MTP_TOKENS=${QWEN_MTP_TOKENS:-3}
@@ -217,8 +218,10 @@ fi
 # Working dir permissions
 chown -R studio:studio /workspace/cache /workspace/hf 2>/dev/null || true
 chmod 0755 /workspace/studio /workspace/studio/logs "/workspace/studio/logs/${SESSION_ID}"
-chown root:wfdjsvc /workspace/studio/projects /workspace/studio/renders /workspace/studio/scratch
-chmod 0775 /workspace/studio/projects /workspace/studio/renders /workspace/studio/scratch
+chown root:wfdjsvc /workspace/studio/projects /workspace/studio/scratch
+chmod 0775 /workspace/studio/projects /workspace/studio/scratch
+chown root:wfdj-render /workspace/studio/renders
+chmod 2770 /workspace/studio/renders
 
 # Lock /studio/scratch/bridge strictly to wfdjsvc:reaperd (0770) — studio CANNOT read it (§4.4)
 chown -R wfdjsvc:reaperd /workspace/studio/scratch/bridge

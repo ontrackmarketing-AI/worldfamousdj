@@ -203,6 +203,28 @@ local function vol_to_db(vol)
   return 20.0 * math.log(vol, 10)
 end
 
+local function describe_items(filter)
+  local items = {}
+  for i = 0, reaper.CountMediaItems(0) - 1 do
+    local it = reaper.GetMediaItem(0, i)
+    local tr = reaper.GetMediaItem_Track(it)
+    local _, name = reaper.GetTrackName(tr)
+    if not filter or filter == name then
+      local _, asset_id = reaper.GetSetMediaItemInfo_String(it, "P_EXT:wfdj_asset_id", "", false)
+      items[#items + 1] = {
+        index = i,
+        track = name,
+        pos_sec = reaper.GetMediaItemInfo_Value(it, "D_POSITION"),
+        len_sec = reaper.GetMediaItemInfo_Value(it, "D_LENGTH"),
+        muted = reaper.GetMediaItemInfo_Value(it, "B_MUTE") == 1
+          or reaper.GetMediaTrackInfo_Value(tr, "B_MUTE") == 1,
+        asset_id = asset_id ~= "" and asset_id or nil,
+      }
+    end
+  end
+  return items
+end
+
 local function load_vst3_preset(tr, fx_idx, plugin, preset_path)
   -- First try native REAPER preset name / .RPL lookup
   if reaper.TrackFX_SetPreset(tr, fx_idx, preset_path) then
@@ -273,6 +295,7 @@ function DISPATCH.project_describe()
     bpm = reaper.Master_GetTempo(),
     render_tailflag = reaper.GetSetProjectInfo(0, "RENDER_TAILFLAG", 0, false),
     tracks = tracks,
+    items = describe_items(),
   }
 end
 
@@ -283,13 +306,19 @@ function DISPATCH.project_open_template(args)
   end
   if not tpl:match("%.rpp$") then tpl = tpl .. ".rpp" end
   local full_path = TEMPLATES_DIR .. "/" .. tpl
-  reaper.Main_openProject("noprompt:" .. full_path)
+  reaper.Main_openProject("noprompt:template:" .. full_path)
   reaper.GetSetProjectInfo(0, "RENDER_TAILFLAG", 0, true)
   return { template = tpl, bpm = reaper.Master_GetTempo() }
 end
 
-function DISPATCH.project_save()
-  reaper.Main_SaveProject(0, false)
+function DISPATCH.project_save(args)
+  if args.path then
+    reaper.Main_SaveProjectEx(0, args.path, 8)
+  else
+    local _, current_path = reaper.EnumProjects(-1)
+    if not current_path or current_path == "" then error("save requires a generation project path") end
+    reaper.Main_SaveProject(0, false)
+  end
   local _, proj_path = reaper.EnumProjects(-1)
   return { saved = true, project_path = proj_path or "" }
 end
@@ -416,35 +445,30 @@ function DISPATCH.track_freeze(args)
 end
 
 function DISPATCH.item_list(args)
-  local items = {}
-  local filter = args.track
-  for i = 0, reaper.CountMediaItems(0) - 1 do
-    local it = reaper.GetMediaItem(0, i)
-    local tr = reaper.GetMediaItem_Track(it)
-    local _, tname = reaper.GetTrackName(tr)
-    if not filter or filter == tname then
-      items[#items + 1] = {
-        index = i,
-        track = tname,
-        pos_sec = reaper.GetMediaItemInfo_Value(it, "D_POSITION"),
-        len_sec = reaper.GetMediaItemInfo_Value(it, "D_LENGTH"),
-        muted = reaper.GetMediaItemInfo_Value(it, "B_MUTE") == 1,
-      }
-    end
-  end
-  return { items = items }
+  return { items = describe_items(args.track) }
 end
 
 function DISPATCH.item_place_resolved(args)
   local tr = find_track_by_name(tostring(args.track or ""))
   if not tr then error("track not found") end
   local pos = bar_to_time(tonumber(args.bar) or 1)
+  local existing = {}
+  for i = 0, reaper.CountTrackMediaItems(tr) - 1 do
+    existing[reaper.GetTrackMediaItem(tr, i)] = true
+  end
   reaper.SetOnlyTrackSelected(tr)
   reaper.SetEditCurPos(pos, false, false)
   reaper.InsertMedia(tostring(args.resolved_path), 0)
-  local count = reaper.CountTrackMediaItems(tr)
-  local it = reaper.GetTrackMediaItem(tr, count - 1)
-  if it and args.pitch and tonumber(args.pitch) ~= 0 then
+  local it
+  for i = 0, reaper.CountTrackMediaItems(tr) - 1 do
+    local candidate = reaper.GetTrackMediaItem(tr, i)
+    if not existing[candidate] then
+      it = candidate
+      reaper.GetSetMediaItemInfo_String(it, "P_EXT:wfdj_asset_id", args.asset_id, true)
+    end
+  end
+  if not it then error("asset import did not produce a media item") end
+  if args.pitch and tonumber(args.pitch) ~= 0 then
     local take = reaper.GetActiveTake(it)
     if take then
       reaper.SetMediaItemTakeInfo_Value(take, "D_PITCH", tonumber(args.pitch))
@@ -696,12 +720,17 @@ local function configure_and_render(args, stems_mode)
   reaper.GetSetProjectInfo(0, "RENDER_STARTPOS", start_sec, true)
   reaper.GetSetProjectInfo(0, "RENDER_ENDPOS", end_sec, true)
   reaper.GetSetProjectInfo(0, "RENDER_SRATE", 44100, true)
-  reaper.GetSetProjectInfo(0, "RENDER_SETTINGS", stems_mode and 3 or 0, true)
+  reaper.GetSetProjectInfo(0, "RENDER_SETTINGS", stems_mode and 2 or 0, true)
   if args.output_dir then
     reaper.GetSetProjectInfo_String(0, "RENDER_FILE", tostring(args.output_dir), true)
   end
-  if args.output_pattern then
-    reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", tostring(args.output_pattern), true)
+  local pattern = tostring(args.output_pattern or (stems_mode and "stem" or "premaster"))
+  reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", stems_mode and (pattern .. "_$track") or pattern, true)
+  if stems_mode then
+    for i = 0, reaper.CountTracks(0) - 1 do
+      local tr = reaper.GetTrack(0, i)
+      reaper.SetTrackSelected(tr, reaper.CountTrackMediaItems(tr) > 0 and reaper.GetMediaTrackInfo_Value(tr, "B_MUTE") ~= 1)
+    end
   end
   reaper.Main_OnCommand(41824, 0) -- File: Render project, using the most recent render settings
   return {

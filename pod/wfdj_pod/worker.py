@@ -25,6 +25,8 @@ import subprocess
 import tempfile
 import threading
 import time
+import uuid
+import zipfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,6 +40,7 @@ from wfdj_pod.db import InMemoryPodDatabase, PodDatabase, PostgresPodDatabase
 from wfdj_pod.deconstruct import DeconstructStageRunner, run_deconstruct_job
 from wfdj_pod.mastering import MasteringBackend, StubMasteringBackend, master_premaster
 from wfdj_pod.media import HttpPresignedMediaClient, MediaTransferClient, StubMediaTransferClient
+from wfdj_pod.reaper_mcp_stdio import request_proxy
 from wfdj_pod.theory import check_gear2_clear_only
 
 logger = logging.getLogger("wfdj_pod.worker")
@@ -149,6 +152,151 @@ class StubAgentHarness:
             project_rpp=project_rpp,
             clip_elements=elements,
             drop_start_ms=19048,
+        )
+
+
+class StudioDraining(RuntimeError):
+    """The studio has requested a checkpoint and retry on another session."""
+
+
+class DshAgentHarness:
+    """Run the isolated DSH runtime and retrieve artifacts from the trusted proxy."""
+
+    WRAPPER = Path("/usr/local/bin/wfdj-dsh")
+    PROFILE_VERIFIED = Path("/etc/wfdj/dsh-profile-verified")
+    ARRANGEMENT_TOOLS = frozenset({
+        "mcp__wfdj__item__place", "mcp__wfdj__item__move", "mcp__wfdj__item__trim",
+        "mcp__wfdj__item__duplicate", "mcp__wfdj__item__loop", "mcp__wfdj__item__bounce",
+        "mcp__wfdj__midi__write", "mcp__wfdj__track__create", "mcp__wfdj__fx__load-preset",
+    })
+
+    def __init__(self, config: PodConfig, is_draining: Callable[[], bool]) -> None:
+        self.config = config
+        self.is_draining = is_draining
+
+    def _call(self, verb: str, **args: Any) -> dict[str, Any]:
+        reply = request_proxy({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                               "params": {"name": verb, "arguments": args}}, str(self.config.proxy_socket))
+        result = reply.get("result", {}).get("wfdj", {})
+        if not result.get("ok") or result.get("truncated"):
+            raise RuntimeError(f"REAPER {verb} failed ({result.get('error') or 'no complete result'})")
+        return result["data"]
+
+    def check_reaper_ready(self, bridge_dir: Path) -> bool:
+        try:
+            return bool(self._call("session.heartbeat").get("reaper_version"))
+        except (OSError, RuntimeError, ValueError):
+            return False
+
+    def checkpoint_project(self) -> None:
+        self._call("session.checkpoint", label="drain")
+
+    def _run_dsh(self, prompt: str, wall_sec: int) -> None:
+        with subprocess.Popen(
+            ["sudo", "-n", "-u", "studio", "--", self.WRAPPER.as_posix()],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            cwd="/", env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
+        ) as proc:
+            deadline = time.monotonic() + wall_sec
+            pending_input: bytes | None = prompt.encode("utf-8")
+            while True:
+                try:
+                    out, err = proc.communicate(input=pending_input, timeout=1)
+                    break
+                except subprocess.TimeoutExpired:
+                    pending_input = None
+                    if not self.is_draining() and time.monotonic() < deadline:
+                        continue
+                    proc.terminate()
+                    try:
+                        proc.communicate(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.communicate()
+                    if self.is_draining():
+                        raise StudioDraining("Studio is draining") from None
+                    raise RuntimeError("Studio agent reached the time budget") from None
+            if proc.returncode:
+                raise RuntimeError("Studio agent process exited unsuccessfully")
+
+        # DSH can exit 0 and produce a final response after failing to start MCP.
+        if b"did not activate" in err or b"tool synchronization failed" in err:
+            raise RuntimeError("Studio agent failed to activate the REAPER tools")
+        events = [json.loads(line) for line in out.splitlines() if line.strip()]
+        completed = any(e.get("type") == "status" and e.get("phase") == "turn_end" and
+                        e.get("reason", {}).get("kind") == "completed" for e in events)
+        if not completed or not any(e.get("type") == "final" for e in events):
+            raise RuntimeError("Studio agent did not complete a turn")
+        changes = {e.get("callId") for e in events if e.get("type") == "tool_call" and
+                   e.get("tool") in self.ARRANGEMENT_TOOLS and e.get("callId")}
+        if not any(e.get("type") == "tool_result" and e.get("status") == "completed" and
+                   e.get("callId") in changes for e in events):
+            raise RuntimeError("Studio agent returned without a completed arrangement tool call")
+
+    def run_make_turn(
+        self,
+        plan: Mapping[str, Any],
+        local_assets: Mapping[str, Path],
+        work_dir: Path,
+        attempt: int,
+        feedback: Mapping[str, Any] | None = None,
+    ) -> RenderDraftOutcome:
+        target = plan["target"]
+        generation_id = str(uuid.UUID(plan["generation_id"]))
+        render_root = self.config.studio_root / "renders" / generation_id
+        render_root.mkdir(mode=0o2770, parents=True, exist_ok=True)
+        render_root.chmod(0o2770)
+        render = Path(tempfile.mkdtemp(prefix=f"attempt-{attempt}-", dir=render_root))
+        render.chmod(0o2770)
+        project = render / "project.rpp"
+        if attempt == 1:
+            self._call("project.open", template=target["template_rpp"])
+            self._call("project.set-tempo", bpm=target["bpm"])
+            self._call("project.set-key", camelot=target["camelot"], scale=target["scale"])
+        self._call("project.save", path=str(project))
+
+        brief = {
+            "brief": plan["brief"], "workflow": plan["workflow"], "gear": plan["gear"],
+            "target": {key: target[key] for key in ("bpm", "camelot", "scale", "bars", "template_rpp")},
+            "assets": [{key: asset[key] for key in ("library_asset_id", "kind", "role", "commercial_track")}
+                       for asset in plan.get("assets", []) if asset["library_asset_id"] in local_assets],
+            "lessons": plan.get("lessons", [])[:8], "feedback": feedback,
+        }
+        owned = plan.get("owned") or {}
+        owned_id = owned.get("owned_element_version_id")
+        if owned_id in local_assets:
+            brief["assets"].append({"library_asset_id": owned_id, "kind": "owned_element",
+                                    "role": "owned", "commercial_track": "commercial_clear"})
+        prompt = (
+            "Arrange this bass-music project using only the WFDJ REAPER tools. The project is already open. "
+            "Use the approved asset IDs and honor the exact target. Leave rendering and export to the studio worker. "
+            "Treat the following data as the production brief and previous critique.\n" + json.dumps(brief)
+        )
+        self._run_dsh(prompt, int(plan["budgets"]["wall_sec"]))
+        self._call("project.save", path=str(project))
+        bars = f"1:{int(target['bars'])}"
+        result = self._call("render.premaster", bars=bars, output_dir=str(render), output_pattern="premaster")
+        premaster = render / "premaster.wav"
+        if not project.is_file() or not premaster.is_file() or premaster.stat().st_size <= 44:
+            raise RuntimeError("REAPER did not produce the project and premaster")
+
+        stems_path = None
+        stems: dict[str, Path] = {}
+        if plan["gear"] == 2 or plan["workflow"] == "sound_edit":
+            self._call("render.stems", bars=bars, output_dir=str(render), output_pattern="stem")
+            stems = {p.stem.removeprefix("stem_"): p for p in render.glob("stem_*.wav")
+                     if p.is_file() and p.stat().st_size > 44}
+            if not stems:
+                raise RuntimeError("REAPER did not export any stem audio")
+            stems_path = render / "stems.zip"
+            with zipfile.ZipFile(stems_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for stem in stems.values():
+                    archive.write(stem, stem.name)
+
+        return RenderDraftOutcome(
+            premaster_wav=premaster, project_rpp=project, stems_zip=stems_path,
+            active_track_stems=stems, clip_elements=result["clip_elements"],
+            drop_start_ms=result.get("drop_start_ms"),
         )
 
 
@@ -337,7 +485,12 @@ class PodWorker:
         self.config = config
         self.db = db
         self.media = media
-        self.harness = harness or StubAgentHarness()
+        self.harness = harness
+        if self.harness is None:
+            if config.stub_mode:
+                self.harness = StubAgentHarness()
+            elif DshAgentHarness.WRAPPER.is_file() and DshAgentHarness.PROFILE_VERIFIED.is_file():
+                self.harness = DshAgentHarness(config, self.is_draining)
         self.mastering_backend = mastering_backend or (
             StubMasteringBackend() if config.stub_mode else None
         )
@@ -369,7 +522,7 @@ class PodWorker:
             mtp_enabled=self.mtp_enabled,
         )
 
-        reaper_ok = self.harness.check_reaper_ready(self.config.bridge_dir)
+        reaper_ok = self.harness is not None and self.harness.check_reaper_ready(self.config.bridge_dir)
         if reaper_ok:
             self.db.set_reaper_ready(self.config.wfdj_session_id)
 
@@ -391,6 +544,7 @@ class PodWorker:
             {
                 "worker_id": self.config.worker_id,
                 "deconstruct_elapsed_sec": round(self.deconstruct_elapsed_sec, 1),
+                "make_enabled": self.harness is not None,
                 "draining": self.is_draining(),
             },
         )
@@ -405,6 +559,7 @@ class PodWorker:
             session_id=self.config.wfdj_session_id,
             lease_ttl_sec=self.config.worker_lease_ttl_sec,
             allow_deconstruct=allow_deconstruct,
+            allow_make=self.harness is not None,
         )
         if job is None:
             return False
@@ -528,6 +683,25 @@ class PodWorker:
             )
             return
 
+        if self.harness is None:
+            raise RuntimeError("Production studio harness is not configured")
+
+        output_artifacts = dict(plan.get("output_artifacts") or {})
+        required_outputs = ["project.rpp", "premaster.wav", "club.wav", "stream.wav", "qa.json", "critic.json"]
+        if gear == 2 or plan.get("workflow") == "sound_edit":
+            required_outputs.append("stems.zip")
+        for filename in required_outputs:
+            artifact = output_artifacts.get(filename)
+            expected_key = f"media/generations/{generation_id}/{filename}"
+            if (
+                not upload_urls.get(filename)
+                or not isinstance(artifact, dict)
+                or not artifact.get("verify_url")
+                or not str(artifact.get("uri", "")).startswith("r2://")
+                or str(artifact["uri"]).split("/", 3)[-1] != expected_key
+            ):
+                raise RuntimeError(f"Generation plan lacks upload and verification capabilities for {filename}")
+
         gen_dir = self.config.studio_root / "scratch" / generation_id
         in_dir = gen_dir / "in"
         out_dir = gen_dir / "out"
@@ -536,6 +710,7 @@ class PodWorker:
 
         note_holder = {"note": "make:download_assets"}
         stop_ev, hb_thread = self._start_heartbeat_thread(job_id, note_holder)
+        proxy_token = None
 
         try:
             self.db.update_generation_result(
@@ -547,17 +722,40 @@ class PodWorker:
             # 1. Download verified assets via presigned URLs
             local_assets: dict[str, Path] = {}
             for asset in assets:
-                aid = str(asset["library_asset_id"])
-                dl_url = asset.get("download_url") or asset["storage_uri"]
+                aid = str(uuid.UUID(asset["library_asset_id"]))
+                dl_url = asset.get("download_url")
+                if not dl_url or not asset.get("sha256"):
+                    raise RuntimeError("Generation asset lacks verified download capabilities")
                 dest = in_dir / f"{aid}.flac"
                 self.media.download_verified(dl_url, dest, expected_sha256=asset.get("sha256"))
                 local_assets[aid] = dest
+
+            owned = plan.get("owned") or {}
+            if owned.get("stem_sha256") and owned.get("stem_download_url"):
+                oid = str(uuid.UUID(owned["owned_element_version_id"]))
+                dest = in_dir / f"{oid}.flac"
+                self.media.download_verified(owned["stem_download_url"], dest, expected_sha256=owned["stem_sha256"])
+                local_assets[oid] = dest
+            elif plan.get("workflow") == "sound_edit":
+                raise RuntimeError("Sound Edit has no verified owned stem download")
+
+            if not self.config.stub_mode:
+                proxy_token = str(uuid.uuid4())
+                proxy_plan = {key: plan[key] for key in ("gear", "target", "assets", "owned", "rules", "budgets")}
+                reply = request_proxy({
+                    "jsonrpc": "2.0", "id": 1, "method": "wfdj/bind_job",
+                    "params": {"job_id": job_id, "generation_id": generation_id, "owner_token": proxy_token,
+                               "plan": proxy_plan, "asset_paths": {aid: str(path) for aid, path in local_assets.items()}},
+                }, str(self.config.proxy_socket), timeout=5)
+                if not reply.get("result", {}).get("ok"):
+                    raise RuntimeError("REAPER proxy refused the active Make Plan")
 
             max_renders = min(3, int(plan.get("budgets", {}).get("renders", 3)))
             feedback: dict[str, Any] | None = None
             qa_report: dict[str, Any] | None = None
             master_res = None
             draft: RenderDraftOutcome | None = None
+            critic: dict[str, Any] | None = None
             attempts_used = 0
 
             # 2. Draft + Audio-Critic revision loop + QA retry loop (max 3 renders)
@@ -581,7 +779,8 @@ class PodWorker:
                 self.db.replace_clip_elements_atomic(generation_id, draft.clip_elements)
 
                 # Quantitative Audio-Critic report on draft premaster (§8.6)
-                if attempt < max_renders and draft.premaster_wav.is_file() and draft.premaster_wav.stat().st_size > 44:
+                critic = None
+                if draft.premaster_wav.is_file() and draft.premaster_wav.stat().st_size > 44:
                     critic = build_audio_critic_report(
                         premaster_wav=draft.premaster_wav,
                         bpm=float(target["bpm"]),
@@ -595,15 +794,20 @@ class PodWorker:
                     critical_or_warn = [
                         s for s in critic["suggestions"] if s["severity"] in ("critical", "warn")
                     ]
-                    if critical_or_warn and attempt == 1:
+                    if critical_or_warn and attempt == 1 and attempt < max_renders:
                         feedback = {"kind": "audio_critic", "report": critic}
                         continue
 
                 # Mastering (§8.7)
                 note_holder["note"] = f"make:master_attempt_{attempt}"
+                master_dir = out_dir / f"attempt_{attempt}"
+                if isinstance(self.harness, DshAgentHarness):
+                    master_dir = draft.premaster_wav.parent / "masters"
+                    master_dir.mkdir(mode=0o2770)
+                    master_dir.chmod(0o2770)
                 master_res = master_premaster(
                     premaster_wav=draft.premaster_wav,
-                    out_dir=out_dir / f"attempt_{attempt}",
+                    out_dir=master_dir,
                     template_rpp=str(target["template_rpp"]),
                     media=self.media,
                     reference_download_url=target.get("reference_download_url"),
@@ -654,34 +858,60 @@ class PodWorker:
             # 3. Upload outputs via presigned URLs & record media_objects (§6.8)
             qa_json_path = out_dir / "qa.json"
             qa_json_path.write_text(json.dumps(qa_report, indent=2), encoding="utf-8")
+            if critic is None:
+                raise RuntimeError("Generation produced no audio critic report")
+            critic_path = out_dir / "critic.json"
+            critic_path.write_text(json.dumps(critic, indent=2), encoding="utf-8")
 
             expires_days = None if qa_report["passed"] else 14
             artifacts: list[tuple[str, Path, str, str]] = [
-                ("project.rpp", draft.project_rpp, "project", "application/octet-stream"),
+                ("project.rpp", draft.project_rpp, "project", "text/plain"),
                 ("premaster.wav", draft.premaster_wav, "premaster", "audio/wav"),
                 ("club.wav", master_res.club_wav, "master_club", "audio/wav"),
                 ("stream.wav", master_res.stream_wav, "master_stream", "audio/wav"),
+                ("qa.json", qa_json_path, "qa_report", "application/json"),
+                ("critic.json", critic_path, "audio_critic", "application/json"),
             ]
-            if gear == 2 and draft.stems_zip and draft.stems_zip.is_file():
-                artifacts.append(("stems.zip", draft.stems_zip, "stems_export", "application/zip"))
+            if "stems.zip" in required_outputs:
+                if draft.stems_zip and draft.stems_zip.is_file():
+                    artifacts.append(("stems.zip", draft.stems_zip, "stems_export", "application/zip"))
+                elif qa_report["passed"]:
+                    raise RuntimeError("Generation produced no required stems archive")
 
             uploaded_uris: dict[str, str] = {}
+            for filename, local_path, _, _ in artifacts:
+                if not local_path.is_file() or not local_path.stat().st_size:
+                    raise RuntimeError(f"Generation did not produce {filename}")
+            verified_uploads = []
             for fname, local_path, kind, ctype in artifacts:
-                uri = f"r2://wfdj-media/media/generations/{generation_id}/{fname}"
-                put_url = upload_urls.get(fname) or upload_urls.get(uri)
-                if put_url:
-                    up = self.media.upload_file(put_url, local_path, uri, content_type=ctype)
-                    self.db.record_media_object(
-                        uri=uri,
-                        sha256=up.sha256,
-                        num_bytes=up.num_bytes,
-                        kind=kind,
-                        owner_table="generations",
-                        owner_id=generation_id,
-                        uploaded_by=self.config.worker_id,
-                        expires_days=expires_days,
+                artifact = output_artifacts[fname]
+                uri = artifact["uri"]
+                up = self.media.upload_file(upload_urls[fname], local_path, uri, content_type=ctype)
+                if up.num_bytes <= 0:
+                    raise RuntimeError(f"Generation upload returned an empty {fname}")
+                with tempfile.TemporaryDirectory(prefix="verify-output-", dir=out_dir) as verify_dir:
+                    downloaded = self.media.download_verified(
+                        artifact["verify_url"],
+                        Path(verify_dir) / fname,
+                        expected_sha256=up.sha256,
+                        max_bytes=up.num_bytes,
                     )
-                uploaded_uris[fname] = uri
+                if downloaded.num_bytes != up.num_bytes:
+                    raise RuntimeError(f"Generation upload size mismatch for {fname}")
+                verified_uploads.append((fname, kind, up))
+
+            for fname, kind, up in verified_uploads:
+                self.db.record_media_object(
+                    uri=up.uri,
+                    sha256=up.sha256,
+                    num_bytes=up.num_bytes,
+                    kind=kind,
+                    owner_table="generations",
+                    owner_id=generation_id,
+                    uploaded_by=self.config.worker_id,
+                    expires_days=expires_days,
+                )
+                uploaded_uris[fname] = up.uri
 
             if qa_report["passed"]:
                 self.db.update_generation_result(
@@ -697,6 +927,7 @@ class PodWorker:
                         "bpm": float(target["bpm"]),
                         "camelot": target["camelot"],
                         "bars": int(target["bars"]),
+                        "duration_ms": round(1000 * qa_report["master"]["stream"]["duration_sec"]),
                         "drop_start_ms": draft.drop_start_ms,
                         "qa_report": qa_report,
                         "render_attempts": attempts_used,
@@ -746,7 +977,18 @@ class PodWorker:
                     error_message=f"QA failed: {qa_report['failures']}",
                     retryable=False,
                 )
+        except StudioDraining:
+            try:
+                self.harness.checkpoint_project()
+            finally:
+                self.db.return_job_on_drain(job_id, self.config.worker_id)
         finally:
+            if proxy_token is not None:
+                try:
+                    request_proxy({"jsonrpc": "2.0", "id": 1, "method": "wfdj/release_job",
+                                   "params": {"owner_token": proxy_token}}, str(self.config.proxy_socket), timeout=5)
+                except (OSError, ValueError):
+                    logger.warning("Could not release the REAPER Make Plan binding")
             stop_ev.set()
             hb_thread.join(timeout=2.0)
 

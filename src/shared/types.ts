@@ -440,6 +440,8 @@ export type MediaObjectKind =
   | 'master_club'
   | 'master_stream'
   | 'stems_export'
+  | 'qa_report'
+  | 'audio_critic'
   | 'video'
   | 'broll'
   | 'screenshot'
@@ -488,6 +490,7 @@ export interface MakePlanOwned {
   stem_uri: string | null;
   midi_uri: string | null;
   stem_download_url?: string;
+  stem_sha256?: string | null;
   midi_download_url?: string;
   patch_spec: Record<string, unknown>;
   official_sound_id: string | null;
@@ -545,6 +548,7 @@ export interface MakePlan {
     wall_sec: number;
   };
   upload_urls?: Record<string, string>;
+  output_artifacts?: Record<string, { uri: string; verify_url: string }>;
 }
 
 export interface QaMasterMetrics {

@@ -78,8 +78,8 @@ def resolve_club_lufs_target(
 class ProductionMasteringBackend:
     """Real Matchering 2.x + REAPER offline Master_Finalize.rpp renderer."""
 
-    def __init__(self, reaper_bin: str = "/opt/REAPER/reaper") -> None:
-        self._reaper_bin = reaper_bin
+    def __init__(self, renderer: str = "/usr/local/bin/wfdj-master-reaper") -> None:
+        self._renderer = renderer
 
     def tone_match(self, premaster_wav: Path, reference_wav: Path, out_wav: Path) -> Path:
         import matchering as mg
@@ -109,39 +109,47 @@ class ProductionMasteringBackend:
         master_template_rpp: Path,
     ) -> Path:
         """Render Master_Finalize.rpp offline with RENDER_TAILFLAG=0 and RENDER_NORMALIZE LUFS-I."""
+        from wfdj_pod.audio_qa import read_wav
+
         out_wav.parent.mkdir(parents=True, exist_ok=True)
         if not master_template_rpp.is_file():
             raise FileNotFoundError(f"Master template not found: {master_template_rpp}")
 
         work_rpp = out_wav.with_suffix(".finalize.rpp")
         rpp_text = master_template_rpp.read_text(encoding="utf-8")
-
-        # Substitute input file, output target, RENDER_TAILFLAG=0, clipper bypass, and LUFS target
-        rpp_text = rpp_text.replace("{{WFDJ_PREMASTER_WAV}}", str(input_wav))
-        rpp_text = rpp_text.replace("{{WFDJ_OUTPUT_WAV}}", str(out_wav))
-        rpp_text = rpp_text.replace("{{WFDJ_TARGET_LUFS}}", f"{target_lufs:.2f}")
-        rpp_text = rpp_text.replace("{{WFDJ_TRUE_PEAK_DBTP}}", f"{true_peak_dbtp:.2f}")
-        rpp_text = rpp_text.replace("{{WFDJ_CLIPPER_BYPASS}}", "0" if enable_soft_clipper else "1")
-        if "RENDER_TAILFLAG" not in rpp_text:
-            rpp_text = rpp_text.replace("<REAPER_PROJECT", "<REAPER_PROJECT\n  RENDER_TAILFLAG 0", 1)
+        out_wav = out_wav.resolve()
+        source = str(input_wav.resolve())
+        for value in (source, str(out_wav.parent), out_wav.stem):
+            if any(char in value for char in ('"', "\r", "\n")):
+                raise ValueError("Unsafe mastering project path")
+        substitutions = {
+            "WFDJ_PREMASTER_WAV": source,
+            "WFDJ_PREMASTER_DURATION": f"{read_wav(input_wav).duration_sec:.9f}",
+            "WFDJ_OUTPUT_DIR": str(out_wav.parent),
+            "WFDJ_OUTPUT_NAME": out_wav.stem,
+            "WFDJ_TARGET_LUFS": f"{target_lufs:.2f}",
+            "WFDJ_TRUE_PEAK_DBTP": f"{true_peak_dbtp:.2f}",
+            "WFDJ_CLIPPER_BYPASS": "0" if enable_soft_clipper else "1",
+        }
+        for key, value in substitutions.items():
+            marker = "{{" + key + "}}"
+            if marker not in rpp_text:
+                raise ValueError(f"Mastering template has no {key} field")
+            rpp_text = rpp_text.replace(marker, value)
         work_rpp.write_text(rpp_text, encoding="utf-8")
 
         proc = subprocess.run(
-            [
-                self._reaper_bin,
-                "-nosplash",
-                "-ignoreerrors",
-                "-renderproject",
-                str(work_rpp),
-            ],
+            ["sudo", "-n", "-u", "reaperd", "--", self._renderer],
+            input=str(work_rpp.resolve()) + "\n",
             capture_output=True,
             text=True,
             timeout=180,
             check=False,
+            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
         )
-        if proc.returncode != 0 or not out_wav.is_file():
+        if proc.returncode != 0 or not out_wav.is_file() or out_wav.stat().st_size <= 44:
             raise RuntimeError(
-                f"REAPER Master_Finalize failed (exit {proc.returncode}): {proc.stderr.strip()[-400:]}"
+                f"REAPER Master_Finalize did not produce audio (exit {proc.returncode})"
             )
         return out_wav
 

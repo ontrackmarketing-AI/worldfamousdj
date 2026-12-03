@@ -31,6 +31,7 @@ import os
 import re
 import socket
 import socketserver
+import struct
 import sys
 import threading
 import time
@@ -188,6 +189,7 @@ ALLOWED_TEMPLATES: frozenset[str] = frozenset(
 
 MAX_EXTRA_TRACKS = 8
 MAX_TOOL_RESULT_CHARS = 8000  # ~2,000 tokens head+tail truncation threshold (§7.4)
+MAX_REQUEST_BYTES = 1024 * 1024
 
 # ---------------------------------------------------------------------------
 # Strict realpath + O_NOFOLLOW Path Jail (§4.5)
@@ -803,6 +805,7 @@ class ActiveJobContext:
     asset_local_paths: dict[str, str] = field(default_factory=dict)
     budgets: JobBudgetTracker = field(default_factory=JobBudgetTracker)
     clip_elements_sink: Callable[[str, list[dict[str, Any]]], None] | None = None
+    owner_token: str | None = None
 
 
 class ProxyEngine:
@@ -815,6 +818,7 @@ class ProxyEngine:
         path_jail: PathJail | None = None,
         gate_store: ToolGateStore | None = None,
         active_job: ActiveJobContext | None = None,
+        require_active_job: bool = False,
         pending_timeout_sec: float = 30.0,
         asked_timeout_sec: float = 600.0,
         gate_poll_interval_sec: float = 0.5,
@@ -823,6 +827,7 @@ class ProxyEngine:
         self.path_jail = path_jail if path_jail is not None else PathJail()
         self.gate_store = gate_store if gate_store is not None else StubToolGateStore(mode="deny")
         self.active_job = active_job
+        self.require_active_job = require_active_job
         self.pending_timeout_sec = pending_timeout_sec
         self.asked_timeout_sec = asked_timeout_sec
         self.gate_poll_interval_sec = gate_poll_interval_sec
@@ -1075,6 +1080,8 @@ class ProxyEngine:
             )
 
         local_path = self.active_job.asset_local_paths.get(asset_id)
+        if local_path is None and self.require_active_job:
+            return None, self._err("asset_unavailable", 1, verb="item.place", hint="The pod did not verify a local asset file.")
         if local_path is None:
             local_path = str(self.path_jail.studio_root / "scratch" / self.active_job.job_id / f"{asset_id}.flac")
 
@@ -1097,50 +1104,72 @@ class ProxyEngine:
         """Atomically derive `clip_elements` rows + `solo_owned_ms` from final project state."""
         bpm = float(project_state.get("bpm", 126.0))
         ms_per_bar = 4.0 * 60_000.0 / bpm
-        items = project_state.get("items", [])
+        items = project_state.get("items") or []
+        plan = self.active_job.make_plan if self.active_job else {}
+        by_id = {str(a["library_asset_id"]): a for a in plan.get("assets", [])}
+        owned = plan.get("owned") or {}
+        owned_id = owned.get("owned_element_version_id")
         rows: list[dict[str, Any]] = []
         solo_owned_ms = 0
         drop_start_ms: int | None = None
 
-        borrowed_spans: list[tuple[float, float]] = []
-        for it in items:
-            if it.get("muted"):
-                continue
-            tname = str(it.get("track", ""))
-            if tname in {"Lead_Vocal_Stem", "Borrowed_Full"}:
-                s = float(it.get("bar_start", 1.0))
-                borrowed_spans.append((s, s + float(it.get("bars", 1.0))))
+        def bounds(item: dict[str, Any]) -> tuple[int, int]:
+            if "pos_sec" in item and "len_sec" in item:
+                start = float(item["pos_sec"]) * 1000
+                end = start + float(item["len_sec"]) * 1000
+            else:
+                start = (float(item.get("bar_start", 1.0)) - 1.0) * ms_per_bar
+                end = start + float(item.get("bars", 1.0)) * ms_per_bar
+            return round(start), round(end)
 
+        borrowed_spans = sorted(bounds(item) for item in items if not item.get("muted") and (
+            item.get("track") in {"Lead_Vocal_Stem", "Borrowed_Full"}
+            or by_id.get(item.get("asset_id"), {}).get("role") == "borrowed"
+        ))
         for it in items:
             if it.get("muted"):
                 continue
             asset_id = it.get("asset_id")
             if not asset_id:
                 continue
-            s_bar = float(it.get("bar_start", 1.0))
-            bars = float(it.get("bars", 1.0))
-            e_bar = s_bar + bars
-            start_ms = int(round((s_bar - 1.0) * ms_per_bar))
-            end_ms = int(round((e_bar - 1.0) * ms_per_bar))
-            role = str(it.get("asset_role") or "borrowed")
+            asset = by_id.get(asset_id)
+            is_owned = bool(owned_id and owned_id == asset_id)
+            if self.require_active_job and not asset and not is_owned:
+                raise BridgeExecutionError("Rendered asset is absent from the bound Make Plan")
+            start_ms, end_ms = bounds(it)
+            if is_owned:
+                role = "owned"
+                commercial_track = "commercial_clear"
+            elif asset:
+                role = str(asset.get("role") or "borrowed")
+                commercial_track = asset.get("commercial_track", "research_only")
+            else:
+                role = str(it.get("asset_role") or "borrowed")
+                commercial_track = it.get("commercial_track", "research_only")
             item_solo_ms = 0
             if role == "owned":
-                # Compute bars where no borrowed vocal/full-mix item overlaps
-                covered = 0.0
+                covered = 0
+                last_end = start_ms
                 for bs, be in borrowed_spans:
-                    ov = max(0.0, min(e_bar, be) - max(s_bar, bs))
-                    covered += ov
-                solo_bars = max(0.0, bars - covered)
-                item_solo_ms = int(round(solo_bars * ms_per_bar))
+                    overlap_start = max(last_end, bs, start_ms)
+                    overlap_end = min(end_ms, be)
+                    if overlap_end > overlap_start:
+                        covered += overlap_end - overlap_start
+                        last_end = overlap_end
+                item_solo_ms = max(0, end_ms - start_ms - covered)
                 solo_owned_ms = max(solo_owned_ms, item_solo_ms)
-            if str(it.get("asset_kind")) == "drop" and drop_start_ms is None:
-                drop_start_ms = start_ms
+            if (asset or {}).get("kind", it.get("asset_kind")) == "drop":
+                drop_start_ms = start_ms if drop_start_ms is None else min(drop_start_ms, start_ms)
             rows.append(
                 {
                     "asset_id": asset_id,
+                    "library_asset_id": asset_id if asset else None,
+                    "owned_element_version_id": asset_id if is_owned else None,
+                    "song_id": asset.get("song_id") if asset else None,
                     "role": role,
                     "track": it.get("track"),
-                    "commercial_track": it.get("commercial_track", "commercial_clear"),
+                    "track_name": it.get("track"),
+                    "commercial_track": commercial_track,
                     "start_ms": start_ms,
                     "end_ms": end_ms,
                     "solo_owned_ms": item_solo_ms,
@@ -1151,7 +1180,7 @@ class ProxyEngine:
         if drop_start_ms is None:
             for it in items:
                 if it.get("track") == "Sub_Bass" and not it.get("muted"):
-                    drop_start_ms = int(round((float(it.get("bar_start", 11.0)) - 1.0) * ms_per_bar))
+                    drop_start_ms = bounds(it)[0]
                     break
 
         return {
@@ -1185,6 +1214,11 @@ class ProxyEngine:
                     verb=verb,
                     hint=f"Verb '{verb}' is not in the fixed 52-verb WFDJ allowlist.",
                 )
+            if self.require_active_job and verb != "session.heartbeat":
+                if self.active_job is None:
+                    return self._err("no_active_job", 1, verb=verb, hint="Wait for the pod worker to bind a Make Plan.")
+                if self.active_job.budgets.elapsed_sec() > self.active_job.budgets.max_wall_sec:
+                    return self._err("budget_time", 1, verb=verb, hint="The Make Plan authorization expired.")
 
             # 2. Check per-job budgets (except session.heartbeat / session.checkpoint)
             if self.active_job is not None and verb not in {"session.heartbeat", "session.checkpoint"}:
@@ -1194,19 +1228,23 @@ class ProxyEngine:
                     return self._err(code, 1, verb=verb, detail={"reason": msg}, hint="Job budget exhausted.")
 
             # 3. Validate any path-bearing arguments through strict PathJail
-            path_err = self._validate_verb_paths(verb, args)
+            dispatch_args = dict(args)
+            if self.require_active_job and self.active_job and verb in {"render.premaster", "render.stems", "render.overwrite"}:
+                dispatch_args.setdefault("output_dir", str(self.path_jail.studio_root / "renders" / self.active_job.generation_id))
+                pattern = dispatch_args.get("output_pattern")
+                if pattern is not None and not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", str(pattern)):
+                    return self._err("path_jail_denied", 1, verb=verb, hint="Use a plain render name without path components.")
+            path_err = self._validate_verb_paths(verb, dispatch_args)
             if path_err is not None:
                 return path_err
 
             # 4. Gated verbs (§4.5, §8.4)
             if spec.gated:
-                gate_err = self._run_gate(verb, args)
+                gate_err = self._run_gate(verb, dispatch_args)
                 if gate_err is not None:
                     return gate_err
 
             # 5. Verb-specific pre-flight guards
-            dispatch_args = dict(args)
-
             if verb == "project.open":
                 tpl = str(args.get("template") or "")
                 if not tpl.endswith(".rpp"):
@@ -1387,7 +1425,14 @@ class ProxyEngine:
 
         for raw_p, mode in path_checks:
             try:
-                self.path_jail.validate(raw_p, mode=mode)
+                path = self.path_jail.validate(raw_p, mode=mode)
+                if self.require_active_job and self.active_job is not None:
+                    root = self.path_jail.studio_root
+                    paths = [root / section / self.active_job.generation_id for section in ("scratch", "renders", "projects")]
+                    if mode == "read":
+                        paths.extend(root / section for section in ("samples", "templates", "references", "manuals"))
+                    if not any(path.is_relative_to(scope) for scope in paths):
+                        raise PathJailError("Path is outside the active generation workspace")
             except PathJailError as exc:
                 return self._err(
                     "path_jail_denied",
@@ -1513,6 +1558,53 @@ class ProxyEngine:
             "error": {"code": -32601, "message": f"Unknown MCP method: {method}"},
         }
 
+    def handle_job_control(self, payload: dict[str, Any], trusted_peer: bool) -> dict[str, Any]:
+        response = {"jsonrpc": "2.0", "id": payload.get("id")}
+        if not trusted_peer:
+            return {**response, "error": {"code": -32601, "message": "Unknown MCP method"}}
+
+        with self._lock:
+            try:
+                params = payload["params"]
+                token = str(uuid.UUID(params["owner_token"]))
+                if payload["method"] == "wfdj/release_job":
+                    if self.active_job is not None and self.active_job.owner_token == token:
+                        self.active_job = None
+                        self._rendered_outputs.clear()
+                    return {**response, "result": {"ok": True}}
+                if self.active_job is not None and self.active_job.budgets.elapsed_sec() <= self.active_job.budgets.max_wall_sec:
+                    return {**response, "error": {"code": -32001, "message": "A Make Plan is already bound"}}
+
+                job_id = str(uuid.UUID(params["job_id"]))
+                generation_id = str(uuid.UUID(params["generation_id"]))
+                plan = params["plan"]
+                if plan["gear"] not in (1, 2) or not isinstance(plan["target"], dict):
+                    raise ValueError("Invalid plan")
+                allowed_assets = {str(uuid.UUID(asset["library_asset_id"])) for asset in plan.get("assets", [])}
+                if plan.get("owned"):
+                    allowed_assets.add(str(uuid.UUID(plan["owned"]["owned_element_version_id"])))
+                in_dir = self.path_jail.studio_root / "scratch" / generation_id / "in"
+                verified_paths = {}
+                for asset, raw_path in params["asset_paths"].items():
+                    path = self.path_jail.validate(raw_path, mode="read")
+                    if asset not in allowed_assets or not path.is_relative_to(in_dir) or not path.is_file():
+                        raise ValueError("Invalid plan asset path")
+                    verified_paths[asset] = str(path)
+
+                budgets = JobBudgetTracker()
+                ceilings = plan["budgets"]
+                for name in ("turns", "tool_calls", "renders", "wall_sec"):
+                    limit = int(ceilings[name])
+                    attr = f"max_{name}"
+                    if not 0 < limit <= getattr(budgets, attr):
+                        raise ValueError("Invalid job budget")
+                    setattr(budgets, attr, limit)
+                self.active_job = ActiveJobContext(job_id, generation_id, plan, verified_paths, budgets, owner_token=token)
+                self._rendered_outputs.clear()
+                return {**response, "result": {"ok": True}}
+            except (TypeError, ValueError, AttributeError, KeyError, PathJailError):
+                return {**response, "error": {"code": -32602, "message": "Invalid trusted job context"}}
+
 
 # ---------------------------------------------------------------------------
 # Socket Server (Unix `/run/wfdj-proxy/mcp.sock` on POSIX + TCP fallback on Windows)
@@ -1522,7 +1614,9 @@ class ProxyEngine:
 def _make_handler(engine: ProxyEngine) -> type[socketserver.StreamRequestHandler]:
     class _ProxyRequestHandler(socketserver.StreamRequestHandler):
         def handle(self) -> None:
-            for raw_line in self.rfile:
+            while raw_line := self.rfile.readline(MAX_REQUEST_BYTES + 1):
+                if len(raw_line) > MAX_REQUEST_BYTES or not raw_line.endswith(b"\n"):
+                    return
                 line = raw_line.decode("utf-8", errors="replace").strip()
                 if not line:
                     continue
@@ -1532,11 +1626,24 @@ def _make_handler(engine: ProxyEngine) -> type[socketserver.StreamRequestHandler
                     resp = engine._err("invalid_args", 2, hint="Malformed JSON payload.")
                 else:
                     if isinstance(msg, dict) and msg.get("jsonrpc") == "2.0":
-                        resp = engine.handle_jsonrpc(msg)
+                        if msg.get("method") in ("wfdj/bind_job", "wfdj/release_job"):
+                            resp = engine.handle_job_control(msg, self._is_service_peer())
+                        else:
+                            resp = engine.handle_jsonrpc(msg)
                     else:
                         resp = engine.handle_request(msg)
                 self.wfile.write((json.dumps(resp, separators=(",", ":")) + "\n").encode("utf-8"))
                 self.wfile.flush()
+
+        def _is_service_peer(self) -> bool:
+            if self.request.family != getattr(socket, "AF_UNIX", None) or not hasattr(socket, "SO_PEERCRED"):
+                return False
+            try:
+                creds = self.request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+                _, uid, _ = struct.unpack("3i", creds)
+                return uid == os.getuid()
+            except OSError:
+                return False
 
     return _ProxyRequestHandler
 
@@ -1646,6 +1753,7 @@ def main(argv: list[str] | None = None) -> int:
         adapter=ReaperMCPAdapter(backend=backend),
         path_jail=PathJail(args.studio_root),
         gate_store=gate_store,
+        require_active_job=os.environ.get("WFDJ_STUB") != "1",
     )
     server = create_proxy_server(engine, args.socket)
     try:

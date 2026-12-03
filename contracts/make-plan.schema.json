@@ -232,6 +232,10 @@
               "type": ["string", "null"],
               "format": "uri"
             },
+            "stem_sha256": {
+              "type": ["string", "null"],
+              "pattern": "^[a-fA-F0-9]{64}$"
+            },
             "midi_uri": {
               "type": ["string", "null"]
             },
@@ -387,6 +391,18 @@
           "type": "integer",
           "minimum": 60,
           "maximum": 2400
+        }
+      }
+    },
+    "output_artifacts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["uri", "verify_url"],
+        "additionalProperties": false,
+        "properties": {
+          "uri": { "type": "string", "pattern": "^r2://" },
+          "verify_url": { "type": "string", "format": "uri" }
         }
       }
     },

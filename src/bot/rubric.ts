@@ -9,6 +9,7 @@
  */
 
 import { z } from 'zod';
+import { computeGradeReward, upsertDecisionOutcome } from '../learning/experiments.js';
 import {
   enqueueJob,
   type AcceptReject,
@@ -338,6 +339,7 @@ interface SongLockRow {
 interface GenerationLockRow {
   id: string;
   status: GenerationStatus;
+  planning_session_id: string | null;
 }
 
 interface LatestDecisionRow {
@@ -645,7 +647,7 @@ export async function applyTwoPartnerGrade(
 
   // --- Generation grading path (§3.4, §5.8, §6.8) ---
   const lockRes = await client.query<GenerationLockRow>(
-    `SELECT id, status
+    `SELECT id, status, planning_session_id
        FROM generations
       WHERE id = $1
       FOR UPDATE`,
@@ -690,7 +692,7 @@ export async function applyTwoPartnerGrade(
         AND target_id = $1
         AND actor_type IN ('curator', 'collaborator')
         AND decision IN ('accept', 'reject')
-      ORDER BY actor_type, created_at DESC`,
+      ORDER BY actor_type, created_at DESC, id DESC`,
     [params.targetId],
   );
 
@@ -718,6 +720,50 @@ export async function applyTwoPartnerGrade(
       throw new Error(
         `Cannot reverse generation '${params.targetId}' from approved to rejected: a post already references it`,
       );
+    }
+  }
+
+  // Match the plan used by post scoring, without attributing a shared-session
+  // plan to the wrong generation. Legacy session-only plans require a unique
+  // generation and a unique unlinked plan in that session.
+  const planRes = await client.query<{ id: string }>(
+    `SELECT dl.id FROM decision_log dl
+      WHERE dl.decision_type = 'plan'
+        AND (dl.generation_id = $1 OR (
+          dl.generation_id IS NULL AND $2::uuid IS NOT NULL
+          AND dl.planning_session_id = $2::uuid
+          AND (SELECT count(*) FROM generations g WHERE g.planning_session_id = $2::uuid) = 1
+          AND (SELECT count(*) FROM decision_log d WHERE d.decision_type = 'plan'
+               AND d.generation_id IS NULL AND d.planning_session_id = $2::uuid) = 1
+        ))
+      ORDER BY (dl.generation_id = $1) DESC NULLS LAST, dl.created_at DESC, dl.id DESC
+      LIMIT 1`,
+    [params.targetId, genRow.planning_session_id ?? null],
+  );
+  if (planRes.rows[0]) {
+    const grades = await client.query<{
+      id: string; actor_type: 'curator' | 'collaborator'; actor_id: string;
+      overall: number; decision: AcceptReject; created_at: Date;
+    }>(
+      `SELECT DISTINCT ON (actor_type, actor_id) id, actor_type, actor_id, overall, decision, created_at
+         FROM feedback_events
+        WHERE target_type = 'generation' AND target_id = $1
+          AND actor_type IN ('curator', 'collaborator') AND overall IS NOT NULL
+        ORDER BY actor_type, actor_id, created_at DESC, id DESC`,
+      [params.targetId],
+    );
+    const reward = computeGradeReward(grades.rows.map((grade) => ({
+      actorType: grade.actor_type, actorId: grade.actor_id, overall: Number(grade.overall),
+      decision: grade.decision, createdAt: grade.created_at,
+    })));
+    if (reward) {
+      const effectiveDecision = latestCurator ?? latestCollaborator;
+      await upsertDecisionOutcome(client, {
+        decisionLogId: planRes.rows[0].id, outcomeType: 'slack_grade',
+        score: reward.rGrade, success: effectiveDecision ? effectiveDecision === 'accept' : reward.success,
+        payload: { generation_id: params.targetId, feedback_event_ids: grades.rows.map((row) => row.id),
+          actor_count: reward.actorCount, total_weight: reward.totalWeight },
+      });
     }
   }
 

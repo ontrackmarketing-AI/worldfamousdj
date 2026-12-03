@@ -1442,6 +1442,48 @@ describe('Lane-Bounded Worker, ToolGateLoop, CachePrune & Scheduler', () => {
 });
 
 describe('Incident Relay, 10-Min Dedupe & Neon-Down Webhook Fallback', () => {
+  it('keeps connected Socket Mode healthy and alerts only after a sustained disconnect', async () => {
+    let socket = 'connected';
+    let nowMs = Date.parse('2026-12-03T19:35:00Z');
+    const now = () => new Date(nowMs);
+    const pool = {
+      async query() {
+        return { rows: [
+          { service: 'wfdj-bot', at: now(), detail: { socket } },
+          { service: 'wfdj-worker', at: now(), detail: {} },
+        ] };
+      },
+    } as unknown as Queryable;
+    const alerts: string[] = [];
+    const relay = new IncidentRelay({
+      pool,
+      cfg: makeWatchdogCfg(),
+      logger: silentLogger,
+      slack: {
+        async postChannelMessage() {},
+        async postDirectMessage() {},
+        async postWebhook(message) { alerts.push(message); },
+      },
+      now,
+    });
+
+    await relay.checkServiceHeartbeats();
+    nowMs += 3 * 60_000;
+    assert.equal((await relay.checkServiceHeartbeats()).botSocketDownAlerted, false);
+
+    socket = 'reconnecting';
+    await relay.checkServiceHeartbeats();
+    nowMs += 119_000;
+    assert.equal((await relay.checkServiceHeartbeats()).botSocketDownAlerted, false);
+    nowMs += 1_000;
+    assert.equal((await relay.checkServiceHeartbeats()).botSocketDownAlerted, true);
+    assert.equal(alerts.length, 1);
+
+    socket = 'connected';
+    nowMs += 10 * 60_000;
+    assert.equal((await relay.checkServiceHeartbeats()).botSocketDownAlerted, false);
+  });
+
   it('13. collapses duplicate dedupe_keys over 10 min, DMs Bryson on critical, and falls back to webhook when Neon is down > 2 min', async () => {
     const db = new InMemoryWfdjDb();
     let nowMs = Date.parse('2026-12-01T18:00:00Z');

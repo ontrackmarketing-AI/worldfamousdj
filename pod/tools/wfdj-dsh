@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Fixed zero-argument entry point. The caller supplies only a prompt on stdin.
+set -euo pipefail
+if (( $# != 0 )); then
+  echo 'wfdj-dsh accepts no arguments' >&2
+  exit 2
+fi
+# The image does not create this root-owned marker. It may be installed only
+# after the exact release's Linux UID, profile immutability and MCP failure
+# behavior have been independently accepted.
+if [[ ! -f /etc/wfdj/dsh-profile-verified ]]; then
+  echo 'wfdj-dsh disabled: production profile and MCP isolation are unverified' >&2
+  exit 78
+fi
+umask 077
+export PATH=/usr/local/bin:/usr/bin:/bin
+export HOME=/home/studio USER=studio
+set -a
+# Root-created, studio-readable vLLM configuration; no secrets in argv.
+source /run/wfdj-studio/vllm.env
+set +a
+: "${VLLM_API_KEY:?missing vLLM credential}"
+session_dir="$(mktemp -d /tmp/wfdj-dsh.XXXXXXXX)"
+trap 'rm -rf -- "${session_dir}"' EXIT
+mkdir -m 0700 "${session_dir}/profiles" "${session_dir}/profiles/headless"
+profile_dir="${session_dir}/profiles/headless"
+# DSH rc.2 unconditionally rewrites cordis.yml at startup. All actual profile
+# definitions and overlays remain root-owned; this generated root file is a
+# fresh private copy and is overwritten by DSH before composition.
+for file in package.json cordis.patch.yml pnpm-workspace.yaml; do
+  ln -s "/etc/wfdj/dsh-headless/${file}" "${profile_dir}/${file}"
+done
+cp /etc/wfdj/dsh-headless/cordis.yml "${profile_dir}/cordis.yml"
+chmod 0600 "${profile_dir}/cordis.yml"
+export DSH_HOME="${session_dir}"
+cd "${session_dir}"
+/usr/bin/dsh headless --patch /etc/wfdj/dsh-candidate.patch.yml --json -

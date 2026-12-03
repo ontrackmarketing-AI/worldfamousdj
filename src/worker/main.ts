@@ -161,6 +161,7 @@ export function createWorkerSlackClient(
   if (cfg.WFDJ_STUB) {
     return {
       chat: {
+        async postEphemeral(args) { logger.debug('slack_stub_ephemeral', {channel:args.channel, user:args.user}); return {}; },
         async postMessage(args) {
           stubSeq += 1;
           logger.debug('slack_stub_post_message', { channel: args.channel, text: args.text.slice(0, 120) });
@@ -252,6 +253,7 @@ export function createWorkerSlackClient(
 
   return {
     chat: {
+      async postEphemeral(args) { await callSlackApi('chat.postEphemeral', args); },
       postMessage: postMessageRaw,
       update: updateRaw,
     },

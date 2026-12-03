@@ -1,0 +1,66 @@
+# Candidate: local fake-provider inventory checked; production startup,
+# immutable profile and real MCP authorization still require proof.
+- id: tool-plugin-manager
+  disabled: true
+- id: plugin-manager
+  disabled: true
+- id: config-editor
+  disabled: true
+- id: tool-bash
+  disabled: true
+- id: tool-pwsh
+  disabled: true
+- id: tool-jobs
+  disabled: true
+- id: tool-fs
+  disabled: true
+- id: tool-fs-search
+  disabled: true
+- id: tool-skill
+  disabled: true
+- id: tool-subagent-control
+  disabled: true
+- id: tool-subagent-list-agents
+  disabled: true
+- id: tool-subagent
+  disabled: true
+- id: tool-subagent-fork
+  disabled: true
+- id: tool-workflow
+  disabled: true
+- id: tool-todo
+  disabled: true
+- id: tool-goal
+  disabled: true
+- id: tool-web
+  disabled: true
+- id: plan-mode
+  disabled: true
+- id: mcp-resources
+  disabled: true
+- id: settings
+  disabled: true
+- id: llm-pi-ai
+  config:
+    providers:
+      wfdj-local:
+        apiKeyEnv: VLLM_API_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:8000/v1
+        models:
+          - id: Qwen/Qwen3.8-27B-FP8
+            name: Qwen/Qwen3.8-27B-FP8
+            contextWindow: 262144
+- id: agent-default-model
+  config:
+    provider: wfdj-local
+    model: Qwen/Qwen3.8-27B-FP8
+- insert:
+    - id: mcp-reaper
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: wfdj
+        transport: stdio
+        command: /opt/wfdj/venv/bin/python
+        args: ['-m', 'wfdj_pod.reaper_mcp_stdio']
+        failOnStartupError: true

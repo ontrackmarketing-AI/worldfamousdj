@@ -5,19 +5,24 @@
 # Weights, analysis checkpoints, ML caches, and mastering references live on /workspace or R2
 # and are NEVER baked into this image.
 
-ARG CUDA_BASE_IMAGE=nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04
+ARG CUDA_BASE_IMAGE=nvidia/cuda:13.0.2-cudnn-runtime-ubuntu24.04@sha256:14d94b039cb94bbd5da559f303b46bc4b0d5d6c24ab1a9d7b186e566ed3400dc
 FROM ${CUDA_BASE_IMAGE}
 
-ARG VLLM_VERSION=0.17.1
-ARG DSH_VERSION=0.2.0
+ARG VLLM_VERSION=0.26.0
+ARG TRANSFORMERS_VERSION=5.8.0
+ARG QWEN_MODEL_REVISION=c3a462cc3d38cf351f3b26cbd763469eeb74ef81
+ARG DSH_VERSION=0.2.0-rc.2
 ARG REAPER_VERSION=7.35
+ARG REAPER_SHA256=543d95513654622fbbac3086d63a0495a8db7f12e2ada990c30ad48030e9b8f2
 ARG SURGE_XT_VERSION=1.3.4
 ARG VITAL_VERSION=1.5.5
 ARG LSP_PLUGINS_VERSION=1.2.21
-ARG RUNPODCTL_VERSION=1.14.10
+ARG RUNPODCTL_VERSION=1.14.12
+ARG RUNPODCTL_SHA256=8ff4ecb476ec7096e5002292e1cf4a76e5f1cd8eac895c0a7576cc366d676135
 ARG TAILSCALE_VERSION=1.80.3
+ARG TAILSCALE_SHA256=9e93254449842b6051963752241d3ba753d6a9bccdd4f6f204df4ee50926b827
 ARG MATCHERING_VERSION=2.0.6
-ARG NODE_MAJOR=20
+ARG NODE_MAJOR=22
 ARG GIT_SHA=dev
 
 LABEL org.opencontainers.image.title="wfdj-pro6000-qwen-dsh" \
@@ -28,7 +33,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
     TZ=America/Chicago \
+    QWEN_MODEL_REVISION=${QWEN_MODEL_REVISION} \
     HF_HOME=/workspace/hf \
+    TORCH_HOME=/workspace/hf/checkpoints/demucs \
+    AUDIO_SEPARATOR_MODEL_DIR=/workspace/hf/checkpoints/audio-separator \
+    WFDJ_WHISPER_MODEL_PATH=/workspace/hf/checkpoints/whisperx/large-v3-turbo \
     VLLM_CACHE_ROOT=/workspace/cache/vllm \
     TORCHINDUCTOR_CACHE_DIR=/workspace/cache/inductor \
     PIP_NO_CACHE_DIR=1
@@ -75,60 +84,40 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # ---------------------------------------------------------------------------
 # 2. Tailscale (userspace-networking + --ssh) & runpodctl (Layer-4 guard)
 # ---------------------------------------------------------------------------
-RUN curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg \
-      -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
-    && curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list \
-      -o /etc/apt/sources.list.d/tailscale.list \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends "tailscale=${TAILSCALE_VERSION}" \
-       || apt-get install -y --no-install-recommends tailscale \
-    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL "https://pkgs.tailscale.com/stable/tailscale_${TAILSCALE_VERSION}_amd64.tgz" -o /tmp/tailscale.tgz \
+    && echo "${TAILSCALE_SHA256}  /tmp/tailscale.tgz" | sha256sum -c - \
+    && tar -xzf /tmp/tailscale.tgz --strip-components=1 -C /usr/local/bin \
+         "tailscale_${TAILSCALE_VERSION}_amd64/tailscale" "tailscale_${TAILSCALE_VERSION}_amd64/tailscaled" \
+    && ln -s /usr/local/bin/tailscale /usr/bin/tailscale \
+    && ln -s /usr/local/bin/tailscaled /usr/sbin/tailscaled \
+    && rm /tmp/tailscale.tgz
 
-RUN curl -fsSL "https://github.com/runpod/runpodctl/releases/download/v${RUNPODCTL_VERSION}/runpodctl-linux-amd64" \
-      -o /usr/local/bin/runpodctl \
-    && chmod 0755 /usr/local/bin/runpodctl
+RUN curl -fsSL "https://github.com/runpod/runpodctl/releases/download/v${RUNPODCTL_VERSION}/runpodctl_${RUNPODCTL_VERSION}_linux_amd64.tar.gz" \
+      -o /tmp/runpodctl.tar.gz \
+    && echo "${RUNPODCTL_SHA256}  /tmp/runpodctl.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/runpodctl.tar.gz -C /usr/local/bin runpodctl \
+    && chmod 0755 /usr/local/bin/runpodctl \
+    && rm /tmp/runpodctl.tar.gz
 
 # ---------------------------------------------------------------------------
-# 3. Node.js 20 + pinned @deepseek-ai/dsh (built-in bash/fs tools disabled)
+# 3. Node.js 22 + pinned @deepseek-ai/dsh (secure profile remains unverified)
 # ---------------------------------------------------------------------------
 RUN curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install -g "@deepseek-ai/dsh@${DSH_VERSION}" \
+    && npm install -g "@deepseek-ai/dsh@${DSH_VERSION}" "@deepseek-ai/dsh-mcp-client@${DSH_VERSION}" \
+    && test "$(command -v dsh)" = /usr/bin/dsh \
+    && test "$(dsh --version)" = "${DSH_VERSION}" \
     && npm cache clean --force
 
-# Locked dsh profile: ONLY wfdj-reaper-proxy MCP socket, zero native shell/fs tools (§4.4, §8.1)
-RUN mkdir -p /etc/wfdj/dsh && cat <<'EOF' > /etc/wfdj/dsh/profile.json
-{
-  "profile_name": "WFDJ Music",
-  "provider": {
-    "type": "openai-compatible",
-    "base_url": "http://127.0.0.1:8000/v1",
-    "api_key_env": "VLLM_API_KEY",
-    "model": "Qwen/Qwen3.8-27B-FP8"
-  },
-  "disabled_builtin_tools": [
-    "bash",
-    "shell",
-    "exec",
-    "read_file",
-    "write_file",
-    "edit_file",
-    "list_dir",
-    "glob",
-    "grep",
-    "web_fetch",
-    "web_search"
-  ],
-  "mcp_servers": {
-    "wfdj_reaper": {
-      "transport": "unix",
-      "socket_path": "/run/wfdj-proxy/mcp.sock"
-    }
-  }
-}
-EOF
-RUN chmod 0644 /etc/wfdj/dsh/profile.json
+# dsh uses Cordis profile bundles/patches, not a profile.json tool denylist.
+# A real locked profile and its native-tool denials must be proven before live
+# agent use. No placeholder profile is installed or presented as secure.
+COPY pod/assets/dsh-candidate.patch.yml /etc/wfdj/dsh-candidate.patch.yml
+COPY pod/assets/dsh-headless /etc/wfdj/dsh-headless
+RUN chown -R root:root /etc/wfdj/dsh-headless /etc/wfdj/dsh-candidate.patch.yml \
+    && chmod -R a+rX,go-w /etc/wfdj/dsh-headless \
+    && chmod 0444 /etc/wfdj/dsh-candidate.patch.yml
 
 # ---------------------------------------------------------------------------
 # 4. Headless REAPER 7.x + Bass-Music VST3 Plugin Directories
@@ -138,6 +127,7 @@ RUN mkdir -p /opt/REAPER /usr/local/lib/vst3 /opt/studio \
     && REAPER_VER_NODOT="$(echo "${REAPER_VERSION}" | tr -d '.')" \
     && curl -fsSL "https://www.reaper.fm/files/7.x/reaper${REAPER_VER_NODOT}_linux_x86_64.tar.xz" \
       -o /tmp/reaper.tar.xz \
+    && echo "${REAPER_SHA256}  /tmp/reaper.tar.xz" | sha256sum -c - \
     && tar -xJf /tmp/reaper.tar.xz -C /tmp \
     && cp -a /tmp/reaper_linux_x86_64/REAPER/* /opt/REAPER/ \
     && rm -rf /tmp/reaper.tar.xz /tmp/reaper_linux_x86_64 \
@@ -163,6 +153,7 @@ ENV PATH="/opt/wfdj/venv/bin:${PATH}"
 RUN pip install --upgrade pip wheel setuptools \
     && pip install \
       "vllm==${VLLM_VERSION}" \
+      "transformers==${TRANSFORMERS_VERSION}" \
       "matchering==${MATCHERING_VERSION}" \
       "librosa>=0.10,<0.12" \
       "soundfile>=0.12,<0.14" \
@@ -181,6 +172,9 @@ RUN groupadd -g 10001 wfdjsvc \
     && useradd -m -u 10002 -g 10002 -s /bin/bash reaperd \
     && groupadd -g 10003 studio \
     && useradd -m -u 10003 -g 10003 -s /bin/bash studio \
+    && groupadd -g 10004 wfdj-render \
+    && usermod -aG wfdj-render wfdjsvc \
+    && usermod -aG wfdj-render reaperd \
     && chmod 0700 /home/wfdjsvc /home/reaperd /home/studio \
     && mkdir -p /home/reaperd/.config/REAPER/Scripts /home/reaperd/.config/REAPER/Effects/WFDJ \
     && chown -R reaperd:reaperd /home/reaperd/.config
@@ -190,13 +184,13 @@ RUN cat <<'EOF' > /etc/sudoers.d/wfdj-studio
 Defaults:wfdjsvc env_reset
 Defaults:wfdjsvc !requiretty
 wfdjsvc ALL=(studio) NOPASSWD: \
-  /usr/bin/dsh, \
-  /usr/local/bin/dsh, \
+  /usr/local/bin/wfdj-dsh "", \
   /opt/wfdj/venv/bin/wfdj-audio-qa, \
   /opt/wfdj/venv/bin/wfdj-theory-check, \
   /opt/wfdj/venv/bin/wfdj-keydetect, \
   /opt/wfdj/venv/bin/python -m wfdj_pod.deconstruct *, \
   /opt/wfdj/venv/bin/python -m wfdj_pod.mastering *
+wfdjsvc ALL=(reaperd) NOPASSWD: /usr/local/bin/wfdj-master-reaper ""
 EOF
 RUN chmod 0440 /etc/sudoers.d/wfdj-studio && visudo -cf /etc/sudoers.d/wfdj-studio
 
@@ -224,7 +218,10 @@ RUN chmod -R a+rX,go-w /opt/studio
 COPY pod/entrypoint.sh /usr/local/bin/wfdj-entrypoint.sh
 COPY pod/supervisord.conf /etc/supervisor/conf.d/wfdj-supervisord.conf
 COPY pod/tools/wfdj-pod-guard.sh /usr/local/sbin/wfdj-pod-guard.sh
-RUN chmod 0755 /usr/local/bin/wfdj-entrypoint.sh /usr/local/sbin/wfdj-pod-guard.sh \
+COPY pod/tools/wfdj-dsh /usr/local/bin/wfdj-dsh
+COPY pod/tools/wfdj-master-reaper.sh /usr/local/bin/wfdj-master-reaper
+RUN chown root:root /usr/local/bin/wfdj-dsh /usr/local/bin/wfdj-master-reaper \
+    && chmod 0755 /usr/local/bin/wfdj-dsh /usr/local/bin/wfdj-master-reaper /usr/local/bin/wfdj-entrypoint.sh /usr/local/sbin/wfdj-pod-guard.sh \
     && chmod 0644 /etc/supervisor/conf.d/wfdj-supervisord.conf
 
 # No exposed TCP ports: Tailscale userspace SSH only; vLLM binds 127.0.0.1:8000
