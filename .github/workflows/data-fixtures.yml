@@ -1,0 +1,48 @@
+name: Data fixture diagnostics
+on:
+  push:
+    branches: [mvp/dec3-data-probe]
+permissions:
+  contents: read
+jobs:
+  isolated-data-fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      CANDIDATE_SHA: 3cc3ad6e1930a7ee6f9d0c257012b48805b45ccf
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_dev_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - name: Run isolated D2 and D5 fixtures
+        working-directory: candidate
+        env:
+          PGPASSWORD: postgres_dev_password
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          npm ci
+          bash ../scripts/ci-data-fixtures.sh
