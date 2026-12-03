@@ -1,0 +1,78 @@
+# WP-15 — Slack Bolt (Socket Mode), Block Kit, Modals & Webhooks
+## NotebookLM Source URLs
+
+- **Topic ID:** `WP-15` (`NB-09 — System Whitepapers: AI, RAG, Cloud & Ops`)
+- **ChatGPT Report:** `docs/whitepapers/WP-15-slack-bolt-socket-mode.chatgpt.md` *(queued for ChatGPT rate-limit reset)*
+- **Gemini Report:** `docs/whitepapers/WP-15-slack-bolt-socket-mode.gemini.md` (`https://docs.google.com/document/d/1OnniicQayQ2izEqIIycTq9Ri2749Gxx0tZr7RNEePJA/edit`)
+
+---
+
+## Gemini Deep Research Sources (61)
+
+- [https\://docs.slack.dev/tools/bolt-js/migration/migration-v4](https://docs.slack.dev/tools/bolt-js/migration/migration-v4)
+- [https\://docs.slack.dev/tools/bolt-js/concepts/socket-mode](https://docs.slack.dev/tools/bolt-js/concepts/socket-mode)
+- [https\://www\.certifyforce.com/study-guide/slack-developer](https://www.certifyforce.com/study-guide/slack-developer)
+- [https\://docs.slack.dev/apis/events-api/using-socket-mode](https://docs.slack.dev/apis/events-api/using-socket-mode)
+- [https\://www\.activepieces.com/blog/slack-api-guide-access-rate-limits-errors-2026](https://www.activepieces.com/blog/slack-api-guide-access-rate-limits-errors-2026)
+- [https\://github.com/slackapi/bolt-js/issues/397](https://github.com/slackapi/bolt-js/issues/397)
+- [https\://slack.green/en/blog/slack-bolt-modal](https://slack.green/en/blog/slack-bolt-modal)
+- [https\://docs.slack.dev/tools/bolt-js/concepts/view-submissions](https://docs.slack.dev/tools/bolt-js/concepts/view-submissions)
+- [https\://workflowtipster.top/troubleshooting/slack-troubleshooting/slack-webhook-403-forbidden/](https://workflowtipster.top/troubleshooting/slack-troubleshooting/slack-webhook-403-forbidden/)
+- [https\://slack.green/en/blog/slack-webhook-not-working](https://slack.green/en/blog/slack-webhook-not-working)
+- [https\://workflowtipster.top/troubleshooting/slack-troubleshooting/slack-webhook-404-not-found/](https://workflowtipster.top/troubleshooting/slack-troubleshooting/slack-webhook-404-not-found/)
+- [https\://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps](https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps)
+- [https\://medium.com/@ashifly/how-a-slack-bot-can-hand-an-attacker-your-aws-keys-86fe92c0f751](https://medium.com/@ashifly/how-a-slack-bot-can-hand-an-attacker-your-aws-keys-86fe92c0f751)
+- [https\://agent-messenger.dev/docs/sdk/slackbot](https://agent-messenger.dev/docs/sdk/slackbot)
+- [https\://docs.slack.dev/changelog/2024-04-a-better-way-to-upload-files-is-here-to-stay](https://docs.slack.dev/changelog/2024-04-a-better-way-to-upload-files-is-here-to-stay)
+- [https\://slack.green/en/blog/slack-files-upload-deprecated](https://slack.green/en/blog/slack-files-upload-deprecated)
+- [https\://github.com/agno-agi/agno/releases](https://github.com/agno-agi/agno/releases)
+- [https\://github.com/Ranjith36963/hitl-support-agent](https://github.com/Ranjith36963/hitl-support-agent)
+- [https\://stackoverflow.com/questions/63763655/displaying-errors-in-slack-modal-view](https://stackoverflow.com/questions/63763655/displaying-errors-in-slack-modal-view)
+- [https\://github.com/openclaw/openclaw/issues/58519](https://github.com/openclaw/openclaw/issues/58519)
+- [https\://github.com/openclaw/openclaw/issues/73857](https://github.com/openclaw/openclaw/issues/73857)
+- [https\://github.com/slackapi/bolt-js/issues/2496](https://github.com/slackapi/bolt-js/issues/2496)
+- [https\://github.com/slackapi/node-slack-sdk/issues/2094](https://github.com/slackapi/node-slack-sdk/issues/2094)
+- [https\://slack.green/en/blog/slack-bolt-js-v5](https://slack.green/en/blog/slack-bolt-js-v5)
+- [https\://docs.slack.dev/changelog/tags/bolt-js](https://docs.slack.dev/changelog/tags/bolt-js)
+- [https\://docs.slack.dev/tools/bolt-js/migration/migration-v5](https://docs.slack.dev/tools/bolt-js/migration/migration-v5)
+- [https\://docs.slack.dev/tools/python-slack-sdk/socket-mode](https://docs.slack.dev/tools/python-slack-sdk/socket-mode)
+- [https\://docs.slack.dev/tools/node-slack-sdk/reference/socket-mode/classes/SocketModeClient](https://docs.slack.dev/tools/node-slack-sdk/reference/socket-mode/classes/SocketModeClient)
+- [https\://www\.conferbot.com/limits/slack](https://www.conferbot.com/limits/slack)
+- [https\://docs.slack.dev/reference/block-kit/blocks](https://docs.slack.dev/reference/block-kit/blocks)
+- [https\://docs.slack.dev/block-kit/](https://docs.slack.dev/block-kit/)
+- [https\://www\.conferbot.com/errors/slack/invalid-blocks](https://www.conferbot.com/errors/slack/invalid-blocks)
+- [https\://docs.slack.dev/reference/methods/chat.postMessage](https://docs.slack.dev/reference/methods/chat.postMessage)
+- [https\://medium.com/slack-developer-blog/handling-rate-limits-with-slacks-apis-f6f8a63bdbdc](https://medium.com/slack-developer-blog/handling-rate-limits-with-slacks-apis-f6f8a63bdbdc)
+- [https\://docs.slack.dev/reference/methods/views.push](https://docs.slack.dev/reference/methods/views.push)
+- [https\://github.com/slackapi/bolt-python/issues/1026](https://github.com/slackapi/bolt-python/issues/1026)
+- [https\://docs.slack.dev/tools/bolt-python/concepts/view-submissions](https://docs.slack.dev/tools/bolt-python/concepts/view-submissions)
+- [https\://stackoverflow.com/questions/72606510/nothing-displayed-when-sending-an-errors-response-action-to-slack-when-block-h](https://stackoverflow.com/questions/72606510/nothing-displayed-when-sending-an-errors-response-action-to-slack-when-block-h)
+- [https\://stackoverflow.com/questions/62181476/slack-bolt-clearing-view-stack](https://stackoverflow.com/questions/62181476/slack-bolt-clearing-view-stack)
+- [https\://docs.slack.dev/changelog/2024/05/16/apps](https://docs.slack.dev/changelog/2024/05/16/apps)
+- [https\://api.slack.com/changelog/future](https://api.slack.com/changelog/future)
+- [https\://slack.com/help/articles/115002422943-Usage-limits-for-free-workspaces](https://slack.com/help/articles/115002422943-Usage-limits-for-free-workspaces)
+- [https\://slack.green/en/blog/slack-free-plan-limits](https://slack.green/en/blog/slack-free-plan-limits)
+- [https\://github.com/kubereboot/kured/issues/299](https://github.com/kubereboot/kured/issues/299)
+- [https\://www\.technetexperts.com/slack-modal-interactivity-error-fix/](https://www.technetexperts.com/slack-modal-interactivity-error-fix/)
+- [https\://docs.slack.dev/changelog/2018/03/01/great-rate-limits](https://docs.slack.dev/changelog/2018/03/01/great-rate-limits)
+- [https\://docs.slack.dev/apis/web-api/rate-limits](https://docs.slack.dev/apis/web-api/rate-limits)
+- [https\://stackoverflow.com/questions/71393951/what-is-the-slack-api-workspace-rate-limit-for-chat-postmessage](https://stackoverflow.com/questions/71393951/what-is-the-slack-api-workspace-rate-limit-for-chat-postmessage)
+- [https\://docs.slack.dev/reference/methods/chat.update](https://docs.slack.dev/reference/methods/chat.update)
+- [https\://api.slack.com/changelog/2018-05-identifying-breaking-changes-in-the-slack-api](https://api.slack.com/changelog/2018-05-identifying-breaking-changes-in-the-slack-api)
+- [https\://docs.slack.dev/tools/node-slack-sdk/reference/socket-mode/interfaces/SocketModeOptions](https://docs.slack.dev/tools/node-slack-sdk/reference/socket-mode/interfaces/SocketModeOptions)
+- [https\://github.com/openclaw/openclaw/issues/14248](https://github.com/openclaw/openclaw/issues/14248)
+- [https\://github.com/slackapi/bolt-js/issues/1665](https://github.com/slackapi/bolt-js/issues/1665)
+- [https\://viewexport.com/post/slack-free-plan-limitations](https://viewexport.com/post/slack-free-plan-limitations)
+- [https\://slack.com/help/articles/203457187-Customize-data-retention-in-Slack](https://slack.com/help/articles/203457187-Customize-data-retention-in-Slack)
+- [https\://inviter.co/blog/slack-workspace-limits](https://inviter.co/blog/slack-workspace-limits)
+- [https\://slack.com/help/articles/27204752526611-Feature-limitations-on-the-free-version-of-Slack](https://slack.com/help/articles/27204752526611-Feature-limitations-on-the-free-version-of-Slack)
+- [https\://pebb.io/blog/slack-s-90-day-message-history-restriction-what-you-can-do-about-it](https://pebb.io/blog/slack-s-90-day-message-history-restriction-what-you-can-do-about-it)
+- [https\://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks)
+- [https\://community.atlassian.com/forums/discussion/1936694/pipe-slack-notify-throws-invalid-payload-error](https://community.atlassian.com/forums/discussion/1936694/pipe-slack-notify-throws-invalid-payload-error)
+- [https\://community.cloudflare.com/t/zero-trust-slack-webhook-to-n8n-403-error/965827](https://community.cloudflare.com/t/zero-trust-slack-webhook-to-n8n-403-error/965827)
+
+---
+
+## ChatGPT Deep Research Sources
+
+*(Queued for ChatGPT rate-limit reset.)*
