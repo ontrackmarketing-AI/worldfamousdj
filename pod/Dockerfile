@@ -217,7 +217,7 @@ RUN curl -fsSL "https://github.com/surge-synthesizer/releases-xt/releases/downlo
     && surge_bundle="$(find /usr/lib/vst3 -maxdepth 1 -type d -iname '*surge*.vst3' -print -quit)" \
     && test -n "${surge_bundle}" \
     && test -n "$(find "${surge_bundle}" -type f -name '*.so' -print -quit)" \
-    && ln -s "${surge_bundle}" /usr/local/lib/vst3/SurgeXT.vst3 \
+    && cp -a "${surge_bundle}" /usr/local/lib/vst3/SurgeXT.vst3 \
     && rm -rf /tmp/surge.deb /var/lib/apt/lists/*
 
 # Install pinned public LSP and Airwindows releases. Archive hashes are observed
