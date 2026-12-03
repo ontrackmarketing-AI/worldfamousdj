@@ -50,3 +50,48 @@ def align(segments, model, metadata, audio, device, return_char_alignments=False
     result = DeconstructStageRunner().transcribe_whisperx(tmp_path / 'vocal.wav', tmp_path)
     assert result == {'language': 'en', 'full_text': 'hello', 'words': [{'t_ms': 250, 'word': 'hello', 'conf': 0.8}], 'confidence': 0.8}
     assert json.loads((tmp_path / 'whisperx.json').read_text()) == result
+
+
+def test_whisper_refuses_missing_configured_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('WFDJ_WHISPER_MODEL_PATH', str(tmp_path / 'missing-model'))
+    with pytest.raises(RuntimeError, match='seeded model is missing'):
+        DeconstructStageRunner().transcribe_whisperx(tmp_path / 'voice.wav', tmp_path)
+
+
+def test_whisper_uses_seeded_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    model = tmp_path / 'model'
+    model.mkdir()
+    for filename in ('model.bin', 'config.json', 'tokenizer.json'):
+        (model / filename).write_text('fixture')
+    monkeypatch.setenv('WFDJ_WHISPER_MODEL_PATH', str(model))
+    seen: list[list[str]] = []
+
+    def fake_stage(_stage: str, cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append(cmd)
+        (tmp_path / 'whisperx.json').write_text('{}')
+        return subprocess.CompletedProcess(cmd, 0, '', '')
+
+    monkeypatch.setattr(deconstruct, 'run_isolated_stage', fake_stage)
+    DeconstructStageRunner().transcribe_whisperx(tmp_path / 'voice.wav', tmp_path)
+    assert seen[0][-2] == str(model)
+
+
+def test_allin1_uses_pinned_offline_checkpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    package = tmp_path / 'allin1'
+    (package / 'models').mkdir(parents=True)
+    (package / 'models' / '__init__.py').write_text('')
+    (package / 'models' / 'loaders.py').write_text(
+        "def hf_hub_download(*args, **kw):\n"
+        " assert kw['revision'] == '379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19'\n"
+        " assert kw['local_files_only'] is True\n"
+    )
+    (package / '__init__.py').write_text(
+        "from .models import loaders\n"
+        "def analyze(path):\n"
+        " loaders.hf_hub_download(repo_id='taejunkim/allinone', filename='fixture.pth')\n"
+        " return type('Result', (), dict(bpm=120, beats=[.5], downbeats=[.5], beat_positions=[1], segments=[]))()\n"
+    )
+    monkeypatch.setenv('PYTHONPATH', str(tmp_path))
+    result = DeconstructStageRunner().analyze_structure_allin1(tmp_path / 'input.wav', tmp_path)
+    assert result['beats_ms'] == [500]
+    assert result['bpm'] == 120

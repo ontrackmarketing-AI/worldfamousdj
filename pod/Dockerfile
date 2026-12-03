@@ -33,6 +33,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     HF_HOME=/workspace/hf \
     TORCH_HOME=/workspace/hf/checkpoints/demucs \
     AUDIO_SEPARATOR_MODEL_DIR=/workspace/hf/checkpoints/audio-separator \
+    WFDJ_WHISPER_MODEL_PATH=/workspace/hf/checkpoints/whisperx/large-v3-turbo \
     VLLM_CACHE_ROOT=/workspace/cache/vllm \
     TORCHINDUCTOR_CACHE_DIR=/workspace/cache/inductor \
     PIP_NO_CACHE_DIR=1

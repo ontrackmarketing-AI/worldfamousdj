@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -426,7 +427,9 @@ class DeconstructStageRunner:
                 sys.executable,
                 "-c",
                 (
-                    "import allin1, json, sys; "
+                    "import allin1, allin1.models.loaders as loaders, json, sys; "
+                    "original = loaders.hf_hub_download; "
+                    "loaders.hf_hub_download = lambda *a, **kw: original(*a, revision=sys.argv[3], local_files_only=True, **kw); "
                     "res = allin1.analyze(sys.argv[1]); "
                     "json.dump({'bpm': float(res.bpm), "
                     "'beats_ms': [int(round(t*1000)) for t in res.beats], "
@@ -437,6 +440,7 @@ class DeconstructStageRunner:
                 ),
                 str(wav_path),
                 str(out_json),
+                self.versions.get("ALLIN1_HF_REVISION", "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"),
             ],
             timeout_sec=240,
         )
@@ -472,7 +476,11 @@ class DeconstructStageRunner:
                 ],
                 "confidence": 0.92,
             }
-        model = self.versions.get("WHISPERX_MODEL", "large-v3-turbo")
+        model = os.environ.get("WFDJ_WHISPER_MODEL_PATH") or self.versions.get("WHISPERX_MODEL", "large-v3-turbo")
+        if os.environ.get("WFDJ_WHISPER_MODEL_PATH") and not all(
+            (Path(model) / filename).is_file() for filename in ("model.bin", "config.json", "tokenizer.json")
+        ):
+            raise RuntimeError(f"WhisperX seeded model is missing: {model}")
         out_json = out_dir / "whisperx.json"
         run_isolated_stage(
             "whisperx",

@@ -16,10 +16,16 @@ source "${SCRIPT_DIR}/../versions.lock"
 
 DRY_RUN=0
 SEPARATION_ONLY=0
+WHISPER_ONLY=0
+ALLIN1_ONLY=0
+BTC_ONLY=0
 for arg in "$@"; do
   case "${arg}" in
     --dry-run) DRY_RUN=1 ;;
     --separation-only) SEPARATION_ONLY=1 ;;
+    --whisper-only) WHISPER_ONLY=1 ;;
+    --allin1-only) ALLIN1_ONLY=1 ;;
+    --btc-only) BTC_ONLY=1 ;;
     *)
       echo "Unknown argument: ${arg}" >&2
       exit 2
@@ -29,7 +35,11 @@ done
 
 # The full seed also needs verified allin1, BTC, WhisperX and Qwen provisioning.
 # Refuse to report success while those paths remain unimplemented.
-if [[ "${SEPARATION_ONLY}" -eq 0 ]]; then
+if (( SEPARATION_ONLY + WHISPER_ONLY + ALLIN1_ONLY + BTC_ONLY > 1 )); then
+  echo "ERROR: select one seed mode" >&2
+  exit 2
+fi
+if (( SEPARATION_ONLY + WHISPER_ONLY + ALLIN1_ONLY + BTC_ONLY == 0 )); then
   echo "ERROR: full volume seeding is incomplete (allin1, BTC and WhisperX checkpoints are not provisioned). Use --separation-only for the two separation models." >&2
   exit 2
 fi
@@ -73,6 +83,70 @@ run mkdir -p \
 
 # Existing seed directories may have been created under a restrictive umask.
 run chmod 0755 "${HF_DIR}" "${CKPT_DIR}" "${CKPT_DIR}/audio-separator" "${CKPT_DIR}/demucs"
+
+if [[ "${BTC_ONLY}" -eq 1 ]]; then
+  # The 170-class checkpoint is an independently reviewable asset. The BTC
+  # adapter, dependencies, confidence semantics and rights are still unverified.
+  btc_path="${CKPT_DIR}/btc/btc_model_large_voca.pt"
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    echo "[DRY-RUN] fetch BTC commit ${BTC_REPO_COMMIT} and verify sha256 ${BTC_LARGE_SHA256}"
+  else
+    if [[ ! -f "${btc_path}" ]]; then
+      tmp="$(mktemp "${CKPT_DIR}/btc/.checkpoint.XXXXXX")"
+      trap 'rm -f "${tmp}"' EXIT
+      curl --fail --location --retry 2 \
+        "https://raw.githubusercontent.com/jayg996/BTC-ISMIR19/${BTC_REPO_COMMIT}/test/btc_model_large_voca.pt" -o "${tmp}"
+      printf '%s  %s\n' "${BTC_LARGE_SHA256}" "${tmp}" | sha256sum --check --status
+      chmod 0644 "${tmp}"
+      mv "${tmp}" "${btc_path}"
+      trap - EXIT
+    fi
+    printf '%s  %s\n' "${BTC_LARGE_SHA256}" "${btc_path}" | sha256sum --check --status || {
+      echo "ERROR: BTC checkpoint digest mismatch: ${btc_path}" >&2; exit 1;
+    }
+    chmod 0755 "${CKPT_DIR}/btc"
+    chmod 0644 "${btc_path}"
+  fi
+  echo "[seed-volume] BTC checkpoint only; runtime adapter and model rights are not verified."
+  exit 0
+fi
+
+if [[ "${ALLIN1_ONLY}" -eq 1 ]]; then
+  # The upstream harmonix-all ensemble comprises eight fold weights. Cache the
+  # pinned revision in the same HF_HOME used by the worker; this does not
+  # install or prove the required NATTEN and madmom runtime dependencies.
+  run env HF_HOME="${HF_DIR}" WFDJ_ALLIN1_REVISION="${ALLIN1_HF_REVISION}" python3 -c \
+    'import os; from huggingface_hub import snapshot_download; snapshot_download(repo_id="taejunkim/allinone", revision=os.environ["WFDJ_ALLIN1_REVISION"], allow_patterns=["harmonix-fold*.pth"])'
+  if [[ "${DRY_RUN}" -eq 0 ]]; then
+    snapshot="${HF_DIR}/hub/models--taejunkim--allinone/snapshots/${ALLIN1_HF_REVISION}"
+    count="$(find "${snapshot}" -maxdepth 1 -name "harmonix-fold*.pth" | wc -l)"
+    [[ "${count}" -eq 8 ]] || { echo "ERROR: expected 8 allin1 checkpoints, found ${count}" >&2; exit 1; }
+    for file in "${snapshot}"/harmonix-fold*.pth; do test -s "${file}"; done
+    chmod -R a+rX "${HF_DIR}/hub/models--taejunkim--allinone"
+  fi
+  echo "[seed-volume] allin1 weights only; NATTEN and madmom runtime are not verified."
+  exit 0
+fi
+
+if [[ "${WHISPER_ONLY}" -eq 1 ]]; then
+  # faster-whisper 1.1.0 maps large-v3-turbo to this CTranslate2 repository.
+  # Pin the snapshot and use a local path at runtime; language-specific
+  # alignment and VAD models remain separate, unverified prerequisites.
+  model_dir="${CKPT_DIR}/whisperx/${WHISPERX_MODEL}"
+  run mkdir -p "${model_dir}"
+  run env WFDJ_WHISPER_REPO="${WHISPERX_HF_REPO}" WFDJ_WHISPER_REVISION="${WHISPERX_HF_REVISION}" WFDJ_WHISPER_OUTPUT="${model_dir}" python3 -c \
+    'import os; from huggingface_hub import snapshot_download; snapshot_download(repo_id=os.environ["WFDJ_WHISPER_REPO"], revision=os.environ["WFDJ_WHISPER_REVISION"], local_dir=os.environ["WFDJ_WHISPER_OUTPUT"], allow_patterns=["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"])'
+  if [[ "${DRY_RUN}" -eq 0 ]]; then
+    for file in config.json model.bin tokenizer.json; do
+      test -s "${model_dir}/${file}" || { echo "ERROR: missing WhisperX model file ${file}" >&2; exit 1; }
+    done
+    chmod 0755 "${CKPT_DIR}/whisperx" "${model_dir}"
+    chmod -R a+rX "${model_dir}"
+    (cd "${model_dir}" && sha256sum config.json model.bin tokenizer.json > SHA256SUMS)
+  fi
+  echo "[seed-volume] Whisper ASR snapshot only; alignment and VAD assets are not verified."
+  exit 0
+fi
 
 # Warm the exact caches used by the pod worker. The upstream loaders fetch
 # companion config files as well as model weights; merely printing names is not
