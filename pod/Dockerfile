@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 RUN curl -fsSL https://github.com/sfztools/sfizz-ui/releases/download/1.2.3/sfizz-1.2.3.tar.gz -o /tmp/sfizz.tar.gz \
     && echo 'ae1a0ea014eae9923b2b8e7b90d35dcebc309301fd82abaf13cbb55f01581c76  /tmp/sfizz.tar.gz' | sha256sum -c - \
     && tar -xzf /tmp/sfizz.tar.gz -C /tmp \
-    && cmake -S /tmp/sfizz-1.2.3 -B /tmp/sfizz-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/tmp/sfizz-install -DPLUGIN_LV2=OFF -DPLUGIN_VST3=ON \
+    && cmake -S /tmp/sfizz-1.2.3 -B /tmp/sfizz-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/tmp/sfizz-install -DPLUGIN_LV2=OFF -DPLUGIN_VST3=ON -DSFIZZ_JACK=OFF -DSFIZZ_RENDER=OFF -DENABLE_LTO=OFF \
     && cmake --build /tmp/sfizz-build --parallel 2 \
     && cmake --install /tmp/sfizz-build \
     && bundle="$(find /tmp/sfizz-install -type d -name 'sfizz.vst3' -print -quit)" \
@@ -83,6 +83,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libx11-6 \
       libxext6 \
       libxrender1 \
+      libxrandr2 \
       libxi6 \
       libxcb1 \
       libxkbcommon0 \

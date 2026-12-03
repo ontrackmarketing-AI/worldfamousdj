@@ -3,7 +3,7 @@
 # Update only via reviewed PR that re-runs GP1-GP6 golden paths.
 
 CUDA_BASE_IMAGE="nvidia/cuda:13.0.2-cudnn-runtime-ubuntu24.04@sha256:14d94b039cb94bbd5da559f303b46bc4b0d5d6c24ab1a9d7b186e566ed3400dc"
-PYTHON_VERSION="3.11"
+PYTHON_VERSION="3.12"
 NODE_MAJOR="22"
 
 # LLM inference & agent harness
