@@ -39,7 +39,7 @@ done
 python - <<'PY' || missing 'Python image dependencies are incomplete'
 from importlib.metadata import PackageNotFoundError, version
 
-packages = ('vllm', 'transformers', 'matchering', 'audio-separator', 'demucs', 'allin1', 'whisperx')
+packages = ('vllm', 'transformers', 'matchering', 'audio-separator', 'demucs', 'allin1', 'whisperx', 'natten', 'madmom')
 missing = []
 for package in packages:
     try:
@@ -49,5 +49,12 @@ for package in packages:
 if missing:
     raise SystemExit('Missing packages: ' + ', '.join(missing))
 PY
+
+# Metadata alone cannot catch native ABI failures or the removed NATTEN symbols
+# imported by allin1 1.1.0. Probe each import in a fresh interpreter.
+for module in vllm transformers matchering audio_separator demucs allin1 whisperx natten madmom; do
+  python -c 'import importlib, sys; importlib.import_module(sys.argv[1])' "${module}" \
+    || missing "Python import failed: ${module}"
+done
 
 exit "${failed}"
