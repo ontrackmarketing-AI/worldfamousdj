@@ -83,7 +83,7 @@ Bryson approved the original procedural fixture for one production deconstructio
 After the authorized 64-second procedural source has been registered, hydrated, processed on the qualified image, and embeddings are ready, run on the tested release with appropriate app-role read access, R2 read credentials, FFmpeg, and stub mode disabled:
 
 ```sh
-WFDJ_STUB=0 npx tsx scripts/verify-deconstruction.ts '<job-uuid>' '<distinctive-search-phrase>' '<40-character-deployed-release-sha>' 'sha256:<64-character-image-digest>'
+WFDJ_STUB=0 npx tsx scripts/verify-deconstruction.ts '<job-uuid>' '<distinctive-search-phrase>' '<40-character-deployed-release-sha>' 'sha256:<64-character-image-digest>' '3d9a56da7ada30bc51a9033d7f39d529c2b5eeb16da24be08ec52948cae0d1e5' own_recording
 ```
 
 Obtain the job ID from that trial and a search phrase actually present in its indexed slice metadata. Capture the release heartbeat, job/song/session/pod identifiers, outputs and digest records. Independently verify the image digest against the actual provider session: the script only echoes the operator-supplied digest and does not compare it to provider evidence. The script checks five decoded, hash-matched R2 stems, slices and indexed audio self-query, beat grid, key, drop, lexical match, and three matching release heartbeats. The elapsed-time value is printed; compare it separately with the wave's <=3-minute goal. Await queued embeddings rather than claiming retrieval before they exist. Preserve the old five-second queued object.

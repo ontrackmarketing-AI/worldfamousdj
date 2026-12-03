@@ -20,7 +20,7 @@ Status: **all rows remain open for production acceptance**. This is a resume aid
 For the first trial after job completion and embedding readiness, run from the deployed candidate with app-role read credentials and read-only R2 access:
 
 ```sh
-WFDJ_STUB=0 npx tsx scripts/verify-deconstruction.ts '<job-uuid>' '<distinctive-search-phrase>' '<40-character-deployed-release-sha>' 'sha256:<64-character-image-digest>'
+WFDJ_STUB=0 npx tsx scripts/verify-deconstruction.ts '<job-uuid>' '<distinctive-search-phrase>' '<40-character-deployed-release-sha>' 'sha256:<64-character-image-digest>' '3d9a56da7ada30bc51a9033d7f39d529c2b5eeb16da24be08ec52948cae0d1e5' own_recording
 ```
 
 Independently match the image digest to the provider session; the verifier prints the supplied digest but does not authenticate it. Compare printed elapsed seconds with <=3 minutes separately. Genuine observations start only from an actual authorized post time T, with earliest T+24h, T+72h and T+168h; no T or calendar dates yet exist.
