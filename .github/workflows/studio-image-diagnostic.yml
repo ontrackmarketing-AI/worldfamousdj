@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SOURCE_SHA: e3902cea4cff4f9c418c744cb3581bc3a931bc6c
+      SOURCE_SHA: 733eeb4233dfe71af9a3ded9d9fd5081355a1d20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,3 +34,10 @@ jobs:
         run: |
           docker image inspect "ghcr.io/ontrackmarketing-ai/wfdj-pro6000-qwen-dsh:${SOURCE_SHA}" --format '{{.Id}} {{.RepoDigests}} {{.Size}}' || true
           df -h / /var/lib/docker
+      - name: Probe REAPER scan and four public VST3 bundles
+        if: always()
+        run: |
+          image="ghcr.io/ontrackmarketing-ai/wfdj-pro6000-qwen-dsh:${SOURCE_SHA}"
+          if docker image inspect "$image" >/dev/null 2>&1; then
+            docker run --rm --network none --entrypoint /bin/bash "$image" /opt/wfdj/tools/probe-reaper-vst3.sh
+          fi
