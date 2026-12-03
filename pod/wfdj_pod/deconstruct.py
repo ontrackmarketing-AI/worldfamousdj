@@ -431,13 +431,13 @@ class DeconstructStageRunner:
         run_isolated_stage(
             "allin1",
             [
-                sys.executable,
+                os.environ.get("WFDJ_ALLIN1_PYTHON", "/opt/wfdj/python311/venv/bin/python"),
                 "-c",
                 (
                     "import allin1, allin1.models.loaders as loaders, json, sys; "
                     "original = loaders.hf_hub_download; "
                     "loaders.hf_hub_download = lambda *a, **kw: original(*a, revision=sys.argv[3], local_files_only=True, **kw); "
-                    "res = allin1.analyze(sys.argv[1]); "
+                    "res = allin1.analyze(sys.argv[1], device='cpu'); "
                     "json.dump({'bpm': float(res.bpm), "
                     "'beats_ms': [int(round(t*1000)) for t in res.beats], "
                     "'downbeats_ms': [int(round(t*1000)) for t in res.downbeats], "
