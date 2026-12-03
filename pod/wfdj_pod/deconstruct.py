@@ -248,6 +248,12 @@ def run_isolated_stage(
     cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run a GPU/MIR analysis stage in an isolated subprocess so 100% of CUDA VRAM is reclaimed."""
+    inherited = (
+        "PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "LANG", "LC_ALL", "LD_LIBRARY_PATH",
+        "PYTHONPATH", "CUDA_VISIBLE_DEVICES", "HF_HOME", "HF_HUB_CACHE", "HF_HUB_OFFLINE",
+        "TRANSFORMERS_OFFLINE", "TORCH_HOME", "AUDIO_SEPARATOR_MODEL_DIR", "XDG_CACHE_HOME",
+    )
+    stage_env = {key: os.environ[key] for key in inherited if key in os.environ}
     proc = subprocess.run(
         list(cmd),
         cwd=str(cwd) if cwd else None,
@@ -255,6 +261,7 @@ def run_isolated_stage(
         text=True,
         timeout=timeout_sec,
         check=False,
+        env=stage_env,
     )
     if proc.returncode != 0:
         raise RuntimeError(

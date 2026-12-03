@@ -2,12 +2,13 @@
 # Sourceable by bash (Dockerfile, build.sh, entrypoint.sh, seed_volume.sh) and parsed by Python.
 # Update only via reviewed PR that re-runs GP1-GP6 golden paths.
 
-CUDA_BASE_IMAGE="nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04"
+CUDA_BASE_IMAGE="nvidia/cuda:13.0.2-cudnn-runtime-ubuntu24.04@sha256:14d94b039cb94bbd5da559f303b46bc4b0d5d6c24ab1a9d7b186e566ed3400dc"
 PYTHON_VERSION="3.11"
 NODE_MAJOR="22"
 
 # LLM inference & agent harness
-VLLM_VERSION="0.17.1"
+VLLM_VERSION="0.26.0"
+TRANSFORMERS_VERSION="5.8.0"
 QWEN_MODEL="Qwen/Qwen3.8-27B-FP8"
 QWEN_MODEL_REVISION="c3a462cc3d38cf351f3b26cbd763469eeb74ef81"
 QWEN_MAX_MODEL_LEN="262144"
@@ -18,7 +19,7 @@ DSH_VERSION="0.2.0-rc.2"
 
 # DAW & audio plugins (bass-music stack per SP-REAPER / §8.1)
 REAPER_VERSION="7.35"
-REAPER_SHA256="PLACEHOLDER_VERIFY_IN_SP_REAPER"
+REAPER_SHA256="543d95513654622fbbac3086d63a0495a8db7f12e2ada990c30ad48030e9b8f2"
 SURGE_XT_VERSION="1.3.4"
 VITAL_VERSION="1.5.5"
 SFIZZ_UI_COMMIT="9b2b5e4d9a3e7f1c2e6b8a0d4c3f5a7e1b9d2c4f"
@@ -48,5 +49,7 @@ WHISPERX_HF_REPO="mobiuslabsgmbh/faster-whisper-large-v3-turbo"
 WHISPERX_HF_REVISION="0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf"
 
 # Pod ops, networking & Layer-4 billing guard
-RUNPODCTL_VERSION="1.14.10"
+RUNPODCTL_VERSION="1.14.12"
+RUNPODCTL_SHA256="8ff4ecb476ec7096e5002292e1cf4a76e5f1cd8eac895c0a7576cc366d676135"
 TAILSCALE_VERSION="1.80.3"
+TAILSCALE_SHA256="9e93254449842b6051963752241d3ba753d6a9bccdd4f6f204df4ee50926b827"

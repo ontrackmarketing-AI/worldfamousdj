@@ -5,18 +5,22 @@
 # Weights, analysis checkpoints, ML caches, and mastering references live on /workspace or R2
 # and are NEVER baked into this image.
 
-ARG CUDA_BASE_IMAGE=nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04
+ARG CUDA_BASE_IMAGE=nvidia/cuda:13.0.2-cudnn-runtime-ubuntu24.04@sha256:14d94b039cb94bbd5da559f303b46bc4b0d5d6c24ab1a9d7b186e566ed3400dc
 FROM ${CUDA_BASE_IMAGE}
 
-ARG VLLM_VERSION=0.17.1
+ARG VLLM_VERSION=0.26.0
+ARG TRANSFORMERS_VERSION=5.8.0
 ARG QWEN_MODEL_REVISION=c3a462cc3d38cf351f3b26cbd763469eeb74ef81
 ARG DSH_VERSION=0.2.0-rc.2
 ARG REAPER_VERSION=7.35
+ARG REAPER_SHA256=543d95513654622fbbac3086d63a0495a8db7f12e2ada990c30ad48030e9b8f2
 ARG SURGE_XT_VERSION=1.3.4
 ARG VITAL_VERSION=1.5.5
 ARG LSP_PLUGINS_VERSION=1.2.21
-ARG RUNPODCTL_VERSION=1.14.10
+ARG RUNPODCTL_VERSION=1.14.12
+ARG RUNPODCTL_SHA256=8ff4ecb476ec7096e5002292e1cf4a76e5f1cd8eac895c0a7576cc366d676135
 ARG TAILSCALE_VERSION=1.80.3
+ARG TAILSCALE_SHA256=9e93254449842b6051963752241d3ba753d6a9bccdd4f6f204df4ee50926b827
 ARG MATCHERING_VERSION=2.0.6
 ARG NODE_MAJOR=22
 ARG GIT_SHA=dev
@@ -80,18 +84,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # ---------------------------------------------------------------------------
 # 2. Tailscale (userspace-networking + --ssh) & runpodctl (Layer-4 guard)
 # ---------------------------------------------------------------------------
-RUN curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg \
-      -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
-    && curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list \
-      -o /etc/apt/sources.list.d/tailscale.list \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends "tailscale=${TAILSCALE_VERSION}" \
-       || apt-get install -y --no-install-recommends tailscale \
-    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL "https://pkgs.tailscale.com/stable/tailscale_${TAILSCALE_VERSION}_amd64.tgz" -o /tmp/tailscale.tgz \
+    && echo "${TAILSCALE_SHA256}  /tmp/tailscale.tgz" | sha256sum -c - \
+    && tar -xzf /tmp/tailscale.tgz --strip-components=1 -C /usr/local/bin \
+         "tailscale_${TAILSCALE_VERSION}_amd64/tailscale" "tailscale_${TAILSCALE_VERSION}_amd64/tailscaled" \
+    && ln -s /usr/local/bin/tailscale /usr/bin/tailscale \
+    && ln -s /usr/local/bin/tailscaled /usr/sbin/tailscaled \
+    && rm /tmp/tailscale.tgz
 
-RUN curl -fsSL "https://github.com/runpod/runpodctl/releases/download/v${RUNPODCTL_VERSION}/runpodctl-linux-amd64" \
-      -o /usr/local/bin/runpodctl \
-    && chmod 0755 /usr/local/bin/runpodctl
+RUN curl -fsSL "https://github.com/runpod/runpodctl/releases/download/v${RUNPODCTL_VERSION}/runpodctl_${RUNPODCTL_VERSION}_linux_amd64.tar.gz" \
+      -o /tmp/runpodctl.tar.gz \
+    && echo "${RUNPODCTL_SHA256}  /tmp/runpodctl.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/runpodctl.tar.gz -C /usr/local/bin runpodctl \
+    && chmod 0755 /usr/local/bin/runpodctl \
+    && rm /tmp/runpodctl.tar.gz
 
 # ---------------------------------------------------------------------------
 # 3. Node.js 22 + pinned @deepseek-ai/dsh (secure profile remains unverified)
@@ -121,6 +127,7 @@ RUN mkdir -p /opt/REAPER /usr/local/lib/vst3 /opt/studio \
     && REAPER_VER_NODOT="$(echo "${REAPER_VERSION}" | tr -d '.')" \
     && curl -fsSL "https://www.reaper.fm/files/7.x/reaper${REAPER_VER_NODOT}_linux_x86_64.tar.xz" \
       -o /tmp/reaper.tar.xz \
+    && echo "${REAPER_SHA256}  /tmp/reaper.tar.xz" | sha256sum -c - \
     && tar -xJf /tmp/reaper.tar.xz -C /tmp \
     && cp -a /tmp/reaper_linux_x86_64/REAPER/* /opt/REAPER/ \
     && rm -rf /tmp/reaper.tar.xz /tmp/reaper_linux_x86_64 \
@@ -146,6 +153,7 @@ ENV PATH="/opt/wfdj/venv/bin:${PATH}"
 RUN pip install --upgrade pip wheel setuptools \
     && pip install \
       "vllm==${VLLM_VERSION}" \
+      "transformers==${TRANSFORMERS_VERSION}" \
       "matchering==${MATCHERING_VERSION}" \
       "librosa>=0.10,<0.12" \
       "soundfile>=0.12,<0.14" \

@@ -3,12 +3,23 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from wfdj_pod import deconstruct
 from wfdj_pod.deconstruct import DeconstructStageRunner
+
+
+def test_deconstruct_subprocess_receives_cache_paths_without_service_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('HF_HOME', '/workspace/hf')
+    monkeypatch.setenv('DATABASE_URL_MUSIC', 'db-test-value')
+    monkeypatch.setenv('VLLM_API_KEY', 'vllm-test-value')
+    result = deconstruct.run_isolated_stage('print-test-env', [
+        sys.executable, '-c', "import os; print(os.environ['HF_HOME']); print('DATABASE_URL_MUSIC' in os.environ or 'VLLM_API_KEY' in os.environ)",
+    ])
+    assert result.stdout.splitlines() == ['/workspace/hf', 'False']
 
 
 def test_separator_invokes_main_and_rejects_missing_outputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -26,6 +26,7 @@ for arg in "$@"; do
 done
 
 GHCR_OWNER="${GHCR_OWNER:-}"
+GHCR_OWNER="${GHCR_OWNER,,}"
 if [[ -z "${GHCR_OWNER}" ]]; then
   echo "ERROR: GHCR_OWNER environment variable is required (e.g. GHCR_OWNER=worldfamousdj)" >&2
   exit 2
@@ -48,14 +49,18 @@ BUILD_CMD=(
   --tag "${IMAGE_TAG}"
   --build-arg "CUDA_BASE_IMAGE=${CUDA_BASE_IMAGE}"
   --build-arg "VLLM_VERSION=${VLLM_VERSION}"
+  --build-arg "TRANSFORMERS_VERSION=${TRANSFORMERS_VERSION}"
   --build-arg "QWEN_MODEL_REVISION=${QWEN_MODEL_REVISION}"
   --build-arg "DSH_VERSION=${DSH_VERSION}"
   --build-arg "REAPER_VERSION=${REAPER_VERSION}"
+  --build-arg "REAPER_SHA256=${REAPER_SHA256}"
   --build-arg "SURGE_XT_VERSION=${SURGE_XT_VERSION}"
   --build-arg "VITAL_VERSION=${VITAL_VERSION}"
   --build-arg "LSP_PLUGINS_VERSION=${LSP_PLUGINS_VERSION}"
   --build-arg "RUNPODCTL_VERSION=${RUNPODCTL_VERSION}"
+  --build-arg "RUNPODCTL_SHA256=${RUNPODCTL_SHA256}"
   --build-arg "TAILSCALE_VERSION=${TAILSCALE_VERSION}"
+  --build-arg "TAILSCALE_SHA256=${TAILSCALE_SHA256}"
   --build-arg "MATCHERING_VERSION=${MATCHERING_VERSION}"
   --build-arg "NODE_MAJOR=${NODE_MAJOR}"
   --build-arg "GIT_SHA=${GIT_SHA}"
@@ -64,8 +69,10 @@ BUILD_CMD=(
 
 if [[ "${DRY_RUN}" -eq 1 ]]; then
   echo "[DRY-RUN] ${BUILD_CMD[*]}"
+  echo "[DRY-RUN] docker run --rm --network none --entrypoint /bin/bash ${IMAGE_TAG} /opt/wfdj/tools/check-image.sh"
 else
   "${BUILD_CMD[@]}"
+  docker run --rm --network none --entrypoint /bin/bash "${IMAGE_TAG}" /opt/wfdj/tools/check-image.sh
 fi
 
 if [[ "${NO_PUSH}" -eq 0 ]]; then
@@ -77,7 +84,7 @@ if [[ "${NO_PUSH}" -eq 0 ]]; then
   fi
 fi
 
-if [[ -n "${RUNPOD_API_KEY:-}" && -n "${RUNPOD_TEMPLATE_ID:-}" ]]; then
+if [[ "${NO_PUSH}" -eq 0 && -n "${RUNPOD_API_KEY:-}" && -n "${RUNPOD_TEMPLATE_ID:-}" ]]; then
   echo "[wfdj-build] Updating RunPod template ${RUNPOD_TEMPLATE_ID} via REST v2 -> ${IMAGE_TAG}"
   PAYLOAD="$(printf '{"imageName":"%s"}' "${IMAGE_TAG}")"
   if [[ "${DRY_RUN}" -eq 1 ]]; then
@@ -92,7 +99,7 @@ if [[ -n "${RUNPOD_API_KEY:-}" && -n "${RUNPOD_TEMPLATE_ID:-}" ]]; then
     echo "[wfdj-build] RunPod template ${RUNPOD_TEMPLATE_ID} updated to ${IMAGE_TAG}"
   fi
 else
-  echo "[wfdj-build] RUNPOD_API_KEY or RUNPOD_TEMPLATE_ID unset; skipping template API update."
+  echo "[wfdj-build] Skipping template API update."
 fi
 
 echo "[wfdj-build] Complete: ${IMAGE_TAG}"
