@@ -22,9 +22,9 @@ import {
 } from '../shared/index.js';
 import {
   buildSoundCloudAuthUrl,
-  generatePkcePair,
   validateAndCanonicalizeTrackUrl,
 } from '../worker/clients/soundcloud.js';
+import { beginEnrollment } from './oauth-state.js';
 import { authorizeAndAudit, type AuthzAction } from './authz.js';
 import { timedAck, type AckLatencyRingBuffer } from './card-updater.js';
 
@@ -52,6 +52,7 @@ export interface BotCommandDeps {
   slack?: CommandSlackClient;
   ackBuffer?: AckLatencyRingBuffer;
   now?: () => Date;
+  oauthEncryptionKey?: string;
   soundCloudOAuthConfig?: {
     clientId?: string;
     redirectUri?: string;
@@ -1270,25 +1271,16 @@ export async function handleSlashCommand(
     }
 
     if (sub === 'soundcloud-auth') {
-      const pkce = generatePkcePair();
-      const clientId = deps.soundCloudOAuthConfig?.clientId ?? '<SOUNDCLOUD_CLIENT_ID>';
-      const redirectUri = deps.soundCloudOAuthConfig?.redirectUri ?? '<SOUNDCLOUD_REDIRECT_URI>';
+      const clientId = deps.soundCloudOAuthConfig?.clientId;
+      const redirectUri = deps.soundCloudOAuthConfig?.redirectUri;
+      if (!clientId || !redirectUri || !deps.oauthEncryptionKey) return { ok: false, ephemeral: true, text: 'SoundCloud enrollment is not configured.' };
+      const pkce = await beginEnrollment(deps.pool, 'soundcloud', deps.oauthEncryptionKey, {id: actor.actorId, type: actor.actorType});
       const authUrl = buildSoundCloudAuthUrl({
         clientId,
         redirectUri,
         codeChallenge: pkce.codeChallenge,
         state: pkce.state,
       });
-      await deps.pool.query(
-        `INSERT INTO collab_events (actor_type, actor_id, event_type, channel, payload)
-         VALUES ($1, $2, 'soundcloud_oauth_start', $3, $4::jsonb)`,
-        [
-          actor.actorType,
-          actor.actorId,
-          ctx.channelId ?? null,
-          JSON.stringify({ state: pkce.state }),
-        ],
-      );
       return {
         ok: true,
         ephemeral: true,
@@ -1297,9 +1289,10 @@ export async function handleSlashCommand(
     }
 
     if (sub === 'tiktok-auth') {
-      const clientKey = deps.tiktokOAuthConfig?.clientKey ?? '<TIKTOK_CLIENT_KEY>';
-      const redirectUri = deps.tiktokOAuthConfig?.redirectUri ?? '<TIKTOK_REDIRECT_URI>';
-      const state = generatePkcePair().state;
+      const clientKey = deps.tiktokOAuthConfig?.clientKey;
+      const redirectUri = deps.tiktokOAuthConfig?.redirectUri;
+      if (!clientKey || !redirectUri || !deps.oauthEncryptionKey) return { ok: false, ephemeral: true, text: 'TikTok enrollment is not configured.' };
+      const { state } = await beginEnrollment(deps.pool, 'tiktok', deps.oauthEncryptionKey, {id: actor.actorId, type: actor.actorType});
       const url = new URL('https://www.tiktok.com/v2/auth/authorize/');
       url.searchParams.set('client_key', clientKey);
       url.searchParams.set('response_type', 'code');

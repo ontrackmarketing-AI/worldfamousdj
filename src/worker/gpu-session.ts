@@ -533,6 +533,7 @@ export async function ensureGpuSession(
   const podEnv: Record<string, string> = {
     DATABASE_URL_MUSIC: cfg.DATABASE_URL_MUSIC,
     WFDJ_SESSION_ID: sessionId,
+    POD_SESSION_STARTED_AT_EPOCH: String(Math.floor(startNow.getTime() / 1000)),
     VLLM_API_KEY: vllmApiKey,
     NIGHTLY_BOUNDARY_AT: nightlyBoundaryAt.toISOString(),
     TAILSCALE_AUTHKEY_STUDIO: tailscaleAuthKey,
@@ -581,11 +582,22 @@ export async function ensureGpuSession(
         });
       }
     } catch (err) {
-      logger.warn('gpu_session_list_pods_before_create_failed', {
-        sessionId,
-        attempt,
-        err,
-      });
+      logger.warn('gpu_session_list_pods_before_create_failed', { sessionId, attempt, err });
+      if (attempt < maxRetries) {
+        const delay = backoffScheduleSec[Math.min(attempt, backoffScheduleSec.length - 1)] ?? 30;
+        await sleepFn(delay * 1000);
+        continue;
+      }
+      // No create with an uncertain outcome occurred in this invocation: such
+      // failures return immediately below. Release this session after discovery
+      // failure rather than permanently blocking a retry that can start afresh.
+      const message = 'Runpod inventory unavailable; no create was attempted or accepted';
+      await pool.query(
+        `UPDATE gpu_sessions SET status = 'failed', stop_reason = 'error', fail_reason = $2,
+                stopped_at = now(), updated_at = now() WHERE id = $1 AND status = 'starting'`,
+        [sessionId, message],
+      );
+      return { ok: false, reason: 'error', sessionId, message };
     }
 
     // 4c. Create pod if not adopted
@@ -639,6 +651,11 @@ export async function ensureGpuSession(
         }
 
         const errMsg = err instanceof Error ? err.message : String(err);
+        // A timeout or server error may have created a pod despite the missing response.
+        // Retain the active lock and let discovery/reconciliation resolve it.
+        if (!(err instanceof RunPodApiError) || err.isRetryable || err.status === 0) {
+          return { ok: false, reason: 'error', sessionId, message: `Runpod create outcome uncertain: ${errMsg}` };
+        }
         await pool.query(
           `UPDATE gpu_sessions
               SET status = 'failed',

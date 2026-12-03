@@ -8,7 +8,7 @@
 
 import {
   computeLocalDateInstant,
-  enqueueJob,
+  JOB_SPECS,
   getLocalParts,
   type JobType,
   type Logger,
@@ -158,17 +158,28 @@ export class WatchdogScheduler {
 
     for (const item of due) {
       try {
-        const res = await enqueueJob(this.pool, {
-          jobType: item.jobType,
-          payload: item.payload,
-          idempotencyKey: item.idempotencyKey,
-          actorType: 'system',
-          actorId: 'wfdj-watchdog',
-        });
-        if (res.inserted) {
+        const spec = JOB_SPECS[item.jobType];
+        // Claim and enqueue in one statement: failures roll the claim back and
+        // concurrent schedulers serialize on the ledger's primary key.
+        const res = await this.pool.query<{ id: string }>(
+          `WITH claimed AS (
+             INSERT INTO scheduler_occurrences (job_type, idempotency_key)
+             VALUES ($1, $7) ON CONFLICT DO NOTHING RETURNING job_type
+           )
+           INSERT INTO jobs (job_type, status, priority, payload, max_attempts, run_on,
+                             run_after, idempotency_key, actor_type, actor_id)
+           SELECT $1, 'pending', $2, $3::jsonb, $4, $5, $6, $7, 'system', 'wfdj-watchdog'
+             FROM claimed
+           ON CONFLICT (job_type, idempotency_key)
+             WHERE idempotency_key IS NOT NULL AND status NOT IN ('failed','cancelled','dead_letter')
+           DO NOTHING RETURNING id`,
+          [item.jobType, spec.priority, JSON.stringify(item.payload), spec.maxAttempts,
+            spec.runOn, nowUtc.toISOString(), item.idempotencyKey],
+        );
+        if (res.rows[0]) {
           enqueued.push(item.idempotencyKey);
           this.logger.info('scheduled_job_enqueued', {
-            jobId: res.job.id,
+            jobId: res.rows[0].id,
             jobType: item.jobType,
             idempotencyKey: item.idempotencyKey,
           });

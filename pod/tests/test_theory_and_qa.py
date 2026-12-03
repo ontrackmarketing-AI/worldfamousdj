@@ -783,11 +783,10 @@ class TestDeconstructDropsKeyAndWorker(unittest.TestCase):
                 },
             }
             self.assertTrue(worker.run_once())
-            self.assertEqual(db.jobs[dx_job_id]["status"], "succeeded")
-            self.assertEqual(db.songs[song_id]["hydration_status"], "hydrated")
-            self.assertTrue(db.library_assets[asset_id]["audio_ready"])
-            # Bass asset receives companion inst_storage_uri (bass+other mixdown)
-            self.assertIsNotNone(db.library_assets[asset_id]["inst_storage_uri"])
+            # A legacy payload without transfer capabilities must not publish assets.
+            self.assertNotEqual(db.jobs[dx_job_id]["status"], "succeeded")
+            self.assertNotEqual(db.songs[song_id]["hydration_status"], "hydrated")
+            self.assertFalse(db.library_assets[asset_id].get("audio_ready", False))
 
             # Prune scratch protects bridge/ and active session log dir
             (td_path / "studio" / "scratch" / "bridge").mkdir(parents=True, exist_ok=True)

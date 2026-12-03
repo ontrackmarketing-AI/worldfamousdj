@@ -100,6 +100,7 @@ export async function startBot(env: NodeJS.ProcessEnv = process.env): Promise<Bo
       logger,
       slack: app.client as unknown as CommandSlackClient,
       ackBuffer,
+      oauthEncryptionKey: env.WFDJ_OAUTH_CALLBACK_ENABLED === '1' ? env.WFDJ_TOKEN_ENC_KEY : undefined,
       soundCloudOAuthConfig: {
         clientId: env.SOUNDCLOUD_CLIENT_ID,
         redirectUri: env.SOUNDCLOUD_REDIRECT_URI,
