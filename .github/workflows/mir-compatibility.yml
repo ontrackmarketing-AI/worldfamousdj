@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 733eeb4233dfe71af9a3ded9d9fd5081355a1d20
+          ref: 439f6e3e39197cbaf87e7ac6a2220b23b9718328
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -28,14 +28,29 @@ jobs:
           printf '%s  %s\n' 07940b22464072505165624df8792979f34947740097e10bc8cbd7ab11c278d7 "$RUNNER_TEMP/$wheel" | sha256sum -c -
           python -m pip install "$RUNNER_TEMP/$wheel"
           python -m pip install --no-build-isolation 'madmom @ git+https://github.com/CPJKU/madmom.git@27f032e8947204902c675e5e341a3faf5dc86dae' 'numpy==1.23.5' 'scipy==1.13.1'
-          python -m pip install 'allin1==1.1.0' 'demucs==4.0.1' 'torch==2.0.0+cpu' 'torchaudio==2.0.1+cpu' 'numpy==1.23.5' 'scipy==1.13.1' 'librosa==0.10.2.post1' 'numba==0.60.0' 'huggingface-hub<1'
+          python -m pip install 'allin1==1.1.0' 'demucs==4.0.1' 'torch==2.0.0+cpu' 'torchaudio==2.0.1+cpu' 'numpy==1.23.5' 'scipy==1.13.1' 'librosa==0.10.2.post1' 'numba==0.60.0' 'huggingface-hub<1' 'pydantic>=2,<3' 'httpx>=0.27,<1'
           python -m pip check
           python -c 'import allin1, madmom, torch, natten; from natten.functional import natten1dav, natten1dqkrpb, natten2dav, natten2dqkrpb; print(torch.__version__, natten.__version__)'
-      - name: Probe model and run timed allin1 analysis
+      - name: Verify the approved waveform and seed public checkpoints
         env:
-          HF_HOME: ${{ runner.temp }}/wfdj-hf
-          OMP_NUM_THREADS: '3'
+          WORKSPACE_DIR: ${{ runner.temp }}/wfdj-workspace
+          TORCH_HOME: ${{ runner.temp }}/wfdj-workspace/hf/checkpoints/demucs
         run: |
           source "$RUNNER_TEMP/mir/bin/activate"
           python scripts/fixtures/generate-bass.py "$RUNNER_TEMP/bass"
-          time python -c 'import allin1, sys; result=allin1.analyze(sys.argv[1], device="cpu"); print("bpm", result.bpm, "beats", len(result.beats), "sections", len(result.segments)); assert len(result.beats) and len(result.segments)' "$RUNNER_TEMP/bass/mix.wav"
+          printf '%s  %s\n' 3d9a56da7ada30bc51a9033d7f39d529c2b5eeb16da24be08ec52948cae0d1e5 "$RUNNER_TEMP/bass/mix.wav" | sha256sum -c -
+          WFDJ_ALLIN1_PYTHON="$RUNNER_TEMP/mir/bin/python" bash pod/tools/seed_volume.sh --allin1-only
+          python -c 'from demucs.pretrained import get_model; get_model("htdemucs")'
+      - name: Run the production structure stage on the approved audio with networking disabled
+        env:
+          HF_HOME: ${{ runner.temp }}/wfdj-workspace/hf
+          TORCH_HOME: ${{ runner.temp }}/wfdj-workspace/hf/checkpoints/demucs
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+          OMP_NUM_THREADS: '3'
+        run: |
+          export PYTHONPATH="$PWD/pod" WFDJ_ALLIN1_PYTHON="$RUNNER_TEMP/mir/bin/python" WFDJ_STUB=0
+          mkdir -p "$RUNNER_TEMP/analysis"
+          time sudo --preserve-env=PYTHONPATH,WFDJ_ALLIN1_PYTHON,WFDJ_STUB,HF_HOME,TORCH_HOME,HF_HUB_OFFLINE,TRANSFORMERS_OFFLINE,OMP_NUM_THREADS unshare --net \
+            "$WFDJ_ALLIN1_PYTHON" -c 'from pathlib import Path; import sys; from wfdj_pod.deconstruct import DeconstructStageRunner; from wfdj_pod.config import parse_versions_lock; lock=parse_versions_lock(Path(sys.argv[3])); result=DeconstructStageRunner(versions=lock).analyze_structure_allin1(Path(sys.argv[1]), Path(sys.argv[2])); print("bpm", result["bpm"], "beats", len(result["beats_ms"]), "sections", result["segments"]); assert 123 <= result["bpm"] <= 129 and len(result["beats_ms"]) > 120 and len(result["segments"]) >= 3' \
+            "$RUNNER_TEMP/bass/mix.wav" "$RUNNER_TEMP/analysis" "$PWD/pod/versions.lock"
