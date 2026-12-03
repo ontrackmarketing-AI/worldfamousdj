@@ -22,6 +22,7 @@ import logging
 import os
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -415,16 +416,25 @@ class PodWorker:
         try:
             if job_type == "deconstruct_track":
                 t0 = time.monotonic()
-                run_deconstruct_job(
-                    job=job,
-                    db=self.db,
-                    media=self.media,
-                    work_root=self.config.studio_root / "scratch",
-                    worker_id=self.config.worker_id,
-                    session_id=self.config.wfdj_session_id,
-                    lease_ttl_sec=self.config.worker_lease_ttl_sec,
-                    runner=self.deconstruct_runner,
-                )
+                if hasattr(self.db, "resolve_deconstruct_transfer"):
+                    capabilities = self.db.resolve_deconstruct_transfer(
+                        job_id, self.config.worker_id, self.config.wfdj_session_id,
+                        self.config.worker_lease_ttl_sec,
+                    )
+                    job = {**job, "payload": {**job["payload"], **capabilities}}
+                scratch = self.config.studio_root / "scratch"
+                scratch.mkdir(parents=True, exist_ok=True)
+                with tempfile.TemporaryDirectory(prefix="deconstruct-", dir=scratch) as attempt_dir:
+                    run_deconstruct_job(
+                        job=job,
+                        db=self.db,
+                        media=self.media,
+                        work_root=Path(attempt_dir),
+                        worker_id=self.config.worker_id,
+                        session_id=self.config.wfdj_session_id,
+                        lease_ttl_sec=self.config.worker_lease_ttl_sec,
+                        runner=self.deconstruct_runner,
+                    )
                 self.deconstruct_elapsed_sec += time.monotonic() - t0
             elif job_type == "music_make":
                 self._handle_music_make(job)

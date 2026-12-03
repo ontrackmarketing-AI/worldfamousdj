@@ -3,6 +3,7 @@
  * (§5.4, §5.8, §10.3, §12.1) and migrations 0007 / 0012 / 0014.
  */
 
+import { readFileSync } from 'node:fs';
 import type { Queryable } from './db.js';
 import {
   JOB_SPECS,
@@ -12,6 +13,23 @@ import {
   type JobType,
   type ServiceName,
 } from './types.js';
+
+function readReleaseIdentity(): Record<string, string> {
+  try {
+    // Resolve from the running module so a symlink flip cannot relabel an old process.
+    const marker = readFileSync(new URL('../../.wfdj-release', import.meta.url), 'utf8');
+    const [sha, instance] = marker.trimEnd().split('\n');
+    if (/^[a-f0-9]{40}$/.test(sha) && /^\S+$/.test(instance ?? '')) {
+      return { release_sha: sha, release_instance: instance };
+    }
+    throw new Error('Invalid .wfdj-release identity');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw error;
+  }
+}
+
+const releaseIdentity = readReleaseIdentity();
 
 /**
  * Exponential retry backoff per WFDJ-PRD.md §5.8:
@@ -132,7 +150,7 @@ export async function upsertServiceHeartbeat(
      VALUES ($1, now(), $2::jsonb)
      ON CONFLICT (service)
      DO UPDATE SET at = now(), detail = EXCLUDED.detail`,
-    [service, JSON.stringify(detail)],
+    [service, JSON.stringify({ ...detail, ...releaseIdentity })],
   );
 }
 

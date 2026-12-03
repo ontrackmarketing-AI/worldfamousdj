@@ -138,9 +138,11 @@ class HttpPresignedMediaClient:
 
             os.replace(tmp_path, dest)
             return DownloadResult(path=dest, sha256=actual, num_bytes=total)
+        except httpx.HTTPError:
+            tmp_path.unlink(missing_ok=True)
+            raise MediaTransferError("Media download failed") from None
         except Exception:
-            if tmp_path.exists():
-                tmp_path.unlink(missing_ok=True)
+            tmp_path.unlink(missing_ok=True)
             raise
 
     def upload_file(
@@ -164,15 +166,18 @@ class HttpPresignedMediaClient:
                         break
                     yield chunk
 
-        resp = self._client.put(
-            url,
-            content=_file_chunks(),
-            headers={
-                "Content-Type": content_type,
-                "Content-Length": str(num_bytes),
-            },
-        )
-        resp.raise_for_status()
+        try:
+            resp = self._client.put(
+                url,
+                content=_file_chunks(),
+                headers={
+                    "Content-Type": content_type,
+                    "Content-Length": str(num_bytes),
+                },
+            )
+            resp.raise_for_status()
+        except httpx.HTTPError:
+            raise MediaTransferError("Media upload failed") from None
         return UploadResult(
             uri=storage_uri,
             sha256=digest,

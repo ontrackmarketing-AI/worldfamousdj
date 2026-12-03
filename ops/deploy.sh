@@ -6,6 +6,7 @@
 #   ops/deploy.sh <git-tag-or-ref> [--force]
 
 set -euo pipefail
+umask 022
 
 if [[ $# -lt 1 ]]; then
   echo "Usage: $0 <git-tag-or-ref> [--force]" >&2
@@ -24,6 +25,7 @@ readonly APP_LINK="/opt/wfdj/app"
 readonly LOCK_FILE="/var/lock/wfdj/deploy.lock"
 readonly KEEP_RELEASES=5
 readonly HEARTBEAT_TIMEOUT_SEC=60
+readonly CHECK_DB_URL="${DATABASE_URL_DIRECT:?Export DATABASE_URL_DIRECT for migrations and heartbeat verification}"
 
 # Acquire exclusive deploy lock
 mkdir -p "$(dirname "${LOCK_FILE}")"
@@ -43,17 +45,33 @@ notify_slack() {
   fi
 }
 
-# Refuse deploy while a GPU session is active unless --force (WFDJ-PRD §12.2)
-CHECK_DB_URL="${DATABASE_URL_DIRECT:-${DATABASE_URL_READONLY:-}}"
-if [[ "${FORCE}" -eq 0 && -n "${CHECK_DB_URL}" ]]; then
-  ACTIVE_GPU="$(psql "${CHECK_DB_URL}" -tAc \
-    "SELECT count(*) FROM gpu_sessions WHERE status IN ('starting','on','draining','stopping');" \
-    2>/dev/null | tr -d '[:space:]' || echo '')"
-  if [[ -n "${ACTIVE_GPU}" && "${ACTIVE_GPU}" != "0" ]]; then
-    echo "ERROR: Refusing deploy while ${ACTIVE_GPU} active GPU session(s) exist. Stop studio first or pass --force." >&2
+query_db() {
+  PGCONNECT_TIMEOUT=5 PGOPTIONS="-c statement_timeout=5000" \
+    psql --dbname="${CHECK_DB_URL}" --no-psqlrc --no-password -qAt -v ON_ERROR_STOP=1 "$@"
+}
+
+require_idle_studio() {
+  if (( FORCE )); then
+    return
+  fi
+  local active_gpu
+  active_gpu="$(query_db -c "SELECT count(*) FROM gpu_sessions WHERE status IN ('starting','on','draining','stopping');")"
+  if [[ "${active_gpu}" != "0" ]]; then
+    echo "ERROR: Studio must be idle before deploy. Stop studio first or pass --force." >&2
     exit 1
   fi
-fi
+}
+
+point_app_at() {
+  local next_link="${APP_LINK}.next.$$"
+  ln -s "$1" "${next_link}" || return
+  if ! mv -Tf "${next_link}" "${APP_LINK}"; then
+    rm -f "${next_link}"
+    return 1
+  fi
+}
+
+require_idle_studio
 
 PREV_RELEASE=""
 if [[ -L "${APP_LINK}" ]]; then
@@ -71,13 +89,17 @@ echo "=== [1/7] Checking out ${GIT_REF} ==="
 git clone --quiet --depth 1 --branch "${GIT_REF}" "${REPO_URL}" "${TMP_CLONE}" 2>/dev/null \
   || { git clone --quiet "${REPO_URL}" "${TMP_CLONE}" && git -C "${TMP_CLONE}" checkout --quiet "${GIT_REF}"; }
 
-GIT_SHA="$(git -C "${TMP_CLONE}" rev-parse --short=12 HEAD)"
-RELEASE_DIR="${RELEASES_DIR}/${GIT_SHA}"
+GIT_SHA="$(git -C "${TMP_CLONE}" rev-parse HEAD)"
+RELEASE_DIR="${RELEASES_DIR}/${GIT_SHA:0:12}"
 
 if [[ -d "${RELEASE_DIR}" ]]; then
-  RELEASE_DIR="${RELEASES_DIR}/${GIT_SHA}-$(date -u +%Y%m%d%H%M%S)"
+  RELEASE_DIR="${RELEASE_DIR}-${TMP_CLONE##*.}"
 fi
 
+RELEASE_INSTANCE="${RELEASE_DIR##*/}"
+printf '%s\n%s\n' "${GIT_SHA}" "${RELEASE_INSTANCE}" > "${TMP_CLONE}/.wfdj-release"
+# mktemp creates mode 0700. The systemd service UIDs need to traverse the release.
+chmod 0755 "${TMP_CLONE}"
 mv "${TMP_CLONE}" "${RELEASE_DIR}"
 trap - EXIT
 
@@ -90,65 +112,73 @@ echo "=== [2/7] Installing dependencies, building, and testing in ${RELEASE_DIR}
 )
 
 echo "=== [3/7] Running direct-connection migrations (forward-only) ==="
-if [[ -n "${DATABASE_URL_DIRECT:-}" ]]; then
-  (
-    cd "${RELEASE_DIR}"
-    if [[ -f migrations/run-migrations.ts ]]; then
-      npx tsx migrations/run-migrations.ts
-    fi
-  )
-else
-  echo "INFO: DATABASE_URL_DIRECT not set in shell; skipping automatic migration step (run via op run before deploy if schema changed)."
-fi
+(
+  cd "${RELEASE_DIR}"
+  npm run db:migrate
+)
 
 echo "=== [4/7] Rendering per-service secrets via static root helper ==="
 sudo /usr/local/sbin/wfdj-render-env
 
 echo "=== [5/7] Flipping ${APP_LINK} -> ${RELEASE_DIR} and restarting trio ==="
-DEPLOY_START_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-ln -sfn "${RELEASE_DIR}" "${APP_LINK}"
-sudo /usr/bin/systemctl restart wfdj-bot wfdj-worker wfdj-watchdog
+require_idle_studio
+DEPLOY_START="$(query_db -c 'SELECT clock_timestamp();')"
+point_app_at "${RELEASE_DIR}"
 
 echo "=== [6/7] Verifying 3 fresh service_heartbeats within ${HEARTBEAT_TIMEOUT_SEC}s ==="
-HEARTBEATS_OK=0
-DEADLINE=$(( $(date +%s) + HEARTBEAT_TIMEOUT_SEC ))
-
-while (( $(date +%s) <= DEADLINE )); do
-  # First ensure systemd reports all three active
-  if systemctl is-active --quiet wfdj-bot && systemctl is-active --quiet wfdj-worker && systemctl is-active --quiet wfdj-watchdog; then
-    if [[ -n "${CHECK_DB_URL}" ]]; then
-      FRESH_COUNT="$(psql "${CHECK_DB_URL}" -tAc \
-        "SELECT count(*) FROM service_heartbeats WHERE service IN ('wfdj-bot','wfdj-worker','wfdj-watchdog') AND at >= '${DEPLOY_START_UTC}'::timestamptz;" \
-        2>/dev/null | tr -d '[:space:]' || echo '0')"
-      if [[ "${FRESH_COUNT}" == "3" ]]; then
-        HEARTBEATS_OK=1
-        break
-      fi
-    else
-      # Fallback if shell has no DB URL: verify all 3 units stayed active for >= 10 s
-      sleep 10
-      if systemctl is-active --quiet wfdj-bot && systemctl is-active --quiet wfdj-worker && systemctl is-active --quiet wfdj-watchdog; then
-        HEARTBEATS_OK=1
-        break
+verify_heartbeats() {
+  local deadline=$(( SECONDS + HEARTBEAT_TIMEOUT_SEC ))
+  local fresh_count
+  while (( SECONDS <= deadline )); do
+    # The units allow five rapid restarts. Roll back before they hit the limit.
+    if systemctl show --property=NRestarts --value wfdj-bot wfdj-worker wfdj-watchdog |
+       grep -Eq '^([2-9]|[1-9][0-9]+)$'; then
+      return 1
+    fi
+    if systemctl is-active --quiet wfdj-bot &&
+       systemctl is-active --quiet wfdj-worker &&
+       systemctl is-active --quiet wfdj-watchdog; then
+      fresh_count="$(query_db -v started="${DEPLOY_START}" -v sha="${GIT_SHA}" \
+        -v instance="${RELEASE_INSTANCE}" 2>/dev/null <<'SQL'
+SELECT count(*)
+FROM service_heartbeats
+WHERE service IN ('wfdj-bot', 'wfdj-worker', 'wfdj-watchdog')
+  AND at >= :'started'::timestamptz
+  AND detail->>'release_sha' = :'sha'
+  AND detail->>'release_instance' = :'instance';
+SQL
+      )" || fresh_count=0
+      if [[ "${fresh_count}" == "3" ]]; then
+        return 0
       fi
     fi
-  fi
-  sleep 3
-done
+    sleep 3
+  done
+  return 1
+}
 
-if (( HEARTBEATS_OK == 0 )); then
-  echo "ERROR: Fresh heartbeats not observed within ${HEARTBEAT_TIMEOUT_SEC}s — rolling back!" >&2
-  if [[ -n "${PREV_RELEASE}" && -d "${PREV_RELEASE}" ]]; then
-    ln -sfn "${PREV_RELEASE}" "${APP_LINK}"
+if ! sudo /usr/bin/systemctl restart wfdj-bot wfdj-worker wfdj-watchdog || ! verify_heartbeats; then
+  echo "ERROR: Restart or release heartbeat verification failed. Rolling back." >&2
+  if [[ -n "${PREV_RELEASE}" ]] && point_app_at "${PREV_RELEASE}" &&
+     sudo /usr/bin/systemctl restart wfdj-bot wfdj-worker wfdj-watchdog; then
+    rm -rf "${RELEASE_DIR}"
+    notify_slack "ROLLBACK: WFDJ deploy of ${GIT_REF} (${GIT_SHA}) failed. Restored ${PREV_RELEASE}."
+  elif [[ -z "${PREV_RELEASE}" ]]; then
+    rm -f "${APP_LINK}"
     sudo /usr/bin/systemctl restart wfdj-bot wfdj-worker wfdj-watchdog || true
+    notify_slack "ROLLBACK: First WFDJ deploy of ${GIT_REF} (${GIT_SHA}) failed. Cleared the app link."
+  else
+    notify_slack "ROLLBACK FAILED: WFDJ deploy of ${GIT_REF} (${GIT_SHA}) needs operator recovery."
+    echo "ERROR: Could not restore and restart ${PREV_RELEASE}." >&2
   fi
-  rm -rf "${RELEASE_DIR}"
-  notify_slack "ROLLBACK: WFDJ deploy of ${GIT_REF} (${GIT_SHA}) failed 60s heartbeat check; restored ${PREV_RELEASE:-none}."
   exit 1
 fi
 
 echo "=== [7/7] Pruning old releases (keeping last ${KEEP_RELEASES}) ==="
-mapfile -t ALL_RELEASES < <(ls -1dt "${RELEASES_DIR}"/*/ 2>/dev/null | sed 's:/*$::')
+mapfile -d '' -t ALL_RELEASES < <(
+  find "${RELEASES_DIR}" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%T@ %p\0' |
+    sort -znr | cut -z -d ' ' -f2-
+)
 CURRENT_TARGET="$(readlink -f "${APP_LINK}")"
 COUNT=0
 for dir in "${ALL_RELEASES[@]}"; do

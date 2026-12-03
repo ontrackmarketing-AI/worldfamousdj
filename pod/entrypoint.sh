@@ -11,6 +11,7 @@ log() {
   printf '[wfdj-entrypoint] %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2
 }
 
+POD_SESSION_STARTED_AT_EPOCH="${POD_SESSION_STARTED_AT_EPOCH:-$(date -u +%s)}"
 SESSION_ID="${WFDJ_SESSION_ID:-$(cat /proc/sys/kernel/random/uuid)}"
 TAILSCALE_HOSTNAME="${TAILSCALE_HOSTNAME_GPU_POD:-wfdj-music}"
 GUARD_PID=""
@@ -68,6 +69,7 @@ cat <<EOF > /run/wfdj/guard.env
 RUNPOD_POD_ID=${RUNPOD_POD_ID:-}
 RUNPOD_API_KEY=${RUNPOD_SELF_TOKEN}
 NIGHTLY_BOUNDARY_AT=${NIGHTLY_BOUNDARY_AT:-}
+POD_SESSION_STARTED_AT_EPOCH=${POD_SESSION_STARTED_AT_EPOCH}
 POD_GUARD_MAX_UPTIME_MIN=${POD_GUARD_MAX_UPTIME_MIN:-250}
 POD_GUARD_HEARTBEAT_LOSS_MIN=${POD_GUARD_HEARTBEAT_LOSS_MIN:-15}
 EOF
@@ -98,9 +100,10 @@ if [[ -n "${TAILSCALE_AUTHKEY_STUDIO:-}" ]]; then
 fi
 
 # Seed initial heartbeat timestamp so wfdj-pod-guard grants startup window
-date +%s > /run/wfdj/last_neon_heartbeat
-chown wfdjsvc:wfdjsvc /run/wfdj/last_neon_heartbeat
-chmod 0640 /run/wfdj/last_neon_heartbeat
+install -d -o wfdjsvc -g wfdjsvc -m 0700 /run/wfdj/heartbeat
+date +%s > /run/wfdj/heartbeat/last_neon_heartbeat
+chown wfdjsvc:wfdjsvc /run/wfdj/heartbeat/last_neon_heartbeat
+chmod 0600 /run/wfdj/heartbeat/last_neon_heartbeat
 
 # ---------------------------------------------------------------------------
 # Step 2: Scrub EVERY secret from PID 1 environment (§4.4 step 2)

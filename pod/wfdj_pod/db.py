@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -25,9 +27,14 @@ def touch_neon_heartbeat_file(heartbeat_file: Path, now_epoch: int | None = None
     ts = int(time.time()) if now_epoch is None else int(now_epoch)
     try:
         heartbeat_file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = heartbeat_file.with_name(f".{heartbeat_file.name}.tmp.{os.getpid()}")
-        tmp.write_text(f"{ts}\n", encoding="utf-8")
-        os.replace(tmp, heartbeat_file)
+        fd, tmp = tempfile.mkstemp(prefix=".heartbeat-", dir=heartbeat_file.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(f"{ts}\n")
+            os.replace(tmp, heartbeat_file)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
     except OSError:
         # In unprivileged local dev environments /run/wfdj may not be writable.
         pass
@@ -145,6 +152,8 @@ class PostgresPodDatabase:
     def __init__(self, database_url: str, heartbeat_file: Path) -> None:
         self._dsn = database_url
         self._heartbeat_file = heartbeat_file
+        self._active_attempt: int | None = None
+        self._active_session: str | None = None
 
     def _connect(self):
         import psycopg
@@ -287,6 +296,8 @@ class PostgresPodDatabase:
                     )
             conn.commit()
         touch_neon_heartbeat_file(self._heartbeat_file)
+        self._active_attempt = int(job["attempts"]) if job is not None else None
+        self._active_session = session_id if job is not None else None
         return dict(job) if job is not None else None
 
     def mark_job_running(
@@ -307,9 +318,13 @@ class PostgresPodDatabase:
                            updated_at = now()
                      WHERE id = %s::uuid
                        AND claimed_by = %s
+                       AND status = 'claimed' AND attempts = %s
+                       AND gpu_session_id = %s::uuid AND lease_expires_at > now()
                     """,
-                    (progress_note, job_id, worker_id),
+                    (progress_note, job_id, worker_id, self._active_attempt, self._active_session),
                 )
+                if cur.rowcount != 1:
+                    raise RuntimeError("Job lease no longer valid")
             conn.commit()
 
     def heartbeat_job(
@@ -335,8 +350,11 @@ class PostgresPodDatabase:
                          WHERE id = %s::uuid
                            AND claimed_by = %s
                            AND status IN ('claimed', 'running')
+                           AND gpu_session_id = %s::uuid
+                           AND lease_expires_at > now()
+                           AND attempts = %s
                         """,
-                        (lease_ttl_sec, progress_note, job_id, worker_id),
+                        (lease_ttl_sec, progress_note, job_id, worker_id, session_id, self._active_attempt),
                     )
                 else:
                     cur.execute(
@@ -348,9 +366,14 @@ class PostgresPodDatabase:
                          WHERE id = %s::uuid
                            AND claimed_by = %s
                            AND status IN ('claimed', 'running')
+                           AND gpu_session_id = %s::uuid
+                           AND lease_expires_at > now()
+                           AND attempts = %s
                         """,
-                        (lease_ttl_sec, job_id, worker_id),
+                        (lease_ttl_sec, job_id, worker_id, session_id, self._active_attempt),
                     )
+                if cur.rowcount != 1:
+                    raise RuntimeError("Job lease no longer valid")
                 cur.execute(
                     """
                     UPDATE gpu_sessions
@@ -423,8 +446,11 @@ class PostgresPodDatabase:
                                updated_at = now()
                          WHERE id = %s::uuid
                            AND claimed_by = %s
+                           AND status IN ('claimed', 'running')
+                           AND lease_expires_at > now()
+                           AND attempts = %s
                         """,
-                        (backoff_sec, fail_reason, error_message[:2000], job_id, worker_id),
+                        (backoff_sec, fail_reason, error_message[:2000], job_id, worker_id, self._active_attempt),
                     )
                 else:
                     cur.execute(
@@ -437,8 +463,11 @@ class PostgresPodDatabase:
                                updated_at = now()
                          WHERE id = %s::uuid
                            AND claimed_by = %s
+                           AND status IN ('claimed', 'running')
+                           AND lease_expires_at > now()
+                           AND attempts = %s
                         """,
-                        (fail_reason, error_message[:2000], job_id, worker_id),
+                        (fail_reason, error_message[:2000], job_id, worker_id, self._active_attempt),
                     )
             conn.commit()
 
@@ -547,6 +576,34 @@ class PostgresPodDatabase:
             for r in rows
         }
 
+    def resolve_deconstruct_transfer(
+        self, job_id: str, worker_id: str, session_id: str, lease_ttl_sec: int
+    ) -> dict[str, Any]:
+        """Request fresh capabilities without exposing the nonce or URLs in the jobs table."""
+        secret = secrets.token_hex(32)
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT public.request_deconstruct_transfer(%s::uuid, %s, %s::uuid, %s, %s) AS id",
+                    (job_id, worker_id, session_id, self._active_attempt, secret),
+                )
+                request_id = cur.fetchone()["id"]
+            conn.commit()
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT public.read_deconstruct_transfer(%s::uuid, %s) AS response", (request_id, secret))
+                    response = cur.fetchone()["response"]
+                conn.commit()
+            if response is not None:
+                if response.get("error"):
+                    raise RuntimeError("Deconstruction transfer request rejected")
+                return dict(response)
+            self.heartbeat_job(job_id, worker_id, session_id, lease_ttl_sec, progress_note="dx:transfer", bump_progress=False)
+            time.sleep(1)
+        raise RuntimeError("Timed out waiting for deconstruction transfer capabilities")
+
     def load_song_with_assets(self, song_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         with self._connect() as conn:
             with conn.cursor() as cur:
@@ -621,6 +678,18 @@ class PostgresPodDatabase:
         """Atomic final transaction (§6.4, §8.2 step 11): writes outputs + hydration_status + job succeeded."""
         with self._connect() as conn:
             with conn.cursor() as cur:
+                cur.execute(
+                    """SELECT id FROM jobs
+                         WHERE id = %s::uuid AND job_type = 'deconstruct_track'
+                           AND status = 'running' AND claimed_by = %s
+                           AND gpu_session_id = %s::uuid AND lease_expires_at > now()
+                           AND attempts = %s
+                         FOR UPDATE""",
+                    (job_id, worker_id, session_id, self._active_attempt),
+                )
+                if cur.fetchone() is None:
+                    raise RuntimeError("Deconstruction lease no longer valid")
+
                 for m in media_rows:
                     cur.execute(
                         """

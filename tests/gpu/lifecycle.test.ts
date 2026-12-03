@@ -34,6 +34,7 @@ import {
 } from '../../src/shared/index.js';
 import {
   HttpRunPodClient,
+  RunPodApiError,
   StubRunPodClient,
   StubTailscaleOAuthClient,
 } from '../../src/worker/clients/runpod.js';
@@ -264,6 +265,16 @@ class InMemoryWfdjDb implements Queryable {
     if (sql === 'SELECT status FROM gpu_sessions WHERE id = $1') {
       const s = this.sessions.get(String(values[0]));
       return ok(s ? [{ status: s.status }] : []);
+    }
+
+    if (sql.startsWith('UPDATE gpu_sessions SET pod_id = $2') && sql.includes("status = 'stopping'")) {
+      const s = this.sessions.get(String(values[0]));
+      if (!s || s.status !== 'starting') return ok([]);
+      s.pod_id = String(values[1]);
+      s.status = 'stopping';
+      s.stop_reason = 'provision_timeout';
+      s.pod_created_at = new Date(String(values[3]));
+      return ok([{ ...s }]);
     }
 
     // --- UPDATE gpu_sessions SET pod_id = ... WHERE id = $1 AND status = 'starting' ---
@@ -641,6 +652,7 @@ describe('Wave 4 GPU Session Lifecycle & 5-Layer Billing Guards', () => {
     // Verify ZERO standing R2 secrets in pod env
     const createdEnv = runpod.getCreatedEnv(first.session.pod_id!)!;
     assert.equal(createdEnv.WFDJ_SESSION_ID, first.session.id);
+    assert.equal(createdEnv.POD_SESSION_STARTED_AT_EPOCH, String(Math.floor(now().getTime() / 1000)));
     assert.ok(createdEnv.DATABASE_URL_MUSIC);
     assert.ok(createdEnv.VLLM_API_KEY);
     assert.ok(createdEnv.NIGHTLY_BOUNDARY_AT);
@@ -1509,7 +1521,7 @@ describe('Incident Relay, 10-Min Dedupe & Neon-Down Webhook Fallback', () => {
     assert.match(webhookPosts[0]!, /Neon DB unreachable/);
   });
 
-  it('14. HttpRunPodClient enforces REST v2 Secure Cloud, empty ports, action terminate, and strips env', async () => {
+  it('14. HttpRunPodClient enforces REST v2 Secure Cloud, empty ports, DELETE terminate, and strips env', async () => {
     const requests: Array<{ url: string; method: string; body: unknown }> = [];
     const mockFetch: typeof fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -1529,7 +1541,7 @@ describe('Incident Relay, 10-Min Dedupe & Neon-Down Webhook Fallback', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      if (method === 'POST' && url.endsWith('/pods/rp_live_1/action')) {
+      if (method === 'DELETE' && url.endsWith('/pods/rp_live_1')) {
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
       if (method === 'GET' && url.endsWith('/pods/rp_live_1')) {
@@ -1552,6 +1564,8 @@ describe('Incident Relay, 10-Min Dedupe & Neon-Down Webhook Fallback', () => {
       networkVolumeId: 'vol_1',
       ports: [],
       env: { VLLM_API_KEY: 'secret' },
+      registryAuthId: 'registry-1',
+      tags: { wfdj: 'studio' },
     });
     assert.equal(created.id, 'rp_live_1');
     assert.equal('env' in (created as unknown as Record<string, unknown>), false);
@@ -1559,15 +1573,149 @@ describe('Incident Relay, 10-Min Dedupe & Neon-Down Webhook Fallback', () => {
     const createReq = requests[0]!;
     assert.equal(createReq.url, 'https://api.runpod.io/v2/pods');
     assert.deepEqual((createReq.body as Record<string, unknown>).ports, []);
-    assert.equal((createReq.body as Record<string, unknown>).cloud, 'SECURE');
+    assert.deepEqual(createReq.body, {
+      name: 'wfdj-studio-test1234', templateId: 'tpl_1',
+      gpu: { id: 'NVIDIA RTX PRO 6000 Blackwell Server Edition', count: 1 },
+      cloud: 'SECURE', dataCenterIds: ['US-TX-3'],
+      mounts: { network: [{ volumeId: 'vol_1', path: '/workspace' }] },
+      ports: [], env: { VLLM_API_KEY: 'secret' }, registry: 'registry-1',
+    });
 
     const term = await client.terminatePod('rp_live_1');
     assert.equal(term.terminated, true);
-    assert.equal(requests[1]!.url, 'https://api.runpod.io/v2/pods/rp_live_1/action');
-    assert.deepEqual(requests[1]!.body, { action: 'terminate' });
+    assert.equal(requests[1]!.url, 'https://api.runpod.io/v2/pods/rp_live_1');
+    assert.equal(requests[1]!.method, 'DELETE');
+    assert.equal(requests[1]!.body, undefined);
 
     const gone = await client.getPod('rp_live_1');
     assert.equal(gone, null);
+  });
+
+  it('walks all inventory pages and rejects incomplete inventory', async () => {
+    const urls: string[] = [];
+    const client = new HttpRunPodClient({ apiKey: 'test', fetchImpl: async (input) => {
+      const url = String(input); urls.push(url);
+      return new Response(JSON.stringify(url.includes('cursor=')
+        ? { pods: [{ id: 'b', name: 'second', status: 'RUNNING' }], pagination: { hasNextPage: false, nextCursor: null } }
+        : { pods: [{ id: 'a', name: 'first', status: 'RUNNING' }], pagination: { hasNextPage: true, nextCursor: 'next' } }), { status: 200 });
+    }});
+    assert.deepEqual((await client.listPods()).map((p) => p.id), ['a', 'b']);
+    assert.match(urls[1]!, /cursor=next/);
+    const broken = new HttpRunPodClient({ apiKey: 'test', fetchImpl: async () => new Response('{}', { status: 200 }) });
+    await assert.rejects(() => broken.listPods(), /malformed/);
+  });
+
+  it('blocks creation when inventory discovery remains unavailable', async () => {
+    const db = new InMemoryWfdjDb();
+    const runpod = new StubRunPodClient();
+    let attempts = 0;
+    runpod.listPods = async () => { attempts++; throw new Error('inventory outage'); };
+    const result = await ensureGpuSession(
+      { pool: db, runpod, tailscale: new StubTailscaleOAuthClient(), cfg: makeWorkerCfg(), logger: silentLogger,
+        now: () => new Date('2026-12-01T18:00:00Z'), sleep: async () => undefined },
+      { actorType: 'curator', actorId: 'U_BRYSON' }, 'music_start');
+    assert.equal(result.ok, false);
+    assert.ok(attempts > 1);
+    assert.equal(runpod.getCreateCalls().length, 0);
+    assert.equal(db.activeSession(), undefined);
+  });
+
+  it('serializes genuinely concurrent starts while creation is in flight', async () => {
+    const db = new InMemoryWfdjDb();
+    let unblock!: () => void;
+    let entered!: () => void;
+    const inCreate = new Promise<void>((resolve) => { entered = resolve; });
+    const gate = new Promise<void>((resolve) => { unblock = resolve; });
+    const runpod = new StubRunPodClient({ onBeforeCreate: async () => { entered(); await gate; } });
+    const deps = { pool: db, runpod, tailscale: new StubTailscaleOAuthClient(), cfg: makeWorkerCfg(),
+      logger: silentLogger, now: () => new Date('2026-12-01T18:00:00Z'), sleep: async () => undefined };
+    const actor = { actorType: 'curator' as const, actorId: 'U_BRYSON' };
+    const first = ensureGpuSession(deps, actor, 'music_start');
+    await inCreate;
+    const second = await ensureGpuSession(deps, actor, 'music_start');
+    assert.equal(second.ok && second.alreadyActive, true);
+    unblock();
+    assert.equal((await first).ok, true);
+    assert.equal(runpod.getCreateCalls().length, 1);
+  });
+
+  it('retains ambiguous create lock across empty and failed inventory until pod becomes visible', async () => {
+    const db = new InMemoryWfdjDb();
+    const runpod = new StubRunPodClient();
+    runpod.createPod = async () => { throw new RunPodApiError('timeout after send', { status: 0, isRetryable: true }); };
+    let ms = Date.parse('2026-12-01T18:00:00Z');
+    const now = () => new Date(ms);
+    const result = await ensureGpuSession({ pool: db, runpod, tailscale: new StubTailscaleOAuthClient(),
+      cfg: makeWorkerCfg(), logger: silentLogger, now, sleep: async () => undefined },
+      { actorType: 'curator', actorId: 'U_BRYSON' }, 'music_start');
+    assert.equal(result.ok, false);
+    const session = db.activeSession()!;
+    assert.equal(session.status, 'starting');
+    ms += 421_000;
+    const originalList = runpod.listPods.bind(runpod);
+    runpod.listPods = async () => { throw new Error('inventory unavailable'); };
+    const watchdog = new GpuWatchdog({ pool: db, runpod, cfg: makeWatchdogCfg(), logger: silentLogger,
+      now, sleep: async () => undefined });
+    await watchdog.reconcileActiveSession();
+    assert.equal(db.activeSession()!.status, 'starting');
+    runpod.listPods = originalList;
+    await watchdog.reconcileActiveSession();
+    assert.equal(db.activeSession()!.status, 'starting');
+    runpod.seedPod({ id: 'delayed', name: session.pod_name!, status: 'RUNNING' });
+    await watchdog.reconcileActiveSession();
+    assert.equal(db.activeSession()!.status, 'stopping');
+    assert.equal(db.activeSession()!.pod_id, 'delayed');
+    assert.equal(db.incidents.some((incident) => incident.severity === 'critical'), true);
+    await watchdog.reconcileActiveSession();
+    assert.equal(db.activeSession(), undefined);
+  });
+
+  it('holds the allocation lock when create succeeds with malformed response', async () => {
+    const db = new InMemoryWfdjDb();
+    const client = new HttpRunPodClient({ apiKey: 'test', fetchImpl: async (_input, init) => {
+      if (init?.method === 'POST') return new Response('{}', { status: 201 });
+      return new Response(JSON.stringify({ pods: [], pagination: { hasNextPage: false, nextCursor: null } }), { status: 200 });
+    }});
+    const result = await ensureGpuSession({ pool: db, runpod: client, tailscale: new StubTailscaleOAuthClient(),
+      cfg: makeWorkerCfg(), logger: silentLogger, now: () => new Date('2026-12-01T18:00:00Z'), sleep: async () => undefined },
+      { actorType: 'curator', actorId: 'U_BRYSON' }, 'music_start');
+    assert.equal(result.ok, false);
+    assert.equal(db.activeSession()!.status, 'starting');
+  });
+
+  it('waits for a newly created pod after a transient GET 404', async () => {
+    const db = new InMemoryWfdjDb();
+    const runpod = new StubRunPodClient();
+    const now = () => new Date('2026-12-01T18:00:00Z');
+    const result = await ensureGpuSession({ pool: db, runpod, tailscale: new StubTailscaleOAuthClient(),
+      cfg: makeWorkerCfg(), logger: silentLogger, now, sleep: async () => undefined },
+      { actorType: 'curator', actorId: 'U_BRYSON' }, 'music_start');
+    assert.equal(result.ok, true);
+    const get = runpod.getPod.bind(runpod);
+    runpod.getPod = async () => null;
+    const watchdog = new GpuWatchdog({ pool: db, runpod, cfg: makeWatchdogCfg(), logger: silentLogger, now });
+    assert.equal((await watchdog.reconcileActiveSession()).action, 'waiting_starting');
+    assert.equal(db.activeSession()!.status, 'starting');
+    runpod.getPod = get;
+  });
+
+  it('retries failed termination on subsequent ticks and requires a GET 404', async () => {
+    const db = new InMemoryWfdjDb();
+    const runpod = new StubRunPodClient();
+    runpod.seedPod({ id: 'term', name: 'wfdj-studio-term', status: 'RUNNING' });
+    let attempts = 0;
+    const original = runpod.terminatePod.bind(runpod);
+    runpod.terminatePod = async (id) => { if (++attempts === 1) throw new Error('CLI failure'); return original(id); };
+    const watchdog = new GpuWatchdog({ pool: db, runpod, cfg: makeWatchdogCfg(), logger: silentLogger,
+      stopVerifyPollMs: 1, sleep: async () => undefined });
+    assert.equal(await watchdog.terminateAndVerify('term', 0), false);
+    assert.equal(await watchdog.terminateAndVerify('term', 0), true);
+    assert.equal(attempts, 2);
+    let getCalled = false;
+    runpod.terminatePod = async () => ({ terminated: true, alreadyGone: true });
+    runpod.getPod = async () => { getCalled = true; return null; };
+    assert.equal(await watchdog.terminateAndVerify('term', 0), true);
+    assert.equal(getCalled, true);
   });
 
   it('15. classifyStuckJob evaluates lease -> stall -> deadline in strict §10.3 order', () => {
