@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SOURCE_SHA: 733eeb4233dfe71af9a3ded9d9fd5081355a1d20
+      SOURCE_SHA: 89609c781d324422f32805453b3d29dcc15e7cfa
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,3 +41,17 @@ jobs:
           if docker image inspect "$image" >/dev/null 2>&1; then
             docker run --rm --network none --entrypoint /bin/bash "$image" /opt/wfdj/tools/probe-reaper-vst3.sh
           fi
+  allin1-layer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 89609c781d324422f32805453b3d29dcc15e7cfa
+          persist-credentials: false
+      - name: Build the isolated analysis layer on Linux
+        run: |
+          git rev-parse HEAD
+          docker build --progress=plain --file pod/Dockerfile --target allin1-builder --tag wfdj-allin1-probe .
+          docker image inspect wfdj-allin1-probe --format '{{.Id}} {{.Size}}'
+          docker run --rm --network none --entrypoint /opt/wfdj-allin1/bin/python wfdj-allin1-probe -c 'import allin1, madmom, natten, torch; print(torch.__version__, natten.__version__)'
