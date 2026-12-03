@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   linux-build:
-    if: ${{ !contains(github.event.head_commit.message, '[layer-only]') && !contains(github.event.head_commit.message, '[plugins-only]') && !contains(github.event.head_commit.message, '[mir-only]') && !contains(github.event.head_commit.message, '[layers-skip]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[layer-only]') && !contains(github.event.head_commit.message, '[plugins-only]') && !contains(github.event.head_commit.message, '[mir-only]') && !contains(github.event.head_commit.message, '[whisper-only]') && !contains(github.event.head_commit.message, '[layers-skip]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -87,3 +87,26 @@ jobs:
           docker build --progress=plain --file pod/Dockerfile --target mir-builder --tag wfdj-mir-probe .
           docker image inspect wfdj-mir-probe --format '{{.Id}} {{.Size}}'
           docker run --rm --network none --entrypoint /opt/wfdj/mir/bin/python wfdj-mir-probe -c 'import audio_separator, demucs, whisperx; print("MIR imports passed")'
+  whisper-seed:
+    if: ${{ contains(github.event.head_commit.message, '[whisper-only]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1bbb97b2f14d0608cefeabdedba0b69bb2433e7a
+          persist-credentials: false
+      - name: Build MIR and generate original synthetic speech
+        run: |
+          docker build --progress=plain --file pod/Dockerfile --target mir-builder --tag wfdj-mir-probe .
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng
+          mkdir -p "$RUNNER_TEMP/wfdj-whisper"
+          espeak-ng --stdout 'This is an original test of the spoken words.' > "$RUNNER_TEMP/wfdj-whisper/voice.wav"
+      - name: Seed ASR and English alignment checkpoints
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/wfdj-whisper:/workspace" -v "$PWD/pod:/src/pod:ro" --entrypoint /bin/bash wfdj-mir-probe /src/pod/tools/seed_volume.sh --whisper-only
+          docker run --rm -v "$RUNNER_TEMP/wfdj-whisper:/workspace" -v "$PWD/pod:/src/pod:ro" --entrypoint /bin/bash wfdj-mir-probe /src/pod/tools/seed_volume.sh --alignment-en-only
+      - name: Load VAD, transcribe and align with network disabled
+        run: |
+          docker run --rm --network none -v "$RUNNER_TEMP/wfdj-whisper:/workspace" -e HF_HOME=/workspace/hf -e TORCH_HOME=/workspace/hf/checkpoints/demucs -e HF_HUB_OFFLINE=1 -e OMP_NUM_THREADS=2 --entrypoint /opt/wfdj/mir/bin/python wfdj-mir-probe -c 'import whisperx; audio=whisperx.load_audio("/workspace/voice.wav"); model=whisperx.load_model("/workspace/hf/checkpoints/whisperx/large-v3-turbo",device="cpu",compute_type="int8"); result=model.transcribe(audio,language="en"); print("segments", result.get("segments")); assert result.get("segments"); align,meta=whisperx.load_align_model(language_code="en",device="cpu"); out=whisperx.align(result["segments"],align,meta,audio,"cpu"); print("aligned",out); assert any(s.get("words") for s in out["segments"])'
