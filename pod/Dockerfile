@@ -99,12 +99,19 @@ RUN curl -fsSL "https://github.com/runpod/runpodctl/releases/download/v${RUNPODC
 RUN curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install -g "@deepseek-ai/dsh@${DSH_VERSION}" \
+    && npm install -g "@deepseek-ai/dsh@${DSH_VERSION}" "@deepseek-ai/dsh-mcp-client@${DSH_VERSION}" \
+    && test "$(command -v dsh)" = /usr/bin/dsh \
+    && test "$(dsh --version)" = "${DSH_VERSION}" \
     && npm cache clean --force
 
 # dsh uses Cordis profile bundles/patches, not a profile.json tool denylist.
 # A real locked profile and its native-tool denials must be proven before live
 # agent use. No placeholder profile is installed or presented as secure.
+COPY pod/assets/dsh-candidate.patch.yml /etc/wfdj/dsh-candidate.patch.yml
+COPY pod/assets/dsh-headless /etc/wfdj/dsh-headless
+RUN chown -R root:root /etc/wfdj/dsh-headless /etc/wfdj/dsh-candidate.patch.yml \
+    && chmod -R a+rX,go-w /etc/wfdj/dsh-headless \
+    && chmod 0444 /etc/wfdj/dsh-candidate.patch.yml
 
 # ---------------------------------------------------------------------------
 # 4. Headless REAPER 7.x + Bass-Music VST3 Plugin Directories
@@ -157,6 +164,9 @@ RUN groupadd -g 10001 wfdjsvc \
     && useradd -m -u 10002 -g 10002 -s /bin/bash reaperd \
     && groupadd -g 10003 studio \
     && useradd -m -u 10003 -g 10003 -s /bin/bash studio \
+    && groupadd -g 10004 wfdj-render \
+    && usermod -aG wfdj-render wfdjsvc \
+    && usermod -aG wfdj-render reaperd \
     && chmod 0700 /home/wfdjsvc /home/reaperd /home/studio \
     && mkdir -p /home/reaperd/.config/REAPER/Scripts /home/reaperd/.config/REAPER/Effects/WFDJ \
     && chown -R reaperd:reaperd /home/reaperd/.config
@@ -166,8 +176,7 @@ RUN cat <<'EOF' > /etc/sudoers.d/wfdj-studio
 Defaults:wfdjsvc env_reset
 Defaults:wfdjsvc !requiretty
 wfdjsvc ALL=(studio) NOPASSWD: \
-  /usr/bin/dsh, \
-  /usr/local/bin/dsh, \
+  /usr/local/bin/wfdj-dsh "", \
   /opt/wfdj/venv/bin/wfdj-audio-qa, \
   /opt/wfdj/venv/bin/wfdj-theory-check, \
   /opt/wfdj/venv/bin/wfdj-keydetect, \
@@ -200,7 +209,9 @@ RUN chmod -R a+rX,go-w /opt/studio
 COPY pod/entrypoint.sh /usr/local/bin/wfdj-entrypoint.sh
 COPY pod/supervisord.conf /etc/supervisor/conf.d/wfdj-supervisord.conf
 COPY pod/tools/wfdj-pod-guard.sh /usr/local/sbin/wfdj-pod-guard.sh
-RUN chmod 0755 /usr/local/bin/wfdj-entrypoint.sh /usr/local/sbin/wfdj-pod-guard.sh \
+COPY pod/tools/wfdj-dsh /usr/local/bin/wfdj-dsh
+RUN chown root:root /usr/local/bin/wfdj-dsh \
+    && chmod 0755 /usr/local/bin/wfdj-dsh /usr/local/bin/wfdj-entrypoint.sh /usr/local/sbin/wfdj-pod-guard.sh \
     && chmod 0644 /etc/supervisor/conf.d/wfdj-supervisord.conf
 
 # No exposed TCP ports: Tailscale userspace SSH only; vLLM binds 127.0.0.1:8000
