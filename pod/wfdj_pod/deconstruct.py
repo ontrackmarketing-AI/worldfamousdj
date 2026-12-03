@@ -597,11 +597,25 @@ class DeconstructStageRunner:
             [
                 os.environ.get("WFDJ_MIR_PYTHON", "/opt/wfdj/mir/bin/python"),
                 "-c",
-                """import json, sys, whisperx
+                """import builtins, collections, hashlib, json, pathlib, sys, typing, whisperx
 import torch
+from omegaconf.base import ContainerMetadata, Metadata
+from omegaconf.listconfig import ListConfig
+from omegaconf.nodes import AnyNode
+from pyannote.audio.core.model import Introspection
+from pyannote.audio.core.task import Problem, Resolution, Specifications
+from torch.torch_version import TorchVersion
+
+vad_path = pathlib.Path(whisperx.__file__).parent / 'assets/pytorch_model.bin'
+if hashlib.sha256(vad_path.read_bytes()).hexdigest() != sys.argv[4]:
+    raise RuntimeError('WhisperX VAD checkpoint digest mismatch')
 
 audio = whisperx.load_audio(sys.argv[1])
-model = whisperx.load_model(sys.argv[2], device='cuda', compute_type='float16')
+allowed = [builtins.dict, builtins.int, builtins.list, collections.defaultdict,
+           ContainerMetadata, Metadata, ListConfig, AnyNode, Introspection,
+           Problem, Resolution, Specifications, TorchVersion, typing.Any]
+with torch.serialization.safe_globals(allowed):
+    model = whisperx.load_model(sys.argv[2], device='cuda', compute_type='float16')
 result = model.transcribe(audio)
 language = result.get('language')
 if not language:
@@ -625,6 +639,7 @@ with open(sys.argv[3], 'w', encoding='utf-8') as output:
                 str(vocals_wav),
                 model,
                 str(out_json),
+                self.versions.get("WHISPERX_VAD_SHA256", "0b5b3216d60a2d32fc086b47ea8c67589aaeb26b7e07fcbe620d6d0b83e209ea"),
             ],
             timeout_sec=240,
         )
