@@ -4,7 +4,7 @@
 
 CUDA_BASE_IMAGE="nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04"
 PYTHON_VERSION="3.11"
-NODE_MAJOR="20"
+NODE_MAJOR="22"
 
 # LLM inference & agent harness
 VLLM_VERSION="0.17.1"
@@ -14,7 +14,7 @@ QWEN_MAX_MODEL_LEN="262144"
 QWEN_GPU_MEMORY_UTILIZATION="0.80"
 QWEN_MTP_TOKENS="3"
 DSH_PACKAGE="@deepseek-ai/dsh"
-DSH_VERSION="0.2.0"
+DSH_VERSION="0.2.0-rc.2"
 
 # DAW & audio plugins (bass-music stack per SP-REAPER / §8.1)
 REAPER_VERSION="7.35"

@@ -10,7 +10,7 @@ FROM ${CUDA_BASE_IMAGE}
 
 ARG VLLM_VERSION=0.17.1
 ARG QWEN_MODEL_REVISION=c3a462cc3d38cf351f3b26cbd763469eeb74ef81
-ARG DSH_VERSION=0.2.0
+ARG DSH_VERSION=0.2.0-rc.2
 ARG REAPER_VERSION=7.35
 ARG SURGE_XT_VERSION=1.3.4
 ARG VITAL_VERSION=1.5.5
@@ -18,7 +18,7 @@ ARG LSP_PLUGINS_VERSION=1.2.21
 ARG RUNPODCTL_VERSION=1.14.10
 ARG TAILSCALE_VERSION=1.80.3
 ARG MATCHERING_VERSION=2.0.6
-ARG NODE_MAJOR=20
+ARG NODE_MAJOR=22
 ARG GIT_SHA=dev
 
 LABEL org.opencontainers.image.title="wfdj-pro6000-qwen-dsh" \
@@ -93,7 +93,7 @@ RUN curl -fsSL "https://github.com/runpod/runpodctl/releases/download/v${RUNPODC
     && chmod 0755 /usr/local/bin/runpodctl
 
 # ---------------------------------------------------------------------------
-# 3. Node.js 20 + pinned @deepseek-ai/dsh (built-in bash/fs tools disabled)
+# 3. Node.js 22 + pinned @deepseek-ai/dsh (secure profile remains unverified)
 # ---------------------------------------------------------------------------
 RUN curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
     && apt-get install -y --no-install-recommends nodejs \
@@ -101,38 +101,9 @@ RUN curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
     && npm install -g "@deepseek-ai/dsh@${DSH_VERSION}" \
     && npm cache clean --force
 
-# Locked dsh profile: ONLY wfdj-reaper-proxy MCP socket, zero native shell/fs tools (§4.4, §8.1)
-RUN mkdir -p /etc/wfdj/dsh && cat <<'EOF' > /etc/wfdj/dsh/profile.json
-{
-  "profile_name": "WFDJ Music",
-  "provider": {
-    "type": "openai-compatible",
-    "base_url": "http://127.0.0.1:8000/v1",
-    "api_key_env": "VLLM_API_KEY",
-    "model": "Qwen/Qwen3.8-27B-FP8"
-  },
-  "disabled_builtin_tools": [
-    "bash",
-    "shell",
-    "exec",
-    "read_file",
-    "write_file",
-    "edit_file",
-    "list_dir",
-    "glob",
-    "grep",
-    "web_fetch",
-    "web_search"
-  ],
-  "mcp_servers": {
-    "wfdj_reaper": {
-      "transport": "unix",
-      "socket_path": "/run/wfdj-proxy/mcp.sock"
-    }
-  }
-}
-EOF
-RUN chmod 0644 /etc/wfdj/dsh/profile.json
+# dsh uses Cordis profile bundles/patches, not a profile.json tool denylist.
+# A real locked profile and its native-tool denials must be proven before live
+# agent use. No placeholder profile is installed or presented as secure.
 
 # ---------------------------------------------------------------------------
 # 4. Headless REAPER 7.x + Bass-Music VST3 Plugin Directories
