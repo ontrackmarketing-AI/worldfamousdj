@@ -23,7 +23,7 @@ export class ConfigError extends Error {
 
 const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
 
-function envBool(defaultValue: boolean): z.ZodEffects<z.ZodTypeAny, boolean, unknown> {
+function envBool(defaultValue: boolean) {
   return z.preprocess((val) => {
     if (val === undefined || val === null || val === '') return defaultValue;
     if (typeof val === 'boolean') return val;
@@ -33,7 +33,7 @@ function envBool(defaultValue: boolean): z.ZodEffects<z.ZodTypeAny, boolean, unk
       if (lower === 'false' || lower === '0' || lower === 'no') return false;
     }
     return val;
-  }, z.boolean()) as unknown as z.ZodEffects<z.ZodTypeAny, boolean, unknown>;
+  }, z.boolean());
 }
 
 const requiredNonEmpty = z.string().trim().min(1, 'required');
