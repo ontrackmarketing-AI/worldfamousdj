@@ -469,9 +469,11 @@ export function createProgressionHandlers(deps: ProgressionHandlerDeps): {
       deps.config.WFDJ_TOKEN_ENC_KEY_PREV,
     );
     if (!token) {
+      await alertDisabledProvider(pool, 'soundcloud', 'not_enrolled');
       return { skipped: true, reason: 'no_soundcloud_token' };
     }
     if (token.lastError) {
+      await alertDisabledProvider(pool, 'soundcloud', 'reauthorization_required');
       logger.warn('sc_poll_skipped_auth_error', { lastError: token.lastError });
       return { skipped: true, reason: 'oauth_error_pending_reauth' };
     }
@@ -481,6 +483,7 @@ export function createProgressionHandlers(deps: ProgressionHandlerDeps): {
     );
     const accountId = accountRes.rows[0]?.id;
     if (!accountId) {
+      await alertDisabledProvider(pool, 'soundcloud', 'no_active_account');
       return { skipped: true, reason: 'no_active_soundcloud_account' };
     }
 
