@@ -815,6 +815,7 @@ class ProxyEngine:
         path_jail: PathJail | None = None,
         gate_store: ToolGateStore | None = None,
         active_job: ActiveJobContext | None = None,
+        require_active_job: bool = False,
         pending_timeout_sec: float = 30.0,
         asked_timeout_sec: float = 600.0,
         gate_poll_interval_sec: float = 0.5,
@@ -823,6 +824,7 @@ class ProxyEngine:
         self.path_jail = path_jail if path_jail is not None else PathJail()
         self.gate_store = gate_store if gate_store is not None else StubToolGateStore(mode="deny")
         self.active_job = active_job
+        self.require_active_job = require_active_job
         self.pending_timeout_sec = pending_timeout_sec
         self.asked_timeout_sec = asked_timeout_sec
         self.gate_poll_interval_sec = gate_poll_interval_sec
@@ -1185,6 +1187,8 @@ class ProxyEngine:
                     verb=verb,
                     hint=f"Verb '{verb}' is not in the fixed 52-verb WFDJ allowlist.",
                 )
+            if self.require_active_job and self.active_job is None and verb != "session.heartbeat":
+                return self._err("no_active_job", 1, verb=verb, hint="Wait for the pod worker to bind a Make Plan.")
 
             # 2. Check per-job budgets (except session.heartbeat / session.checkpoint)
             if self.active_job is not None and verb not in {"session.heartbeat", "session.checkpoint"}:
@@ -1646,6 +1650,7 @@ def main(argv: list[str] | None = None) -> int:
         adapter=ReaperMCPAdapter(backend=backend),
         path_jail=PathJail(args.studio_root),
         gate_store=gate_store,
+        require_active_job=os.environ.get("WFDJ_STUB") != "1",
     )
     server = create_proxy_server(engine, args.socket)
     try:
