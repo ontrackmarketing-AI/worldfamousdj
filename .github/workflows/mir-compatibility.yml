@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 439f6e3e39197cbaf87e7ac6a2220b23b9718328
+          ref: c2759701a447a137005acbe402ac523b93ee34b6
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -52,7 +52,9 @@ jobs:
           export PYTHONPATH="$PWD/pod" WFDJ_ALLIN1_PYTHON="$RUNNER_TEMP/mir/bin/python" WFDJ_STUB=0
           mkdir -p "$RUNNER_TEMP/analysis"
           ls -l "$TORCH_HOME/hub/checkpoints"
-          sudo --preserve-env=TORCH_HOME,OMP_NUM_THREADS unshare --net "$WFDJ_ALLIN1_PYTHON" -m demucs.separate --out "$RUNNER_TEMP/demix-direct" --name htdemucs --device cpu "$RUNNER_TEMP/bass/mix.wav"
-          time sudo --preserve-env=PYTHONPATH,WFDJ_ALLIN1_PYTHON,WFDJ_STUB,HF_HOME,TORCH_HOME,HF_HUB_OFFLINE,TRANSFORMERS_OFFLINE,OMP_NUM_THREADS unshare --net \
-            "$WFDJ_ALLIN1_PYTHON" -c 'from pathlib import Path; import sys; from wfdj_pod.deconstruct import DeconstructStageRunner; from wfdj_pod.config import parse_versions_lock; lock=parse_versions_lock(Path(sys.argv[3])); result=DeconstructStageRunner(versions=lock).analyze_structure_allin1(Path(sys.argv[1]), Path(sys.argv[2])); print("bpm", result["bpm"], "beats", len(result["beats_ms"]), "sections", result["segments"]); assert 123 <= result["bpm"] <= 129 and len(result["beats_ms"]) > 120 and len(result["segments"]) >= 3' \
-            "$RUNNER_TEMP/bass/mix.wav" "$RUNNER_TEMP/analysis" "$PWD/pod/versions.lock"
+          if ! time sudo --preserve-env=PYTHONPATH,WFDJ_ALLIN1_PYTHON,WFDJ_STUB,HF_HOME,TORCH_HOME,HF_HUB_OFFLINE,TRANSFORMERS_OFFLINE,OMP_NUM_THREADS unshare --net \
+            "$WFDJ_ALLIN1_PYTHON" -c 'from pathlib import Path; import sys; from wfdj_pod.deconstruct import DeconstructStageRunner; from wfdj_pod.config import parse_versions_lock; out=Path(sys.argv[2]); runner=DeconstructStageRunner(versions=parse_versions_lock(Path(sys.argv[3]))); normalized=out/"master_44k24.wav"; print("normalized", runner.normalize_wav(Path(sys.argv[1]), normalized)); result=runner.analyze_structure_allin1(normalized, out); print("bpm", result["bpm"], "beats", len(result["beats_ms"]), "sections", result["segments"]); assert 123 <= result["bpm"] <= 129 and len(result["beats_ms"]) > 120 and len(result["segments"]) >= 3' \
+            "$RUNNER_TEMP/bass/mix.wav" "$RUNNER_TEMP/analysis" "$PWD/pod/versions.lock"; then
+            sudo --preserve-env=TORCH_HOME,OMP_NUM_THREADS unshare --net "$WFDJ_ALLIN1_PYTHON" -m demucs.separate --out "$RUNNER_TEMP/demix-direct" --name htdemucs --device cpu "$RUNNER_TEMP/analysis/master_44k24.wav"
+            exit 1
+          fi
