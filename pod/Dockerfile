@@ -182,6 +182,7 @@ wfdjsvc ALL=(studio) NOPASSWD: \
   /opt/wfdj/venv/bin/wfdj-keydetect, \
   /opt/wfdj/venv/bin/python -m wfdj_pod.deconstruct *, \
   /opt/wfdj/venv/bin/python -m wfdj_pod.mastering *
+wfdjsvc ALL=(reaperd) NOPASSWD: /usr/local/bin/wfdj-master-reaper ""
 EOF
 RUN chmod 0440 /etc/sudoers.d/wfdj-studio && visudo -cf /etc/sudoers.d/wfdj-studio
 
@@ -210,8 +211,9 @@ COPY pod/entrypoint.sh /usr/local/bin/wfdj-entrypoint.sh
 COPY pod/supervisord.conf /etc/supervisor/conf.d/wfdj-supervisord.conf
 COPY pod/tools/wfdj-pod-guard.sh /usr/local/sbin/wfdj-pod-guard.sh
 COPY pod/tools/wfdj-dsh /usr/local/bin/wfdj-dsh
-RUN chown root:root /usr/local/bin/wfdj-dsh \
-    && chmod 0755 /usr/local/bin/wfdj-dsh /usr/local/bin/wfdj-entrypoint.sh /usr/local/sbin/wfdj-pod-guard.sh \
+COPY pod/tools/wfdj-master-reaper.sh /usr/local/bin/wfdj-master-reaper
+RUN chown root:root /usr/local/bin/wfdj-dsh /usr/local/bin/wfdj-master-reaper \
+    && chmod 0755 /usr/local/bin/wfdj-dsh /usr/local/bin/wfdj-master-reaper /usr/local/bin/wfdj-entrypoint.sh /usr/local/sbin/wfdj-pod-guard.sh \
     && chmod 0644 /etc/supervisor/conf.d/wfdj-supervisord.conf
 
 # No exposed TCP ports: Tailscale userspace SSH only; vLLM binds 127.0.0.1:8000

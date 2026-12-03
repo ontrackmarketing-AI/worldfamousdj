@@ -163,6 +163,7 @@ class DshAgentHarness:
     """Run the isolated DSH runtime and retrieve artifacts from the trusted proxy."""
 
     WRAPPER = Path("/usr/local/bin/wfdj-dsh")
+    PROFILE_VERIFIED = Path("/etc/wfdj/dsh-profile-verified")
     ARRANGEMENT_TOOLS = frozenset({
         "mcp__wfdj__item__place", "mcp__wfdj__item__move", "mcp__wfdj__item__trim",
         "mcp__wfdj__item__duplicate", "mcp__wfdj__item__loop", "mcp__wfdj__item__bounce",
@@ -488,7 +489,7 @@ class PodWorker:
         if self.harness is None:
             if config.stub_mode:
                 self.harness = StubAgentHarness()
-            elif DshAgentHarness.WRAPPER.is_file():
+            elif DshAgentHarness.WRAPPER.is_file() and DshAgentHarness.PROFILE_VERIFIED.is_file():
                 self.harness = DshAgentHarness(config, self.is_draining)
         self.mastering_backend = mastering_backend or (
             StubMasteringBackend() if config.stub_mode else None
@@ -543,6 +544,7 @@ class PodWorker:
             {
                 "worker_id": self.config.worker_id,
                 "deconstruct_elapsed_sec": round(self.deconstruct_elapsed_sec, 1),
+                "make_enabled": self.harness is not None,
                 "draining": self.is_draining(),
             },
         )
@@ -557,6 +559,7 @@ class PodWorker:
             session_id=self.config.wfdj_session_id,
             lease_ttl_sec=self.config.worker_lease_ttl_sec,
             allow_deconstruct=allow_deconstruct,
+            allow_make=self.harness is not None,
         )
         if job is None:
             return False
