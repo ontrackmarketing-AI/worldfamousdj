@@ -335,6 +335,7 @@ export function buildWorkerHandlerRegistry(
     config: deps.cfg,
     mediaStore: deps.mediaStore,
     soundCloud: deps.soundCloud,
+    soundCloudDisabled: !deps.cfg.WFDJ_STUB && !(deps.cfg.SOUNDCLOUD_CLIENT_ID && deps.cfg.SOUNDCLOUD_CLIENT_SECRET),
     slack: deps.slack,
   });
 
@@ -348,6 +349,7 @@ export function buildWorkerHandlerRegistry(
     mediaStore: deps.mediaStore,
     gemini: deps.gemini,
     tiktok: deps.tiktok,
+    tiktokDisabled: !deps.cfg.WFDJ_STUB && !(deps.cfg.TIKTOK_CLIENT_KEY && deps.cfg.TIKTOK_CLIENT_SECRET),
     slack: deps.slack,
     cfg: deps.cfg,
     logger: deps.logger,
@@ -442,6 +444,13 @@ export function buildWorkerHandlerRegistry(
   };
 }
 
+/** Disabled integrations must never fabricate provider responses in production. */
+function disabledProvider<T extends object>(name: string): T {
+  return new Proxy({} as T, {
+    get() { return () => { throw new Error(`${name} integration is disabled`); }; },
+  });
+}
+
 export function createWorkerRuntime(
   cfg: WorkerConfig,
   overrides: WorkerRuntimeOverrides = {},
@@ -522,13 +531,13 @@ export function createWorkerRuntime(
           redirectUri:
             cfg.SOUNDCLOUD_REDIRECT_URI ?? 'https://localhost/oauth/soundcloud/callback',
         })
-      : new StubSoundCloudClient());
+      : cfg.WFDJ_STUB ? new StubSoundCloudClient() : disabledProvider<SoundCloudClient>('SoundCloud'));
 
   const tiktok: TikTokDisplayClient =
     overrides.tiktok ??
     (!cfg.WFDJ_STUB && cfg.TIKTOK_CLIENT_KEY && cfg.TIKTOK_CLIENT_SECRET
       ? createTikTokDisplayClient(cfg)
-      : new StubTikTokDisplayClient());
+      : cfg.WFDJ_STUB ? new StubTikTokDisplayClient() : disabledProvider<TikTokDisplayClient>('TikTok'));
 
   const opsLlm: OpsLlmClient =
     overrides.opsLlm ?? createOpsLlmClient(cfg, { logger });

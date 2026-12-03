@@ -387,6 +387,7 @@ export interface ProgressionHandlerDeps {
   > & { SLACK_TEAM_ID?: string };
   mediaStore: MediaStore;
   soundCloud: SoundCloudClient;
+  soundCloudDisabled?: boolean;
   slack?: SlackPostClient;
   probeBuffer?: (buf: Buffer, filenameHint?: string) => Promise<AudioProbeResult>;
   fetchMetadataForExternalUrl?: (
@@ -449,6 +450,7 @@ export function createProgressionHandlers(deps: ProgressionHandlerDeps): {
   const nowFn = deps.now ?? (() => new Date());
 
   const sc_poll: WorkerJobHandler = async ({ pool, logger, progress }) => {
+    if (deps.soundCloudDisabled) return { skipped: true, reason: 'soundcloud_disabled' };
     const playlistId = deps.config.SOUNDCLOUD_REVIEW_PLAYLIST_ID;
     if (!playlistId) {
       return { skipped: true, reason: 'SOUNDCLOUD_REVIEW_PLAYLIST_ID not configured' };

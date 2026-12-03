@@ -227,9 +227,9 @@ describe('Offline SQL static checks (0001-0018 & migration runner helpers)', () 
   const files = loadMigrationFiles(MIGRATIONS_DIR);
   const byPrefix = new Map(files.map((f) => [f.version.slice(0, 4), f]));
 
-  test('0001-0018 exist in exact sequential order with no gaps', () => {
-    assert.equal(files.length, 18, `Expected 18 migrations, found ${files.length}`);
-    for (let i = 1; i <= 18; i += 1) {
+  test('0001-0019 exist in exact sequential order with no gaps', () => {
+    assert.equal(files.length, 19, `Expected 19 migrations, found ${files.length}`);
+    for (let i = 1; i <= 19; i += 1) {
       const prefix = String(i).padStart(4, '0');
       assert.equal(
         files[i - 1].version.slice(0, 4),
@@ -388,7 +388,7 @@ describe('Offline SQL static checks (0001-0018 & migration runner helpers)', () 
   });
 
   test('0018 has all 6 append-only triggers, complete grants matrix, and correct RLS policies', () => {
-    const { tables } = analyzeSchemaMigrations(files);
+    const { tables } = analyzeSchemaMigrations(files.filter((file) => file.version.slice(0, 4) <= '0018'));
     const m0018 = byPrefix.get('0018');
     assert.ok(m0018);
 
