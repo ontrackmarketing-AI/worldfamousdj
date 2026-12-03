@@ -6,10 +6,11 @@ permissions:
   contents: read
 jobs:
   linux-build:
+    if: ${{ !contains(github.event.head_commit.message, '[layer-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SOURCE_SHA: 89609c781d324422f32805453b3d29dcc15e7cfa
+      SOURCE_SHA: 8226676d9fb0a43eec1319b3e27ee164de379fca
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,11 +48,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 89609c781d324422f32805453b3d29dcc15e7cfa
+          ref: 8226676d9fb0a43eec1319b3e27ee164de379fca
           persist-credentials: false
       - name: Build the isolated analysis layer on Linux
         run: |
           git rev-parse HEAD
           docker build --progress=plain --file pod/Dockerfile --target allin1-builder --tag wfdj-allin1-probe .
           docker image inspect wfdj-allin1-probe --format '{{.Id}} {{.Size}}'
-          docker run --rm --network none --entrypoint /opt/wfdj-allin1/bin/python wfdj-allin1-probe -c 'import allin1, madmom, natten, torch; print(torch.__version__, natten.__version__)'
+          docker run --rm --network none --entrypoint /opt/wfdj/python311/venv/bin/python wfdj-allin1-probe -c 'import allin1, madmom, natten, torch; print(torch.__version__, natten.__version__)'
