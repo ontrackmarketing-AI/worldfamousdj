@@ -224,12 +224,12 @@ function analyzeSchemaMigrations(files: ReturnType<typeof loadMigrationFiles>): 
 }
 
 describe('Offline SQL static checks (0001-0018 & migration runner helpers)', () => {
-  const files = loadMigrationFiles(MIGRATIONS_DIR).filter((file) => file.version.slice(0, 4) <= '0019');
+  const files = loadMigrationFiles(MIGRATIONS_DIR);
   const byPrefix = new Map(files.map((f) => [f.version.slice(0, 4), f]));
 
-  test('0001-0019 exist in exact sequential order with no gaps', () => {
-    assert.equal(files.length, 19, `Expected 19 migrations, found ${files.length}`);
-    for (let i = 1; i <= 19; i += 1) {
+  test('the baseline and subsequent migrations are present in order with no gaps', () => {
+    assert.ok(files.length >= 18, `Expected at least the 18 baseline migrations, found ${files.length}`);
+    for (let i = 1; i <= files.length; i += 1) {
       const prefix = String(i).padStart(4, '0');
       assert.equal(
         files[i - 1].version.slice(0, 4),
@@ -598,11 +598,12 @@ describe(
       }
     }
 
-    test('migrations 0001-0018 applied cleanly, idempotent re-run, and checksum mismatch fails', async () => {
-      const countRes = await ownerClient.query<{ cnt: string }>(
-        'SELECT count(*)::text AS cnt FROM schema_migrations'
+    test('all migrations are applied with matching checksums, rerun idempotently, and reject tampering', async () => {
+      const files = loadMigrationFiles(MIGRATIONS_DIR);
+      const history = await ownerClient.query<{ version: string; checksum: string }>(
+        'SELECT version, checksum FROM schema_migrations ORDER BY version'
       );
-      assert.equal(Number(countRes.rows[0].cnt), 18);
+      assert.deepEqual(history.rows, files.map(({ version, checksum }) => ({ version, checksum })));
 
       // Idempotent second run applies 0
       const rerun = await runMigrations({
@@ -611,7 +612,7 @@ describe(
         logger: () => {},
       });
       assert.equal(rerun.applied.length, 0);
-      assert.equal(rerun.skipped.length, 18);
+      assert.equal(rerun.skipped.length, files.length);
 
       // Pooled URL refused unless allowPooled=true
       await assert.rejects(
@@ -627,7 +628,7 @@ describe(
       // Tampered file triggers MigrationChecksumError
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wfdj-mig-tamper-'));
       try {
-        for (const f of loadMigrationFiles(MIGRATIONS_DIR)) {
+        for (const f of files) {
           fs.copyFileSync(f.filePath, path.join(tmpDir, f.filename));
         }
         const tampered = path.join(tmpDir, '0014_queue_gpu_actor.sql');
