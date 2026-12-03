@@ -141,13 +141,28 @@ assert PodWorker(cfg,db,HttpPresignedMediaClient()).run_once()
  if (workerExit !== 0) throw Error('PodWorker execution failed');
  const status = await admin.query('SELECT status, error_message FROM jobs WHERE id=$1',[job2]);
  if(status.rows[0].status !== 'succeeded') throw Error(`PodWorker job failed: ${status.rows[0].error_message}`);
- const published = await admin.query(`SELECT m.uri, m.sha256, m.bytes FROM media_objects m
-   JOIN library_assets a ON a.storage_uri=m.uri WHERE a.id=$1 AND a.audio_ready`,[asset2]);
- if(published.rowCount !== 1) throw Error('missing published media');
- const downloaded = await fetch(url(published.rows[0].uri));
- if (!downloaded.ok) throw Error('published URI unavailable');
- const downloadedBytes = Buffer.from(await downloaded.arrayBuffer());
- if(downloadedBytes.length !== Number(published.rows[0].bytes) || createHash('sha256').update(downloadedBytes).digest('hex') !== published.rows[0].sha256) throw Error('published URI digest mismatch');
- console.log('Expired and partial transfers rejected; retry and PodWorker claim succeeded; published URI retrieved and verified; wrong nonce denied');
+ const published = await admin.query<{ kind: string; uri: string; sha256: string; bytes: string }>(
+   `SELECT s.stem_type AS kind, m.uri, m.sha256, m.bytes
+      FROM song_stems s JOIN media_objects m ON m.uri = s.storage_uri
+     WHERE s.song_id = $1
+     UNION ALL
+    SELECT 'slice', m.uri, m.sha256, m.bytes
+      FROM library_assets a JOIN media_objects m ON m.uri = a.storage_uri
+     WHERE a.id = $2 AND a.audio_ready
+     ORDER BY kind`,
+   [song2, asset2],
+ );
+ const expectedKinds = ['bass', 'drums', 'instrumental', 'other', 'slice', 'vocals'];
+ if (published.rows.map(row => row.kind).join() !== expectedKinds.join()) {
+   throw Error('missing or duplicate published stems or slice');
+ }
+ for (const row of published.rows) {
+   const downloaded = await fetch(url(row.uri));
+   if (!downloaded.ok) throw Error(`published ${row.kind} unavailable`);
+   const bytes = Buffer.from(await downloaded.arrayBuffer());
+   if (bytes.length !== Number(row.bytes) || createHash('sha256').update(bytes).digest('hex') !== row.sha256) {
+     throw Error(`published ${row.kind} digest or size mismatch`);
+   }
+ }
+ console.log('Expired and partial transfers rejected. Retrieved and verified five fixture stems and one slice after worker claim and retry.');
 } finally { server.close(); await Promise.all([admin.end(),app.end(),music.end()]); }
-
