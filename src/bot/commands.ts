@@ -9,6 +9,7 @@
  *      RunPod / Gemini / Jev / R2 heavy work inline in the command handler).
  */
 
+import { randomUUID } from 'node:crypto';
 import type { App } from '@slack/bolt';
 import type pg from 'pg';
 import {
@@ -145,7 +146,7 @@ function resolveCommandAuthzAction(command: string, text: string): AuthzAction |
     if (firstArg === 'start') return 'music:start';
     if (firstArg === 'stop') return 'music:stop';
     if (firstArg === 'status' || firstArg === '') return 'music:status';
-    if (firstArg === 'make') return 'music:make';
+    if (firstArg === 'make' || firstArg === 'broll') return 'music:make';
     if (firstArg === 'extend') return 'music:extend';
     return 'music:status';
   }
@@ -265,6 +266,23 @@ export async function handleSlashCommand(
 
   // ======================== /music ========================
   if (cmd === '/music') {
+    if (sub === 'broll') {
+      const rawAction = parts[1];
+      const actionMs = rawAction === undefined ? null : Number(rawAction);
+      if (parts.length > 2 || (actionMs !== null && (!Number.isSafeInteger(actionMs) || actionMs < 0)))
+        return {ok:false, ephemeral:true, text:'Usage: `/music broll [action_ms]` (optional action time in milliseconds).'};
+      const id = randomUUID();
+      const jobId = await withTransaction(deps.pool, async client => {
+        await client.query(`INSERT INTO broll_upload_intents (id, actor_id, actor_type, action_ms, expires_at)
+          VALUES ($1, $2, $3, $4, $5)`, [id, actor.actorId, actor.actorType, actionMs, new Date(now.getTime()+30*60_000).toISOString()]);
+        const enq = await enqueueJob(client, {jobType:'video_prep', payload:{operation:'prepare_broll', broll_upload_id:id},
+          idempotencyKey:`prepare_broll:${id}`, actorType:actor.actorType, actorId:actor.actorId,
+          slackChannelId:ctx.channelId ?? null});
+        return enq.job.id;
+      });
+      return {ok:true, ephemeral:true, text:`Preparing a private b-roll upload link (job ${jobId.slice(0,8)}).`};
+    }
+
     if (sub === 'start') {
       const drain = getNightlyDrainStatus(
         now,

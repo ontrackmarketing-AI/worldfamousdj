@@ -135,6 +135,8 @@ function mapActionIdToAuthz(actionId: string): AuthzAction {
     case 'hydration_get_upload_link':
     case 'hydration_uploaded_r2':
       return 'hydration:upload';
+    case 'broll_uploaded':
+      return 'music:make';
     case 'make_override_answerability':
     case 'make_override_jev_degraded':
       return 'spend:override';
@@ -193,6 +195,28 @@ export async function handleButtonAction(
 
   const actor = decision.actor;
   const payload = safeParseJson<Record<string, unknown>>(ctx.value);
+
+  if (ctx.actionId === 'broll_uploaded') {
+    const uploadId = String(payload.uploadId ?? '');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(uploadId)) return {ok:false, ephemeral:true, text:'Invalid b-roll upload.'};
+    const result = await withTransaction(deps.pool, async client => {
+      const found = await client.query<{actor_id:string; actor_type:string; status:string; media_object_id:string|null; expires_at:Date|string; staging_uri:string|null}>(
+        'SELECT actor_id, actor_type, status, media_object_id, expires_at, staging_uri FROM broll_upload_intents WHERE id=$1 FOR UPDATE', [uploadId]);
+      const row = found.rows[0];
+      if (!row || row.actor_id !== actor.actorId || row.actor_type !== actor.actorType) return {error:'This upload belongs to another operator.'};
+      if (row.status === 'registered') return {already:true};
+      if (!row.staging_uri) return {error:'The private upload link is not ready.'};
+      if (new Date(row.expires_at).getTime() <= Date.now()) return {error:'This upload request has expired; create another.'};
+      const enq = await enqueueJob(client, {jobType:'video_prep', payload:{operation:'register_broll', broll_upload_id:uploadId},
+        idempotencyKey:`register_broll:${uploadId}`, actorType:actor.actorType, actorId:actor.actorId,
+        slackChannelId:ctx.channelId ?? null, slackMessageTs:ctx.messageTs ?? null});
+      await client.query("UPDATE broll_upload_intents SET status='queued' WHERE id=$1", [uploadId]);
+      return {jobId:enq.job.id};
+    });
+    if ('error' in result) return {ok:false, ephemeral:true, text:result.error!};
+    if ('already' in result) return {ok:true, ephemeral:true, text:'This b-roll is already registered.'};
+    return {ok:true, ephemeral:true, text:`B-roll validation queued (job ${result.jobId!.slice(0,8)}).`};
+  }
 
   // 1. Open Rubric Grade modal
   if (ctx.actionId === 'rubric_open_grade') {
@@ -1863,6 +1887,7 @@ export const REGISTERED_ACTION_IDS = [
   'rubric_open_highlight',
   'hydration_get_upload_link',
   'hydration_uploaded_r2',
+  'broll_uploaded',
   'hydration_select_master_source',
   'hydration_retry',
   'hydration_duration_override',

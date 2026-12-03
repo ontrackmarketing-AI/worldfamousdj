@@ -58,6 +58,7 @@ export interface MediaStore {
     options?: MediaPutOptions,
   ): Promise<MediaPutResult>;
   get(uri: string): Promise<Buffer>;
+  getBounded(uri: string, maxBytes: number): Promise<Buffer>;
   head(uri: string): Promise<MediaHeadResult>;
   delete(uri: string): Promise<void>;
   list(bucketOrUriPrefix: string, prefix?: string): Promise<MediaListEntry[]>;
@@ -457,6 +458,44 @@ export class R2MediaStore implements MediaStore {
     return Buffer.from(ab);
   }
 
+  async getBounded(uri: string, maxBytes: number): Promise<Buffer> {
+    const { bucket, key } = parseMediaUri(uri);
+    const signed = createSigV4Headers({
+      method: 'GET',
+      endpointUrl: this.endpointUrl,
+      path: `/${bucket}/${key}`,
+      payloadHash: sha256Hex(''),
+      accessKeyId: this.accessKeyId,
+      secretAccessKey: this.secretAccessKey,
+      region: this.region,
+      now: this.now(),
+    });
+
+    const resp = await this.fetchImpl(signed.url, {
+      method: 'GET',
+      headers: signed.headers,
+    });
+    if (!resp.ok) {
+      throw new Error(`R2 bounded GET failed with HTTP ${resp.status}`);
+    }
+    if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) throw new Error('Invalid media size limit');
+    const advertised = Number(resp.headers.get('content-length'));
+    if (Number.isFinite(advertised) && advertised > maxBytes) { await resp.body?.cancel(); throw new Error('Media exceeds size limit'); }
+    if (!resp.body) throw new Error('R2 GET response has no body');
+    const reader = resp.body.getReader();
+    const chunks: Buffer[] = []; let total = 0;
+    try {
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) { await reader.cancel(); throw new Error('Media exceeds size limit'); }
+        chunks.push(Buffer.from(value));
+      }
+    } finally { reader.releaseLock(); }
+    return Buffer.concat(chunks, total);
+  }
+
   async head(uri: string): Promise<MediaHeadResult> {
     const { bucket, key } = parseMediaUri(uri);
     const signed = createSigV4Headers({
@@ -661,6 +700,14 @@ export class MemoryMediaStore implements MediaStore {
     if (!obj) {
       throw new Error(`MemoryMediaStore: object not found: ${uri}`);
     }
+    return Buffer.from(obj.body);
+  }
+
+  async getBounded(uri: string, maxBytes: number): Promise<Buffer> {
+    if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) throw new Error('Invalid media size limit');
+    const obj = this.store.get(uri);
+    if (!obj) throw new Error('MemoryMediaStore: object not found');
+    if (obj.body.length > maxBytes) throw new Error('Media exceeds size limit');
     return Buffer.from(obj.body);
   }
 

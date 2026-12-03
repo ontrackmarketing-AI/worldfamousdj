@@ -15,6 +15,7 @@
  *   publish-gate holds so Bryson can finish tracks without deadlock.
  */
 
+import { prepareBroll, registerBroll } from './broll.js';
 import { SOUND_EDIT_SOURCE_PREDICATE } from '../clients/sound-provenance.js';
 import { alertDisabledProvider } from '../provider-status.js';
 import { execFile } from 'node:child_process';
@@ -71,6 +72,7 @@ export const OCR_API_DIVERGENCE_MAX_PCT = 0.25;
 
 export interface PackagingSlackClient {
   chat: {
+    postEphemeral?(args: {channel:string; user:string; text:string; blocks:Record<string,unknown>[]}): Promise<unknown>;
     postMessage(args: {
       channel: string;
       text: string;
@@ -1634,6 +1636,17 @@ export function createPackagingHandlers(deps: PackagingHandlerDeps): PackagingHa
   // Handler 1: `video_prep` (§9.3)
   // =========================================================================
   const video_prep: JobHandler = async (ctx: JobContext) => {
+    if (ctx.job.payload.operation === 'prepare_broll') {
+      if (!deps.slack.chat.postEphemeral) throw new Error('Private Slack delivery is not configured');
+      return prepareBroll(ctx, {pool: deps.pool as import('pg').default.Pool, mediaStore:deps.mediaStore, bucket:deps.cfg.R2_BUCKET_MEDIA, postEphemeral:deps.slack.chat.postEphemeral});
+    }
+    if (ctx.job.payload.operation === 'register_broll') {
+      const result = await registerBroll(ctx, {pool: deps.pool as import('pg').default.Pool, mediaStore: deps.mediaStore, bucket: deps.cfg.R2_BUCKET_MEDIA});
+      if (!result.duplicate && ctx.job.slack_channel_id) await deps.slack.chat.postMessage({
+        channel: ctx.job.slack_channel_id, text: `B-roll validated and registered (media ${String(result.media_object_id)}).`,
+      }).catch(err => deps.logger.warn('broll_registration_notification_failed', {err}));
+      return result;
+    }
     const db = ctx.pool ?? deps.pool;
     const payload = videoPrepPayloadSchema.parse(ctx.job.payload);
     const generationId = payload.generation_id;
