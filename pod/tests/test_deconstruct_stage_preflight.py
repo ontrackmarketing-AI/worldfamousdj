@@ -1,6 +1,7 @@
 """Offline checks of real-stage contracts; these do not substitute for model inference."""
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -49,7 +50,27 @@ def test_missing_ffmpeg_is_not_a_stub(tmp_path: Path, monkeypatch: pytest.Monkey
 
 def test_whisper_script_calls_alignment_and_preserves_measured_scores(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('WFDJ_MIR_PYTHON', sys.executable)
-    (tmp_path / 'torch.py').write_text('class Cuda:\n def empty_cache(self): pass\ncuda = Cuda()\n')
+    (tmp_path / 'torch').mkdir()
+    (tmp_path / 'torch' / '__init__.py').write_text(
+        'from contextlib import nullcontext\nclass Cuda:\n def empty_cache(self): pass\n'
+        'class Serialization:\n def safe_globals(self, values): return nullcontext()\n'
+        'cuda = Cuda()\nserialization = Serialization()\n'
+    )
+    (tmp_path / 'torch' / 'torch_version.py').write_text('class TorchVersion: pass\n')
+    (tmp_path / 'omegaconf').mkdir()
+    (tmp_path / 'omegaconf' / '__init__.py').write_text('')
+    (tmp_path / 'omegaconf' / 'base.py').write_text('class ContainerMetadata: pass\nclass Metadata: pass\n')
+    (tmp_path / 'omegaconf' / 'listconfig.py').write_text('class ListConfig: pass\n')
+    (tmp_path / 'omegaconf' / 'nodes.py').write_text('class AnyNode: pass\n')
+    (tmp_path / 'pyannote' / 'audio' / 'core').mkdir(parents=True)
+    for package in ('pyannote', 'pyannote/audio', 'pyannote/audio/core'):
+        (tmp_path / package / '__init__.py').write_text('')
+    (tmp_path / 'pyannote' / 'audio' / 'core' / 'model.py').write_text('class Introspection: pass\n')
+    (tmp_path / 'pyannote' / 'audio' / 'core' / 'task.py').write_text(
+        'class Problem: pass\nclass Resolution: pass\nclass Specifications: pass\n'
+    )
+    (tmp_path / 'assets').mkdir()
+    (tmp_path / 'assets' / 'pytorch_model.bin').write_bytes(b'vad fixture')
     (tmp_path / 'whisperx.py').write_text("""def load_audio(path): return path
 class Model:
  def transcribe(self, audio): return {'language': 'en', 'segments': [{'text': 'hello'}]}
@@ -59,9 +80,13 @@ def align(segments, model, metadata, audio, device, return_char_alignments=False
  return {'segments': [{'words': [{'start': 0.25, 'word': 'hello', 'score': 0.8}]}]}
 """)
     monkeypatch.setenv('PYTHONPATH', str(tmp_path))
-    result = DeconstructStageRunner().transcribe_whisperx(tmp_path / 'vocal.wav', tmp_path)
+    runner = DeconstructStageRunner(versions={'WHISPERX_VAD_SHA256': hashlib.sha256(b'vad fixture').hexdigest()})
+    result = runner.transcribe_whisperx(tmp_path / 'vocal.wav', tmp_path)
     assert result == {'language': 'en', 'full_text': 'hello', 'words': [{'t_ms': 250, 'word': 'hello', 'conf': 0.8}], 'confidence': 0.8}
     assert json.loads((tmp_path / 'whisperx.json').read_text()) == result
+    runner.versions['WHISPERX_VAD_SHA256'] = '0' * 64
+    with pytest.raises(RuntimeError, match='VAD checkpoint digest mismatch'):
+        runner.transcribe_whisperx(tmp_path / 'vocal.wav', tmp_path)
 
 
 def test_whisper_refuses_missing_configured_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -85,7 +110,7 @@ def test_whisper_uses_seeded_snapshot(tmp_path: Path, monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(deconstruct, 'run_isolated_stage', fake_stage)
     DeconstructStageRunner().transcribe_whisperx(tmp_path / 'voice.wav', tmp_path)
-    assert seen[0][-2] == str(model)
+    assert seen[0][-3] == str(model)
 
 
 def test_allin1_uses_pinned_offline_checkpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
