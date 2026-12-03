@@ -152,6 +152,7 @@ class FileIPCBridge:
         self.poll_interval_sec = poll_interval_sec
         self.default_timeout_sec = default_timeout_sec
         self._seq = 0
+        self.expected_instance: str | None = None
 
     def read_heartbeat(self) -> dict[str, Any]:
         """Read and validate the heartbeat file written every 1 s by ``wfdj_bridge.lua``."""
@@ -194,6 +195,8 @@ class FileIPCBridge:
         bridge_instance = heartbeat.get("bridge_instance")
         if not isinstance(bridge_instance, str) or not bridge_instance:
             raise BridgeDownError("Heartbeat missing bridge instance")
+        if self.expected_instance is not None and bridge_instance != self.expected_instance:
+            raise BridgeDownError("Bridge instance changed during bound job")
         self.req_dir.mkdir(parents=True, exist_ok=True)
         self.res_dir.mkdir(parents=True, exist_ok=True)
 
