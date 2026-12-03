@@ -635,12 +635,17 @@ class PostgresPodDatabase:
                     raise KeyError(f"Song not found: {song_id}")
                 cur.execute(
                     """
-                    SELECT id::text, kind::text, label, start_ms, end_ms, mix_setup,
-                           storage_uri, inst_storage_uri, audio_ready
-                      FROM library_assets
-                     WHERE song_id = %s::uuid
-                       AND active = true
-                     ORDER BY created_at ASC
+                    SELECT la.id::text, la.kind::text, la.label, la.start_ms, la.end_ms, la.mix_setup,
+                           la.storage_uri, la.inst_storage_uri, la.audio_ready,
+                           la.song_highlight_id::text, la.actor_type::text, la.actor_id,
+                           sh.label AS highlight_label, sh.start_ms AS highlight_start_ms,
+                           sh.end_ms AS highlight_end_ms, sh.actor_type::text AS highlight_actor_type,
+                           sh.actor_id AS highlight_actor_id
+                      FROM library_assets la
+                      LEFT JOIN song_highlights sh ON sh.id = la.song_highlight_id AND sh.song_id = la.song_id
+                     WHERE la.song_id = %s::uuid
+                       AND la.active = true
+                     ORDER BY la.created_at ASC
                     """,
                     (song_id,),
                 )
@@ -772,7 +777,7 @@ class PostgresPodDatabase:
                         ),
                     )
 
-                if sections:
+                if beatgrid is not None:
                     cur.execute(
                         "DELETE FROM song_sections WHERE song_id = %s::uuid AND source IN ('allin1', 'drop_heuristic')",
                         (song_id,),
@@ -793,6 +798,41 @@ class PostgresPodDatabase:
                                 json.dumps(sec.get("metadata", {})),
                             ),
                         )
+
+                # Serialize our managed human sections across concurrent jobs;
+                # re-read active highlights inside the fenced commit transaction.
+                cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"wfdj:human-drop:{song_id}",))
+                cur.execute(
+                    "DELETE FROM song_sections WHERE song_id = %s::uuid AND source = 'human' AND metadata->>'origin' = 'song_highlight'",
+                    (song_id,),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO song_sections (song_id, label, start_ms, end_ms, confidence, source, metadata)
+                    SELECT DISTINCT sh.song_id, 'drop', sh.start_ms, sh.end_ms, 1.0, 'human',
+                           jsonb_build_object('origin', 'song_highlight', 'song_highlight_id', sh.id::text)
+                      FROM song_highlights sh
+                      JOIN library_assets la ON la.song_highlight_id = sh.id AND la.song_id = sh.song_id
+                     WHERE sh.song_id = %s::uuid AND la.active = true AND la.kind = 'drop'
+                       AND sh.label = 'drop' AND sh.actor_type IN ('curator', 'collaborator')
+                       AND la.actor_type = sh.actor_type AND la.actor_id = sh.actor_id
+                       AND sh.start_ms >= 0 AND sh.end_ms > sh.start_ms
+                    """,
+                    (song_id,),
+                )
+                cur.execute(
+                    """
+                    DELETE FROM song_sections automatic
+                     WHERE automatic.song_id = %s::uuid AND automatic.source = 'drop_heuristic'
+                       AND EXISTS (
+                         SELECT 1 FROM song_sections human
+                          WHERE human.song_id = automatic.song_id AND human.source = 'human'
+                            AND human.label = 'drop' AND human.start_ms < automatic.end_ms
+                            AND human.end_ms > automatic.start_ms
+                       )
+                    """,
+                    (song_id,),
+                )
 
                 if chords:
                     cur.execute("DELETE FROM song_chords WHERE song_id = %s::uuid", (song_id,))
@@ -1021,6 +1061,7 @@ class InMemoryPodDatabase:
     jobs: dict[str, dict[str, Any]] = field(default_factory=dict)
     songs: dict[str, dict[str, Any]] = field(default_factory=dict)
     library_assets: dict[str, dict[str, Any]] = field(default_factory=dict)
+    song_highlights: dict[str, dict[str, Any]] = field(default_factory=dict)
     song_stems: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     song_beatgrids: dict[str, dict[str, Any]] = field(default_factory=dict)
     song_sections: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
@@ -1233,6 +1274,11 @@ class InMemoryPodDatabase:
             for a in self.library_assets.values()
             if a.get("song_id") == song_id and a.get("active", True)
         ]
+        for asset in assets:
+            highlight = self.song_highlights.get(str(asset.get("song_highlight_id")), {})
+            if highlight.get("song_id") == song_id:
+                for key in ("label", "start_ms", "end_ms", "actor_type", "actor_id"):
+                    asset[f"highlight_{key}"] = highlight.get(key)
         return dict(song), assets
 
     def load_song_stems(self, song_id: str) -> dict[str, dict[str, Any]]:
@@ -1273,8 +1319,23 @@ class InMemoryPodDatabase:
             self.song_stems[(song_id, st["stem_type"])] = dict(st)
         if beatgrid is not None:
             self.song_beatgrids[song_id] = dict(beatgrid)
-        if sections:
-            self.song_sections[song_id] = list(sections)
+        from wfdj_pod.deconstruct import human_drop_sections
+
+        previous_sections = self.song_sections.get(song_id, [])
+        if beatgrid is not None:
+            previous_sections = [s for s in previous_sections if s.get("source") not in {"allin1", "drop_heuristic"}]
+            previous_sections.extend(sections)
+        previous_sections = [s for s in previous_sections if not (
+            s.get("source") == "human" and s.get("metadata", {}).get("origin") == "song_highlight"
+        )]
+        _, active_assets = self.load_song_with_assets(song_id)
+        previous_sections.extend(human_drop_sections(active_assets))
+        humans = [s for s in previous_sections if s.get("source") == "human" and s.get("label") == "drop"]
+        self.song_sections[song_id] = [s for s in previous_sections if not (
+            s.get("source") == "drop_heuristic" and any(
+                h["start_ms"] < s["end_ms"] and h["end_ms"] > s["start_ms"] for h in humans
+            )
+        )]
         if chords:
             self.song_chords[song_id] = list(chords)
         if lyrics is not None:
