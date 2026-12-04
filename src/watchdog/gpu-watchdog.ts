@@ -243,8 +243,18 @@ export class GpuWatchdog {
       return { action: 'waiting_starting', sessionId: session.id };
     }
 
-    // 2. Both vllm_ready_at and reaper_ready_at written -> transition starting -> on
-    if (session.vllm_ready_at && session.reaper_ready_at) {
+    const capMs = toMs(session.hard_cap_at);
+    if (session.trial_target_job_id && capMs !== null && nowMs >= capMs) {
+      await this.transitionToStopping(session.id, 'hard_cap', nowUtc.toISOString());
+      return {action:'stopping_started', sessionId:session.id, stopReason:'hard_cap'};
+    }
+    // A dedicated deconstruction trial deliberately has no vLLM readiness.
+    // Its fresh worker heartbeat, scoped to this session, is its readiness signal.
+    const heartbeatMs = toMs(session.pod_heartbeat_at);
+    const trialReady = Boolean(session.trial_target_job_id && heartbeatMs !== null
+      && heartbeatMs >= startedAtMs && heartbeatMs <= nowMs + 5_000
+      && nowMs - heartbeatMs <= this.podHeartbeatTimeoutMs);
+    if (trialReady || (!session.trial_target_job_id && session.vllm_ready_at && session.reaper_ready_at)) {
       await this.pool.query(
         `UPDATE gpu_sessions
             SET status = 'on',

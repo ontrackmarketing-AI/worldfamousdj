@@ -25,6 +25,12 @@ export interface RunPodPod {
   createdAt?: string;
   tags: Record<string, string>;
   costPerHr?: number;
+  image?: string;
+  disk?: number;
+  gpuCount?: number;
+  datacenterId?: string;
+  ports?: string[];
+  networkMounts?: Array<{volumeId:string; path:string}>;
 }
 
 export interface CreatePodRequest {
@@ -37,6 +43,8 @@ export interface CreatePodRequest {
   networkVolumeId: string;
   volumeMountPath?: string;
   registryAuthId?: string;
+  image?: string;
+  disk?: number;
   ports?: readonly string[];
   env: Record<string, string>;
   tags?: Record<string, string>;
@@ -153,7 +161,15 @@ export function normalizeRunPodPod(raw: Record<string, unknown>): RunPodPod {
       ? raw.costPerHr
       : typeof raw.cost_per_hr === 'number'
         ? raw.cost_per_hr
-        : undefined;
+        : typeof raw.cost === 'number' ? raw.cost : undefined;
+  const gpuCount = raw.gpu && typeof raw.gpu === 'object' && typeof (raw.gpu as Record<string, unknown>).count === 'number'
+    ? (raw.gpu as Record<string, number>).count : undefined;
+
+  const mounts = raw.mounts && typeof raw.mounts === 'object' ? raw.mounts as Record<string, unknown> : undefined;
+  const network = mounts?.network;
+  const networkMounts = Array.isArray(network) && network.every(item => item && typeof item === 'object'
+    && typeof item.volumeId === 'string' && typeof item.path === 'string')
+    ? network.map(item => ({volumeId:item.volumeId as string, path:item.path as string})) : undefined;
 
   return {
     id,
@@ -164,6 +180,12 @@ export function normalizeRunPodPod(raw: Record<string, unknown>): RunPodPod {
     createdAt,
     tags: normalizeTags(raw.tags),
     costPerHr,
+    image: typeof raw.image === 'string' ? raw.image : undefined,
+    disk: typeof raw.disk === 'number' ? raw.disk : undefined,
+    gpuCount,
+    datacenterId: typeof raw.dataCenterId === 'string' ? raw.dataCenterId : undefined,
+    networkMounts,
+    ports: Array.isArray(raw.ports) && raw.ports.every(port => typeof port === 'string') ? raw.ports : undefined,
   };
 }
 
@@ -301,6 +323,8 @@ export class HttpRunPodClient implements RunPodClient {
     if (req.registryAuthId) {
       payload.registry = req.registryAuthId;
     }
+    if (req.image !== undefined) payload.image = req.image;
+    if (req.disk !== undefined) payload.disk = req.disk;
 
     this.logger?.info('runpod_create_pod_request', {
       name: req.name,
@@ -657,6 +681,9 @@ export class StubRunPodClient implements RunPodClient {
       cloudType: 'SECURE',
       createdAt: this.now().toISOString(),
       tags: { ...(req.tags ?? {}) },
+      ...(req.image !== undefined ? {image:req.image, disk:req.disk, gpuCount:req.gpuCount ?? 1,
+        datacenterId:req.datacenterId, costPerHr:2.69, ports:[],
+        networkMounts:[{volumeId:req.networkVolumeId,path:req.volumeMountPath ?? '/workspace'}]} : {}),
     };
     this.pods.set(id, {
       pod,

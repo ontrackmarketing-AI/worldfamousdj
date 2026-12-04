@@ -275,7 +275,8 @@ class PostgresPodDatabase:
                                   AND NOT EXISTS (SELECT 1 FROM gpu_sessions reserved
                                     WHERE reserved.trial_target_job_id = jobs.id))
                                 OR (s.trial_target_job_id = jobs.id AND s.trial_target_job_id::text = %s::text
-                                  AND s.hard_cap_at > now()
+                                  AND s.hard_cap_at > now() AND s.trial_scope_verified_at IS NOT NULL
+                                  AND public.trial_job_authorized(s.id, jobs.id)
                                   AND jobs.job_type = 'deconstruct_track' AND jobs.attempts = 0)
                               )
                          )
@@ -455,7 +456,7 @@ class PostgresPodDatabase:
                     cur.execute(
                         """
                         UPDATE jobs
-                           SET status = CASE WHEN attempts < max_attempts THEN 'pending' ELSE 'dead_letter' END,
+                           SET status = CASE WHEN attempts < max_attempts THEN 'pending'::job_status ELSE 'dead_letter'::job_status END,
                                run_after = CASE WHEN attempts < max_attempts THEN now() + make_interval(secs => %s) ELSE run_after END,
                                claimed_by = NULL,
                                lease_expires_at = NULL,
@@ -1150,7 +1151,10 @@ class InMemoryPodDatabase:
             and j.get("job_type") in allowed
             and ((bound is None and trial_target_job_id is None and j.get("id") not in reserved)
                  or (bound is not None and bound == trial_target_job_id == j.get("id")
-                     and j.get("job_type") == "deconstruct_track" and int(j.get("attempts", 0)) == 0))
+                     and j.get("job_type") == "deconstruct_track" and int(j.get("attempts", 0)) == 0
+                     and session.get("trial_master_sha256") == "3d9a56da7ada30bc51a9033d7f39d529c2b5eeb16da24be08ec52948cae0d1e5"
+                     and j.get("payload", {}).get("master_sha256") == session.get("trial_master_sha256")
+                     and bool(session.get("trial_source_event_id")) and bool(session.get("trial_approval_ref_sha256"))))
         ]
         if not candidates:
             self._touch()

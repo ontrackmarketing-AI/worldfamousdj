@@ -514,15 +514,17 @@ class PodWorker:
             max_gb=self.config.studio_scratch_max_gb,
         )
 
-        tok_per_sec = warmup_and_benchmark_vllm(self.config)
-        self.db.set_vllm_ready(
-            self.config.wfdj_session_id,
-            tok_per_sec=tok_per_sec,
-            model=self.config.qwen_model,
-            mtp_enabled=self.mtp_enabled,
-        )
-
-        reaper_ok = self.harness is not None and self.harness.check_reaper_ready(self.config.bridge_dir)
+        tok_per_sec: float | None = None
+        reaper_ok = False
+        if self.config.trial_target_job_id is None:
+            tok_per_sec = warmup_and_benchmark_vllm(self.config)
+            self.db.set_vllm_ready(
+                self.config.wfdj_session_id,
+                tok_per_sec=tok_per_sec,
+                model=self.config.qwen_model,
+                mtp_enabled=self.mtp_enabled,
+            )
+            reaper_ok = self.harness is not None and self.harness.check_reaper_ready(self.config.bridge_dir)
         if reaper_ok:
             self.db.set_reaper_ready(self.config.wfdj_session_id)
 
@@ -532,6 +534,7 @@ class PodWorker:
                 "worker_id": self.config.worker_id,
                 "tok_per_sec": tok_per_sec,
                 "reaper_ready": reaper_ok,
+                "deconstruction_only": self.config.trial_target_job_id is not None,
                 "prune": prune_stats,
             },
         )
@@ -544,7 +547,7 @@ class PodWorker:
             {
                 "worker_id": self.config.worker_id,
                 "deconstruct_elapsed_sec": round(self.deconstruct_elapsed_sec, 1),
-                "make_enabled": self.harness is not None,
+                "make_enabled": self.harness is not None and self.config.trial_target_job_id is None,
                 "draining": self.is_draining(),
             },
         )
@@ -559,7 +562,7 @@ class PodWorker:
             session_id=self.config.wfdj_session_id,
             lease_ttl_sec=self.config.worker_lease_ttl_sec,
             allow_deconstruct=allow_deconstruct,
-            allow_make=self.harness is not None,
+            allow_make=self.harness is not None and self.config.trial_target_job_id is None,
             trial_target_job_id=self.config.trial_target_job_id,
         )
         if job is None:

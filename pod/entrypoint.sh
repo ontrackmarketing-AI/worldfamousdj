@@ -13,9 +13,11 @@ log() {
 
 POD_SESSION_STARTED_AT_EPOCH="${POD_SESSION_STARTED_AT_EPOCH:-$(date -u +%s)}"
 SESSION_ID="${WFDJ_SESSION_ID:-$(cat /proc/sys/kernel/random/uuid)}"
-if [[ -n ${WFDJ_TRIAL_JOB_ID:-} && ! ${WFDJ_TRIAL_JOB_ID} =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
-  echo 'Invalid WFDJ_TRIAL_JOB_ID' >&2
-  exit 1
+TRIAL_JOB_ID="${WFDJ_TRIAL_JOB_ID:-}"
+TRIAL_ID_INVALID=0
+if [[ -n $TRIAL_JOB_ID && ! $TRIAL_JOB_ID =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+  TRIAL_ID_INVALID=1
+  TRIAL_JOB_ID=""
 fi
 TAILSCALE_HOSTNAME="${TAILSCALE_HOSTNAME_GPU_POD:-wfdj-music}"
 GUARD_PID=""
@@ -53,7 +55,7 @@ chmod 0700 /run/tailscale
 cat <<EOF > /run/wfdj/svc.env
 DATABASE_URL_MUSIC=${DATABASE_URL_MUSIC:-}
 WFDJ_SESSION_ID=${SESSION_ID}
-WFDJ_TRIAL_JOB_ID=${WFDJ_TRIAL_JOB_ID:-}
+WFDJ_TRIAL_JOB_ID=${TRIAL_JOB_ID}
 VLLM_API_KEY=${VLLM_API_KEY:-}
 QWEN_BASE_URL_POD=${QWEN_BASE_URL_POD:-http://127.0.0.1:8000/v1}
 DECONSTRUCT_MAX_BATCH_MIN=${DECONSTRUCT_MAX_BATCH_MIN:-45}
@@ -255,6 +257,28 @@ log "Step 5/6: Launching root wfdj-pod-guard (Layer-4 billing guard)"
 /usr/local/sbin/wfdj-pod-guard.sh --guard-env /run/wfdj/guard.env \
   >>"/workspace/studio/logs/${SESSION_ID}/pod-guard.log" 2>&1 &
 GUARD_PID=$!
+
+# Start the billing guard first. If scope verification fails, no studio service
+# starts; the guard and host watchdog remain active to terminate the idle pod.
+WFDJ_VLLM_AUTOSTART=""
+# The controller verifies the actual provider allocation after create. Keep
+# the worker stopped while that independent gate is still closed.
+if [[ $TRIAL_ID_INVALID -eq 0 ]]; then
+  for ((scope_attempt=0; scope_attempt<30; scope_attempt++)); do
+    if WFDJ_VLLM_AUTOSTART="$(/opt/wfdj/venv/bin/python /opt/wfdj/tools/verify_session_scope.py "$SESSION_ID" "$TRIAL_JOB_ID")" \
+        && [[ $WFDJ_VLLM_AUTOSTART == true || $WFDJ_VLLM_AUTOSTART == false ]]; then
+      break
+    fi
+    WFDJ_VLLM_AUTOSTART=""
+    sleep 2
+  done
+fi
+if [[ -z $WFDJ_VLLM_AUTOSTART ]]; then
+  log "ERROR: GPU session scope could not be verified; leaving guard active"
+  wait "$GUARD_PID"
+  exit 1
+fi
+export WFDJ_VLLM_AUTOSTART
 
 log "Step 6/6: Starting 3-UID supervisord (wfdjsvc, reaperd, studio)"
 /usr/bin/supervisord -n -c /etc/supervisor/conf.d/wfdj-supervisord.conf &
