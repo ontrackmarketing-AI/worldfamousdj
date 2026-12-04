@@ -368,7 +368,7 @@ export function trialPodMatches(pod: RunPodPod | null, expected: {
 }): boolean {
   return Boolean(pod && pod.id === expected.id && pod.name === expected.name
     && pod.status !== 'EXITED' && pod.status !== 'TERMINATED'
-    && pod.image === expected.image && pod.disk === expected.disk
+    && pod.safeCommandAndNetwork === true && pod.image === expected.image && pod.disk === expected.disk
     && pod.gpuType === expected.gpuType && pod.gpuCount === 1
     && pod.ports && pod.ports.length === 0
     && pod.networkMounts && pod.networkMounts.length === 1
@@ -613,7 +613,7 @@ export async function ensureGpuSession(
   };
   if (trial) {
     podEnv.WFDJ_TRIAL_JOB_ID = trial.targetJobId;
-    podEnv.POD_GUARD_MAX_UPTIME_MIN = String(hardCapMinutes);
+    podEnv.POD_GUARD_MAX_UPTIME_MIN = String(Math.min(25, hardCapMinutes));
   }
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
@@ -797,7 +797,7 @@ export async function ensureGpuSession(
       try {
         const update = await pool.query(`UPDATE gpu_sessions SET trial_scope_verified_at=now(), pod_id=$2,
           pod_created_at=COALESCE(pod_created_at,now()), updated_at=now()
-          WHERE id=$1 AND status='starting' AND hard_cap_at>now()
+          WHERE id=$1 AND status='starting' AND hard_cap_at>now() + interval '5 minutes'
             AND public.trial_job_authorized(id,trial_target_job_id) RETURNING id`, [sessionId, createdPod.id]);
         verified = Boolean(update.rowCount);
       } catch { /* no release without a durable record */ }

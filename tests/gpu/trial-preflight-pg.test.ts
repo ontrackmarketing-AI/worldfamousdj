@@ -39,6 +39,7 @@ test('operator evidence is bound to the source event, master, release and curren
         hourly_usd:2.69,stock_available:true,disk_gb:60,disk_hourly_usd:0.01,observed_at:now.toISOString()})),
       approval_log:await log('approval.log', JSON.stringify({approved_by:'Bryson',approved_master_sha256:APPROVED_TRIAL_MASTER_SHA256,
         gpu_type:APPROVED_TRIAL_GPU,max_minutes:30,session_count:1,disk_gb:60,disk_hourly_usd:0.01,network_volume_id:'volume-fixture',reference:'operator approval record',approved_at:now.toISOString()})),
+      autopay_log:await log('autopay.log', JSON.stringify({auto_pay_enabled:false,observed_at:now.toISOString(),observer:'fixture',source:'console'})),
       raw_template_log:await log('raw-template.log', `fixture ${template} ${image} 60`),
       raw_quote_log:await log('raw-quote.log', `fixture ${APPROVED_TRIAL_GPU} ${dc} 2.69 60 0.01`)};
     const artifactFile = await log('artifact.json', JSON.stringify(artifact));
@@ -51,6 +52,7 @@ test('operator evidence is bound to the source event, master, release and curren
     assert.equal(valid.jobId,job); assert.equal(valid.songId,song); assert.equal(valid.masterUri,uri);
     await assert.rejects(validateTrialPreflight(pool,{...evidence,source_file_id:'wrong'},cfg,now), /does not match/);
     await assert.rejects(validateTrialPreflight(pool,evidence,{...cfg,templateId:'wrong'},now), /does not match/);
+    await assert.rejects(validateTrialPreflight(pool,evidence,cfg,new Date(now.getTime()+121_000)), /Auto-pay evidence/);
     await assert.rejects(validateTrialPreflight(pool,evidence,cfg,new Date(now.getTime()+11*60_000)), /current/);
     await writeFile(artifact.image_log.path,'changed');
     await assert.rejects(validateTrialPreflight(pool,evidence,cfg,now), /hash mismatched/);

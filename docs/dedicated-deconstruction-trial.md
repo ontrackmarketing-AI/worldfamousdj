@@ -25,6 +25,7 @@ The artifact is a JSON object with these fields. Each `*_log` is `{ "path": "/ab
 
 ```json
 {
+  "autopay_log": {"path":"/absolute/path/autopay.json", "sha256":"<sha256>"},
   "release_sha": "<40 lowercase hex commit>",
   "image_digest": "sha256:<64 lowercase hex>",
   "image_ref": "ghcr.io/ontrackmarketing-ai/wfdj-pro6000-qwen-dsh@sha256:<same digest>",
@@ -68,3 +69,7 @@ npx tsx scripts/start-dedicated-trial.ts --evidence /absolute/path/manifest.json
 ```
 
 The session records the target, source event, master hash and a hash of the approval reference. Its pod may claim that job once only, while its deadline is still open and the source/master records still match; the signer checks again before issuing transfer URLs. The session deadline and pod guard are at most 30 minutes. Definitive stockout without a created pod may be retried; an uncertain create retains the reservation for name-based reconciliation. The controller requires the returned image, disk, SKU, GPU count, cloud, datacenter, compute rate and empty ports to match before it opens the durable worker gate. Missing or mismatched provider data leaves that gate closed and triggers termination; termination remains pending until the watchdog verifies it. Do not issue another launch while the first outcome is uncertain.
+
+The auto-pay record is a separately observed JSON object with `auto_pay_enabled: false`, UTC `observed_at`, nonempty `observer` and `source`. It expires after two minutes and is an operator attestation, not an API proof. Execution also queries the provider prepaid balance. Teardown starts at 25 minutes, leaving a five-minute margin; provider failure can still prevent verified absence by 30 minutes, so an operator must monitor and reconcile.
+
+The reviewed template is a design reference only: the trial create request omits `templateId` and supplies the immutable image, disk, GPU, networking, mounts, and empty command explicitly. Verify the effective request against the reviewed template and the actual returned provider configuration before release. A missing command or networking field fails closed.

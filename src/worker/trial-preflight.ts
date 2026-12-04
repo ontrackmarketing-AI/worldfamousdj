@@ -34,6 +34,7 @@ const artifactSchema = z.object({
   template_log: evidenceFile,
   quote_log: evidenceFile,
   approval_log: evidenceFile,
+  autopay_log: evidenceFile,
   raw_template_log: evidenceFile,
   raw_quote_log: evidenceFile,
 }).strict();
@@ -97,13 +98,14 @@ export async function validateTrialPreflight(
       || cfg.gpuType !== APPROVED_TRIAL_GPU || cfg.hourlyRateUsd !== 2.69) {
     throw new Error('Release, image, template, datacenter or approved SKU/rate does not match preflight.');
   }
-  const [, templateText, quoteText, approvalText] = await Promise.all([
+  const [, templateText, quoteText, approvalText, , , autopayText] = await Promise.all([
     verifyEvidenceFile(artifact.image_log, [artifact.image_digest, artifact.release_sha, 'PASS']),
     verifyEvidenceFile(artifact.template_log, []),
     verifyEvidenceFile(artifact.quote_log, []),
     verifyEvidenceFile(artifact.approval_log, []),
     verifyEvidenceFile(artifact.raw_template_log, [artifact.template_id, artifact.image_digest, String(artifact.disk_gb)]),
     verifyEvidenceFile(artifact.raw_quote_log, [APPROVED_TRIAL_GPU, artifact.datacenter_id, '2.69', String(artifact.disk_gb), String(artifact.disk_hourly_usd)]),
+    verifyEvidenceFile(artifact.autopay_log, []),
   ]);
   z.object({template_id:z.literal(artifact.template_id),
     image_digest:z.literal(artifact.image_digest), image_ref:z.literal(artifact.image_ref), disk_gb:z.literal(artifact.disk_gb), network_volume_id:z.literal(artifact.network_volume_id), datacenter_id:z.literal(artifact.datacenter_id),
@@ -111,6 +113,9 @@ export async function validateTrialPreflight(
   z.object({gpu_type:z.literal(APPROVED_TRIAL_GPU), cloud:z.literal('SECURE'),
     datacenter_id:z.literal(artifact.datacenter_id), hourly_usd:z.literal(2.69),
     stock_available:z.literal(true), disk_gb:z.literal(artifact.disk_gb), disk_hourly_usd:z.literal(artifact.disk_hourly_usd), observed_at:z.literal(artifact.quote_at)}).strict().parse(JSON.parse(quoteText));
+  const autopay = z.object({auto_pay_enabled:z.literal(false), observed_at:z.string().datetime(), observer:z.string().min(1), source:z.string().min(1)}).strict().parse(JSON.parse(autopayText));
+  const autoPayAge = now.getTime() - Date.parse(autopay.observed_at);
+  if (!Number.isFinite(autoPayAge) || autoPayAge < 0 || autoPayAge > 2 * 60_000) throw new Error('Auto-pay evidence must be current within two minutes.');
   const approval = z.object({approved_by:z.literal('Bryson'),
     approved_master_sha256:z.literal(APPROVED_TRIAL_MASTER_SHA256), gpu_type:z.literal(APPROVED_TRIAL_GPU),
     max_minutes:z.literal(30), session_count:z.literal(1), disk_gb:z.literal(artifact.disk_gb), disk_hourly_usd:z.literal(artifact.disk_hourly_usd), network_volume_id:z.literal(artifact.network_volume_id), reference:z.literal(parsed.approval_reference),

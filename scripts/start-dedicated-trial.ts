@@ -52,7 +52,10 @@ async function main(): Promise<void> {
     const inventory = await runpod.listPods();
     if (inventory.some(pod => pod.status !== 'TERMINATED')) throw new Error('Provider inventory is not empty.');
     await verify(); // Recheck the database, evidence and remote bytes before provisioning.
-    await preflight(); // A long download must not age the stock/template evidence out.
+    await preflight(); // A long download must not age the evidence out.
+    const balance = await runpod.getPrepaidBalance();
+    if (balance < (2.69 + summary.diskHourlyUsd) / 2) throw new Error('Prepaid balance does not cover the approved 30-minute compute and disk estimate.');
+    await preflight(); // Auto-pay observation must still be fresh immediately before allocation.
     const tailscale = new TailscaleOAuthClient({clientId:cfg.TAILSCALE_OAUTH_CLIENT_ID,
       clientSecret:cfg.TAILSCALE_OAUTH_CLIENT_SECRET});
     const result = await ensureGpuSession({pool, runpod, tailscale, cfg, logger},

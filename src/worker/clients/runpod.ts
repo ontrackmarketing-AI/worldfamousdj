@@ -31,6 +31,7 @@ export interface RunPodPod {
   datacenterId?: string;
   ports?: string[];
   networkMounts?: Array<{volumeId:string; path:string}>;
+  safeCommandAndNetwork?: boolean;
 }
 
 export interface CreatePodRequest {
@@ -168,7 +169,8 @@ export function normalizeRunPodPod(raw: Record<string, unknown>): RunPodPod {
   const mounts = raw.mounts && typeof raw.mounts === 'object' ? raw.mounts as Record<string, unknown> : undefined;
   const network = mounts?.network;
   const networkMounts = Array.isArray(network) && network.every(item => item && typeof item === 'object'
-    && typeof item.volumeId === 'string' && typeof item.path === 'string')
+    && typeof item.volumeId === 'string' && typeof item.path === 'string'
+    && Object.keys(item).every(key => key === 'volumeId' || key === 'path'))
     ? network.map(item => ({volumeId:item.volumeId as string, path:item.path as string})) : undefined;
 
   return {
@@ -185,6 +187,13 @@ export function normalizeRunPodPod(raw: Record<string, unknown>): RunPodPod {
     gpuCount,
     datacenterId: typeof raw.dataCenterId === 'string' ? raw.dataCenterId : undefined,
     networkMounts,
+    safeCommandAndNetwork: raw.args === '' && Array.isArray(raw.entrypoint) && raw.entrypoint.length === 0
+      && Array.isArray(raw.cmd) && raw.cmd.length === 0
+      && !!raw.globalNetworking && typeof raw.globalNetworking === 'object'
+      && (raw.globalNetworking as Record<string, unknown>).enabled === false
+      && !!mounts && Object.keys(mounts).every(key => ['network','persistent','global','external'].includes(key)) && !mounts.persistent
+      && (mounts.global === undefined || (Array.isArray(mounts.global) && mounts.global.length === 0))
+      && (mounts.external === undefined || (Array.isArray(mounts.external) && mounts.external.length === 0)),
     ports: Array.isArray(raw.ports) && raw.ports.every(port => typeof port === 'string') ? raw.ports : undefined,
   };
 }
@@ -292,6 +301,13 @@ export class HttpRunPodClient implements RunPodClient {
     }
   }
 
+  async getPrepaidBalance(): Promise<number> {
+    const res = await this.requestJson<Record<string, unknown>>('GET', '/billing/balance');
+    if (!res.data || res.data.billingMode !== 'PREPAID' || typeof res.data.balanceAmount !== 'number'
+        || !Number.isFinite(res.data.balanceAmount) || res.data.balanceAmount < 0) throw new Error('Unable to verify prepaid balance');
+    return res.data.balanceAmount;
+  }
+
   async createPod(req: CreatePodRequest): Promise<RunPodPod> {
     if (req.cloud !== 'SECURE') {
       throw new Error(`RunPod createPod requires Secure Cloud ('SECURE'), got '${req.cloud}'`);
@@ -302,7 +318,8 @@ export class HttpRunPodClient implements RunPodClient {
 
     const payload: Record<string, unknown> = {
       name: req.name,
-      templateId: req.templateId,
+      ...(req.image !== undefined ? {args:'', globalNetworking:false} : {}),
+      ...(req.image === undefined ? {templateId:req.templateId} : {}),
       gpu: {
         id: req.gpuTypeId,
         count: req.gpuCount ?? 1,
@@ -682,7 +699,7 @@ export class StubRunPodClient implements RunPodClient {
       createdAt: this.now().toISOString(),
       tags: { ...(req.tags ?? {}) },
       ...(req.image !== undefined ? {image:req.image, disk:req.disk, gpuCount:req.gpuCount ?? 1,
-        datacenterId:req.datacenterId, costPerHr:2.69, ports:[],
+        datacenterId:req.datacenterId, costPerHr:2.69, ports:[], safeCommandAndNetwork:true,
         networkMounts:[{volumeId:req.networkVolumeId,path:req.volumeMountPath ?? '/workspace'}]} : {}),
     };
     this.pods.set(id, {

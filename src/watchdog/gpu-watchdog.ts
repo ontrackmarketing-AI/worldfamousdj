@@ -244,7 +244,7 @@ export class GpuWatchdog {
     }
 
     const capMs = toMs(session.hard_cap_at);
-    if (session.trial_target_job_id && capMs !== null && nowMs >= capMs) {
+    if (session.trial_target_job_id && capMs !== null && nowMs >= capMs - 5 * 60_000) {
       await this.transitionToStopping(session.id, 'hard_cap', nowUtc.toISOString());
       return {action:'stopping_started', sessionId:session.id, stopReason:'hard_cap'};
     }
@@ -423,7 +423,7 @@ export class GpuWatchdog {
 
     // 3. Hard cap (4 h from start)
     const hardCapMs = toMs(session.hard_cap_at);
-    if (hardCapMs !== null && nowMs >= hardCapMs) {
+    if (hardCapMs !== null && nowMs >= hardCapMs - (session.trial_target_job_id ? 5 * 60_000 : 0)) {
       await this.transitionToStopping(session.id, 'hard_cap', nowIso);
       return { action: 'stopping_started', sessionId: session.id, stopReason: 'hard_cap' };
     }
@@ -564,7 +564,7 @@ export class GpuWatchdog {
     }
 
     const hardCapMs = toMs(session.hard_cap_at);
-    if (hardCapMs !== null && nowMs >= hardCapMs) {
+    if (hardCapMs !== null && nowMs >= hardCapMs - (session.trial_target_job_id ? 5 * 60_000 : 0)) {
       await this.transitionToStopping(session.id, 'hard_cap', nowIso);
       return { action: 'stopping_started', sessionId: session.id, stopReason: 'hard_cap' };
     }

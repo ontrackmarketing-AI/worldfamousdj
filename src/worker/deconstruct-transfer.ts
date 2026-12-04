@@ -19,7 +19,7 @@ export class DeconstructTransferLoop {
       const result = await client.query(`SELECT r.id, r.job_id, r.worker_id, r.session_id, r.attempt,
         j.payload, s.master_uri, s.master_sha256,
         (gs.trial_target_job_id IS NULL OR (gs.trial_target_job_id=j.id
-          AND gs.hard_cap_at>now() AND gs.trial_scope_verified_at IS NOT NULL AND public.trial_job_authorized(gs.id,j.id))) AS trial_authorized
+          AND gs.hard_cap_at>now() + interval '5 minutes' AND gs.trial_scope_verified_at IS NOT NULL AND public.trial_job_authorized(gs.id,j.id))) AS trial_authorized
         FROM deconstruct_transfer_requests r JOIN jobs j ON j.id=r.job_id
         JOIN gpu_sessions gs ON gs.id=r.session_id
         LEFT JOIN songs s ON s.id::text=j.payload->>'song_id'

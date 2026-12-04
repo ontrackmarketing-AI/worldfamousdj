@@ -45,7 +45,7 @@ test('trial provisioning binds one target and applies watchdog and pod-guard cap
     assert.equal(new Date(result.session.hard_cap_at!).getTime() - new Date(result.session.started_at).getTime(), 30 * 60_000);
     const env = runpod.getCreatedEnv(result.session.pod_id!)!;
     assert.equal(env.WFDJ_TRIAL_JOB_ID, target);
-    assert.equal(env.POD_GUARD_MAX_UPTIME_MIN, '30');
+    assert.equal(env.POD_GUARD_MAX_UPTIME_MIN, '25');
     const replay = await ensureGpuSession(deps, {actorType:'curator', actorId:'U_TEST'}, 'music_start', trial);
     assert.equal(replay.ok, false);
     const otherTarget = await f.job();
@@ -53,7 +53,7 @@ test('trial provisioning binds one target and applies watchdog and pod-guard cap
       {...trial, targetJobId:otherTarget});
     assert.equal(reusedApproval.ok, false);
     assert.equal(runpod.getCreateCalls().length, 1);
-    const capTime = new Date(result.session.hard_cap_at!);
+    const capTime = new Date(new Date(result.session.hard_cap_at!).getTime() - 5 * 60_000);
     await pool.query("UPDATE gpu_sessions SET status='on',pod_heartbeat_at=$2 WHERE id=$1", [sessionId, capTime]);
     const watchdog = new GpuWatchdog({pool, runpod, cfg:loadWatchdogConfig({WFDJ_STUB:'1'}),
       logger:deps.logger, now:() => capTime, sleep:async () => undefined});
