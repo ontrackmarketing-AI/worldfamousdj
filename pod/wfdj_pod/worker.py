@@ -575,25 +575,30 @@ class PodWorker:
         try:
             if job_type == "deconstruct_track":
                 t0 = time.monotonic()
-                if hasattr(self.db, "resolve_deconstruct_transfer"):
-                    capabilities = self.db.resolve_deconstruct_transfer(
-                        job_id, self.config.worker_id, self.config.wfdj_session_id,
-                        self.config.worker_lease_ttl_sec,
-                    )
-                    job = {**job, "payload": {**job["payload"], **capabilities}}
-                scratch = self.config.studio_root / "scratch"
-                scratch.mkdir(parents=True, exist_ok=True)
-                with tempfile.TemporaryDirectory(prefix="deconstruct-", dir=scratch) as attempt_dir:
-                    run_deconstruct_job(
-                        job=job,
-                        db=self.db,
-                        media=self.media,
-                        work_root=Path(attempt_dir),
-                        worker_id=self.config.worker_id,
-                        session_id=self.config.wfdj_session_id,
-                        lease_ttl_sec=self.config.worker_lease_ttl_sec,
-                        runner=self.deconstruct_runner,
-                    )
+                stop_ev, hb_thread = self._start_heartbeat_thread(job_id, None)
+                try:
+                    if hasattr(self.db, "resolve_deconstruct_transfer"):
+                        capabilities = self.db.resolve_deconstruct_transfer(
+                            job_id, self.config.worker_id, self.config.wfdj_session_id,
+                            self.config.worker_lease_ttl_sec,
+                        )
+                        job = {**job, "payload": {**job["payload"], **capabilities}}
+                    scratch = self.config.studio_root / "scratch"
+                    scratch.mkdir(parents=True, exist_ok=True)
+                    with tempfile.TemporaryDirectory(prefix="deconstruct-", dir=scratch) as attempt_dir:
+                        run_deconstruct_job(
+                            job=job,
+                            db=self.db,
+                            media=self.media,
+                            work_root=Path(attempt_dir),
+                            worker_id=self.config.worker_id,
+                            session_id=self.config.wfdj_session_id,
+                            lease_ttl_sec=self.config.worker_lease_ttl_sec,
+                            runner=self.deconstruct_runner,
+                        )
+                finally:
+                    stop_ev.set()
+                    hb_thread.join(timeout=2.0)
                 self.deconstruct_elapsed_sec += time.monotonic() - t0
             elif job_type == "music_make":
                 self._handle_music_make(job)
@@ -632,15 +637,15 @@ class PodWorker:
     def _start_heartbeat_thread(
         self,
         job_id: str,
-        note_holder: dict[str, str],
+        note_holder: Mapping[str, str] | None,
         interval_sec: float = 30.0,
     ) -> tuple[threading.Event, threading.Thread]:
         stop_ev = threading.Event()
 
         def _loop() -> None:
-            while not stop_ev.wait(interval_sec):
-                note = note_holder.get("note", "running")
-                bump = note == "awaiting_tool_gate" or note.startswith("make:")
+            while not stop_ev.wait(min(interval_sec, self.config.worker_lease_ttl_sec / 3)):
+                note = note_holder.get("note", "running") if note_holder is not None else None
+                bump = note is not None and (note == "awaiting_tool_gate" or note.startswith("make:"))
                 try:
                     self.db.heartbeat_job(
                         job_id=job_id,
