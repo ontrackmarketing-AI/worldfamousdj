@@ -133,6 +133,20 @@ jobs:
           pip install -e pod
           npx tsx scripts/d1-transfer-fixture.ts
 
+      - name: Verify dedicated trial isolation on disposable databases
+        env:
+          TEST_TRIAL_DATABASE_URL: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/wfdj_trial
+          TEST_TRIAL_PREFLIGHT_DATABASE_URL: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/wfdj_trial_preflight
+          PGPASSWORD: postgres_dev_password
+        run: |
+          createdb -h 127.0.0.1 -U postgres wfdj_trial
+          createdb -h 127.0.0.1 -U postgres wfdj_trial_preflight
+          DATABASE_URL_DIRECT="$TEST_TRIAL_DATABASE_URL" npm run db:migrate
+          DATABASE_URL_DIRECT="$TEST_TRIAL_PREFLIGHT_DATABASE_URL" npm run db:migrate
+          npx tsx --test tests/gpu/trial-provision-pg.test.ts tests/gpu/trial-preflight-pg.test.ts tests/gpu/trial-request.test.ts
+          pip install pytest
+          python -m pytest -q pod/tests/test_trial_claim_pg.py
+
   python-pod:
     name: Python 3.12 — Pod Tests & Ruff Lint
     runs-on: ubuntu-latest
