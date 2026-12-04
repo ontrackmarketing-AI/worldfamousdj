@@ -43,13 +43,13 @@ RUN /opt/wfdj/python311/venv/bin/pip install 'pip<26' setuptools wheel 'numpy==1
     && /opt/wfdj/python311/venv/bin/python -c 'import allin1, madmom, torch, natten; from natten.functional import natten1dav, natten1dqkrpb, natten2dav, natten2dqkrpb'
 FROM ${CUDA_BASE_IMAGE} AS ffmpeg-builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils build-essential pkg-config nasm \
-    libass-dev libx264-dev libfreetype-dev libfontconfig-dev libharfbuzz-dev \
+    libass-dev libx264-dev libfreetype-dev libfontconfig-dev libharfbuzz-dev libsoxr-dev \
     && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL https://ffmpeg.org/releases/ffmpeg-7.1.3.tar.xz -o /tmp/ffmpeg.tar.xz \
     && echo 'f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe  /tmp/ffmpeg.tar.xz' | sha256sum -c - \
     && tar -xJf /tmp/ffmpeg.tar.xz -C /tmp \
     && cd /tmp/ffmpeg-7.1.3 \
-    && ./configure --prefix=/out --disable-doc --disable-debug --disable-ffplay --enable-gpl --enable-libx264 --enable-libass --enable-libfreetype --enable-libfontconfig --enable-libharfbuzz \
+    && ./configure --prefix=/out --disable-doc --disable-debug --disable-ffplay --enable-gpl --enable-libx264 --enable-libass --enable-libfreetype --enable-libfontconfig --enable-libharfbuzz --enable-libsoxr \
     && make -j2 && make install
 FROM ${CUDA_BASE_IMAGE} AS sfizz-builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl build-essential cmake pkg-config \
@@ -85,11 +85,8 @@ ARG TAILSCALE_VERSION=1.80.3
 ARG TAILSCALE_SHA256=9e93254449842b6051963752241d3ba753d6a9bccdd4f6f204df4ee50926b827
 ARG MATCHERING_VERSION=2.0.6
 ARG NODE_MAJOR=22
-ARG GIT_SHA=dev
-
 LABEL org.opencontainers.image.title="wfdj-pro6000-qwen-dsh" \
-      org.opencontainers.image.description="WFDJ v2.1 3-UID isolated headless bass-music studio" \
-      org.opencontainers.image.revision="${GIT_SHA}"
+      org.opencontainers.image.description="WFDJ v2.1 3-UID isolated headless bass-music studio"
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
@@ -118,6 +115,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       xvfb \
       xauth \
       libass9 \
+      libsoxr0 \
       libx264-164 \
       libharfbuzz0b \
       sox \
@@ -341,4 +339,7 @@ RUN chown root:root /usr/local/bin/wfdj-dsh /usr/local/bin/wfdj-master-reaper \
     && chmod 0644 /etc/supervisor/conf.d/wfdj-supervisord.conf
 
 # No exposed TCP ports: Tailscale userspace SSH only; vLLM binds 127.0.0.1:8000
+# Bind provenance after package and runtime layers so release SHA changes can reuse them.
+ARG GIT_SHA=dev
+LABEL org.opencontainers.image.revision="${GIT_SHA}"
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/wfdj-entrypoint.sh"]

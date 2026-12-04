@@ -32,6 +32,13 @@ if ! ffmpeg -v error -f lavfi -i 'color=black:s=64x64:r=10:d=0.2' -vf "subtitles
   || ! ffmpeg -v error -i "${probe_video}" -f null -; then
   missing 'FFmpeg H.264 encode/decode probe failed'
 fi
+probe_wav="${probe_dir}/soxr.wav"
+if ! ffmpeg -v error -f lavfi -i 'sine=frequency=440:sample_rate=48000:duration=0.2' \
+  -af 'aresample=resampler=soxr:precision=28' -ar 44100 -ac 2 -c:a pcm_s24le -y "${probe_wav}" \
+  || ! ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels -of csv=p=0 "${probe_wav}" \
+    | grep -qx 'pcm_s24le,44100,2'; then
+  missing 'FFmpeg soxr normalization to 44.1 kHz stereo PCM24 failed'
+fi
 rm -rf "${probe_dir}"
 
 for plugin in SurgeXT Vital sfizz lsp-plugins AirwindowsConsolidated; do
