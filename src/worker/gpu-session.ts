@@ -22,6 +22,7 @@ import {
   type Queryable,
   type WorkerConfig,
 } from '../shared/index.js';
+import { APPROVED_TRIAL_MASTER_SHA256 } from './trial-preflight.js';
 import {
   RunPodApiError,
   type RunPodClient,
@@ -69,6 +70,7 @@ export interface GpuSessionRow {
   fail_reason: string | null;
   estimated_cost_usd: number | string | null;
   meta: Record<string, unknown>;
+  trial_target_job_id?: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -285,6 +287,7 @@ export type GpuSessionConfig = Pick<
   WorkerConfig,
   | 'DATABASE_URL_MUSIC'
   | 'RUNPOD_TEMPLATE_ID'
+  | 'WFDJ_VITAL_ARCHIVE_SHA256'
   | 'RUNPOD_NETWORK_VOLUME_ID'
   | 'RUNPOD_DATACENTER_ID'
   | 'RUNPOD_REGISTRY_AUTH_ID'
@@ -361,10 +364,28 @@ SELECT *
  * 5. Stock-out retries (`30, 60, 120` s) cycling `RUNPOD_GPU_FALLBACKS` + per-GPU rates.
  * 6. Minimal pod env with zero standing R2 credentials.
  */
+export function trialPodMatches(pod: RunPodPod | null, expected: {
+  id:string; name:string; image:string; disk:number; gpuType:string; datacenterId:string; networkVolumeId:string;
+}): boolean {
+  return Boolean(pod && pod.id === expected.id && pod.name === expected.name
+    && pod.status !== 'EXITED' && pod.status !== 'TERMINATED'
+    && pod.safeCommandAndNetwork === true && pod.image === expected.image && pod.disk === expected.disk
+    && pod.gpuType === expected.gpuType && pod.gpuCount === 1
+    && pod.ports && pod.ports.length === 0
+    && pod.networkMounts && pod.networkMounts.length === 1
+    && pod.networkMounts[0]?.volumeId === expected.networkVolumeId
+    && pod.networkMounts[0]?.path === '/workspace'
+    && pod.cloudType === 'SECURE' && pod.datacenterId === expected.datacenterId
+    && pod.costPerHr !== undefined && Number.isFinite(pod.costPerHr)
+    && pod.costPerHr >= 0 && pod.costPerHr <= 2.69);
+}
+
 export async function ensureGpuSession(
   deps: EnsureGpuSessionDeps,
   actor: ActorIdentity,
   originCommand: GpuOriginCommand,
+  trial?: { targetJobId: string; masterSha256: string; sourceEventId: string; approvalRefSha256: string;
+    imageRef: string; imageBytes: number; diskGb: number; diskHourlyUsd: number },
 ): Promise<EnsureGpuSessionResult> {
   const nowFn = deps.now ?? (() => new Date());
   const sleepFn =
@@ -375,6 +396,42 @@ export async function ensureGpuSession(
   const { cfg, pool, runpod, tailscale, logger } = deps;
 
   const startNow = nowFn();
+  const trialGpuType = 'NVIDIA RTX PRO 6000 Blackwell Server Edition';
+
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  if (trial && (!uuidPattern.test(trial.targetJobId) || !uuidPattern.test(trial.sourceEventId)
+      || trial.masterSha256 !== APPROVED_TRIAL_MASTER_SHA256 || !/^[0-9a-f]{64}$/.test(trial.approvalRefSha256)
+      || !/^ghcr\.io\/ontrackmarketing-ai\/wfdj-pro6000-qwen-dsh@sha256:[0-9a-f]{64}$/.test(trial.imageRef)
+      || !Number.isSafeInteger(trial.imageBytes) || trial.imageBytes <= 0
+      || !Number.isInteger(trial.diskGb) || trial.diskGb < 50 || trial.diskGb > 250
+      || trial.diskGb * 1_000_000_000 < trial.imageBytes + 10_000_000_000
+      || !Number.isFinite(trial.diskHourlyUsd) || trial.diskHourlyUsd < 0 || trial.diskHourlyUsd >= 10_000)) {
+    return { ok: false, reason: 'error', message: 'Dedicated trial requires a complete approved target binding.' };
+  }
+  if (trial && (cfg.RUNPOD_GPU_TYPE !== trialGpuType || cfg.RUNPOD_HOURLY_RATE_USD !== 2.69)) {
+    return { ok:false, reason:'error', message:'Dedicated trial requires the approved full GPU SKU and $2.69 hourly rate.' };
+  }
+  if (trial && !cfg.WFDJ_VITAL_ARCHIVE_SHA256) {
+    return {ok:false, reason:'error', message:'Dedicated trial requires the verified Vital archive digest.'};
+  }
+  if (trial && cfg.RUNPOD_HARD_CAP_MINUTES <= 5) {
+    return { ok:false, reason:'error', message:'Dedicated trial hard cap leaves no time before the five-minute teardown margin.' };
+  }
+  if (trial) {
+    const target = await pool.query<{ id: string }>(
+      `SELECT j.id FROM jobs j JOIN songs s ON s.id::text=j.payload->>'song_id'
+         JOIN source_events e ON e.id=$2 AND e.song_id=s.id AND e.source_kind='slack_file' AND COALESCE(e.payload->>'file_id','')<>''
+         JOIN media_objects m ON m.owner_table='songs' AND m.owner_id=s.id AND m.kind='master' AND m.uri=s.master_uri
+           AND m.sha256=s.master_sha256 AND m.bytes>0 AND m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>now())
+        WHERE j.id=$1 AND j.job_type='deconstruct_track' AND j.run_on='runpod' AND j.status='pending'
+         AND j.attempts=0 AND j.run_after<=now() AND s.deleted_at IS NULL AND s.master_source='own_recording'
+         AND s.master_sha256=$3 AND j.payload->>'master_sha256'=$3 AND j.payload->>'master_uri'=s.master_uri
+         AND NOT EXISTS (SELECT 1 FROM gpu_sessions WHERE trial_target_job_id=j.id AND NOT trial_release_safe)
+         AND NOT EXISTS (SELECT 1 FROM gpu_sessions WHERE trial_approval_ref_sha256=$4 AND NOT trial_release_safe)`,
+      [trial.targetJobId, trial.sourceEventId, trial.masterSha256, trial.approvalRefSha256],
+    );
+    if (!target.rows[0]) return { ok: false, reason: 'error', message: 'Dedicated trial target is unavailable or already reserved.' };
+  }
 
   // 1. Nightly drain window guard (§10.5)
   const drainStatus = getNightlyDrainStatus(
@@ -426,7 +483,8 @@ export async function ensureGpuSession(
   // 3. Insert single-active `starting` session row
   const sessionId = genId();
   const podName = `${cfg.RUNPOD_POD_PREFIX}${sessionId.slice(0, 8)}`;
-  const hardCapAt = new Date(startNow.getTime() + cfg.RUNPOD_HARD_CAP_MINUTES * 60_000);
+  const hardCapMinutes = trial ? Math.min(30, cfg.RUNPOD_HARD_CAP_MINUTES) : cfg.RUNPOD_HARD_CAP_MINUTES;
+  const hardCapAt = new Date(startNow.getTime() + hardCapMinutes * 60_000);
   const nightlyBoundaryAt = drainStatus.boundaryUtc;
   const startedBySlackUser =
     actor.actorType === 'curator' || actor.actorType === 'collaborator'
@@ -441,14 +499,15 @@ export async function ensureGpuSession(
          started_by_slack_user, started_by_actor_type, started_by_actor_id,
          origin_command, started_at, last_activity_at,
          idle_minutes, hard_cap_minutes, hard_cap_at, nightly_boundary_at,
-         hourly_rate_usd
+         hourly_rate_usd, trial_target_job_id, trial_master_sha256, trial_source_event_id, trial_approval_ref_sha256,
+         trial_image_ref, trial_image_bytes, trial_disk_gb, trial_disk_hourly_usd
        )
        VALUES (
          $1, 'runpod', $2, $3, 'starting', $4,
          $5, $6, $7,
          $8, $9, $9,
          $10, $11, $12, $13,
-         $14
+         $14, $15, $16, $17, $18, $19, $20, $21, $22
        )
        RETURNING *`,
       [
@@ -462,10 +521,18 @@ export async function ensureGpuSession(
         originCommand,
         startNow.toISOString(),
         cfg.RUNPOD_IDLE_MINUTES,
-        cfg.RUNPOD_HARD_CAP_MINUTES,
+        hardCapMinutes,
         hardCapAt.toISOString(),
         nightlyBoundaryAt.toISOString(),
         cfg.RUNPOD_HOURLY_RATE_USD,
+        trial?.targetJobId ?? null,
+        trial?.masterSha256 ?? null,
+        trial?.sourceEventId ?? null,
+        trial?.approvalRefSha256 ?? null,
+        trial?.imageRef ?? null,
+        trial?.imageBytes ?? null,
+        trial?.diskGb ?? null,
+        trial?.diskHourlyUsd ?? null,
       ],
     );
     const inserted = ins.rows[0];
@@ -478,6 +545,9 @@ export async function ensureGpuSession(
       const existingRes = await pool.query<GpuSessionRow>(ACTIVE_SESSION_SQL);
       const existing = existingRes.rows[0];
       if (existing) {
+        if (trial || existing.trial_target_job_id) {
+          return { ok: false, reason: 'error', message: 'A dedicated trial cannot reuse an active GPU session.' };
+        }
         logger.info('gpu_session_already_active', {
           existingSessionId: existing.id,
           status: existing.status,
@@ -490,12 +560,21 @@ export async function ensureGpuSession(
           message: `Studio is already ${existing.status}`,
         };
       }
+      if (trial) return { ok: false, reason: 'error', message: 'Dedicated trial target was already reserved.' };
     }
     throw err;
   }
 
+  const releaseDefiniteNoCreate = async (): Promise<void> => {
+    if (!trial) return;
+    // Never release an ambiguous create: only explicitly proven no-create
+    // failures call this, after the session is marked failed without a pod ID.
+    await pool.query(`UPDATE gpu_sessions SET trial_release_safe=true
+      WHERE id=$1 AND status='failed' AND pod_id IS NULL`, [sessionId]);
+  };
+
   // 4. Provision on RunPod (OUTSIDE any Postgres transaction)
-  const gpuCandidates = parseGpuCandidates(cfg.RUNPOD_GPU_TYPE, cfg.RUNPOD_GPU_FALLBACKS);
+  const gpuCandidates = trial ? [trialGpuType] : parseGpuCandidates(cfg.RUNPOD_GPU_TYPE, cfg.RUNPOD_GPU_FALLBACKS);
   const rateLookup = parseFallbackHourlyRates(
     cfg.RUNPOD_FALLBACK_HOURLY_RATES_USD,
     cfg.RUNPOD_GPU_TYPE,
@@ -521,6 +600,7 @@ export async function ensureGpuSession(
         WHERE id = $1 AND status = 'starting'`,
       [sessionId, `Tailscale key mint failed: ${errMsg.slice(0, 500)}`],
     );
+    await releaseDefiniteNoCreate();
     return {
       ok: false,
       reason: 'error',
@@ -533,10 +613,16 @@ export async function ensureGpuSession(
   const podEnv: Record<string, string> = {
     DATABASE_URL_MUSIC: cfg.DATABASE_URL_MUSIC,
     WFDJ_SESSION_ID: sessionId,
+    POD_SESSION_STARTED_AT_EPOCH: String(Math.floor(startNow.getTime() / 1000)),
     VLLM_API_KEY: vllmApiKey,
     NIGHTLY_BOUNDARY_AT: nightlyBoundaryAt.toISOString(),
     TAILSCALE_AUTHKEY_STUDIO: tailscaleAuthKey,
   };
+  if (cfg.WFDJ_VITAL_ARCHIVE_SHA256) podEnv.WFDJ_VITAL_ARCHIVE_SHA256 = cfg.WFDJ_VITAL_ARCHIVE_SHA256;
+  if (trial) {
+    podEnv.WFDJ_TRIAL_JOB_ID = trial.targetJobId;
+    podEnv.POD_GUARD_MAX_UPTIME_MIN = String(hardCapMinutes - 5);
+  }
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     // 4a. Atomically verify session is STILL 'starting' before every RunPod call
@@ -558,9 +644,24 @@ export async function ensureGpuSession(
         message: `Session ${sessionId} is no longer starting (status=${currentStatus ?? 'missing'})`,
       };
     }
+    if (trial) {
+      const stillEligible = await pool.query<{ ok: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM gpu_sessions s JOIN jobs j ON j.id=s.trial_target_job_id
+          WHERE s.id=$1 AND s.status='starting' AND s.stop_requested_at IS NULL AND s.trial_target_job_id=$2
+            AND s.hard_cap_at>now() + interval '5 minutes'
+            AND j.job_type='deconstruct_track' AND j.run_on='runpod' AND j.status='pending'
+            AND j.attempts=0 AND j.run_after<=now() AND public.trial_job_authorized(s.id,j.id)) AS ok`, [sessionId, trial.targetJobId]);
+      if (!stillEligible.rows[0]?.ok) {
+        await pool.query(`UPDATE gpu_sessions SET status='failed', stop_reason='error',
+          fail_reason='Dedicated trial target no longer eligible', stopped_at=now(), updated_at=now()
+          WHERE id=$1 AND status='starting'`, [sessionId]);
+        await releaseDefiniteNoCreate();
+        return {ok:false, reason:'session_aborted', sessionId, message:'Dedicated trial target is no longer eligible.'};
+      }
+    }
 
     const gpuTypeId = gpuCandidates[attempt % gpuCandidates.length]!;
-    const hourlyRateUsd = rateLookup[gpuTypeId] ?? cfg.RUNPOD_HOURLY_RATE_USD;
+    const hourlyRateUsd = trial ? 2.69 : (rateLookup[gpuTypeId] ?? cfg.RUNPOD_HOURLY_RATE_USD);
 
     // 4b. Idempotency adopt-by-name before creating a pod
     let pod: RunPodPod | null = null;
@@ -581,15 +682,38 @@ export async function ensureGpuSession(
         });
       }
     } catch (err) {
-      logger.warn('gpu_session_list_pods_before_create_failed', {
-        sessionId,
-        attempt,
-        err,
-      });
+      logger.warn('gpu_session_list_pods_before_create_failed', { sessionId, attempt, err });
+      if (attempt < maxRetries) {
+        const delay = backoffScheduleSec[Math.min(attempt, backoffScheduleSec.length - 1)] ?? 30;
+        await sleepFn(delay * 1000);
+        continue;
+      }
+      // No create with an uncertain outcome occurred in this invocation: such
+      // failures return immediately below. Release this session after discovery
+      // failure rather than permanently blocking a retry that can start afresh.
+      const message = 'Runpod inventory unavailable; no create was attempted or accepted';
+      await pool.query(
+        `UPDATE gpu_sessions SET status = 'failed', stop_reason = 'error', fail_reason = $2,
+                stopped_at = now(), updated_at = now() WHERE id = $1 AND status = 'starting'`,
+        [sessionId, message],
+      );
+      await releaseDefiniteNoCreate();
+      return { ok: false, reason: 'error', sessionId, message };
     }
 
     // 4c. Create pod if not adopted
     if (!pod) {
+      if (trial) {
+        const allocation = await pool.query(`SELECT id FROM gpu_sessions
+          WHERE id=$1 AND status='starting' AND stop_requested_at IS NULL
+            AND hard_cap_at>now() + interval '5 minutes'`, [sessionId]);
+        if (!allocation.rowCount) {
+          await pool.query(`UPDATE gpu_sessions SET status='failed', stopped_at=now(), updated_at=now()
+            WHERE id=$1 AND status IN ('starting','stopping') AND pod_id IS NULL`, [sessionId]);
+          await releaseDefiniteNoCreate();
+          return {ok:false, reason:'session_aborted', sessionId, message:'Trial stopped before provider allocation.'};
+        }
+      }
       try {
         pod = await runpod.createPod({
           name: podName,
@@ -602,6 +726,7 @@ export async function ensureGpuSession(
           volumeMountPath: '/workspace',
           registryAuthId: cfg.RUNPOD_REGISTRY_AUTH_ID,
           ports: [],
+          ...(trial ? {image:trial.imageRef, disk:trial.diskGb} : {}),
           env: podEnv,
           tags: {
             wfdj: 'studio',
@@ -609,6 +734,11 @@ export async function ensureGpuSession(
           },
         });
       } catch (err) {
+        if (trial && err instanceof RunPodApiError && err.isStockout
+            && !/insufficient capacity|no capacity|out of stock/i.test(err.body)) {
+          return {ok:false, reason:'error', sessionId,
+            message:'RunPod create outcome is ambiguous; the trial reservation remains active for reconciliation.'};
+        }
         if (err instanceof RunPodApiError && err.isStockout) {
           logger.warn('gpu_session_stockout', {
             sessionId,
@@ -635,10 +765,16 @@ export async function ensureGpuSession(
               WHERE id = $1 AND status = 'starting'`,
             [sessionId, message],
           );
+          await releaseDefiniteNoCreate();
           return { ok: false, reason: 'stockout', sessionId, message };
         }
 
         const errMsg = err instanceof Error ? err.message : String(err);
+        // A timeout or server error may have created a pod despite the missing response.
+        // Retain the active lock and let discovery/reconciliation resolve it.
+        if (!(err instanceof RunPodApiError) || err.isRetryable || err.status === 0) {
+          return { ok: false, reason: 'error', sessionId, message: `Runpod create outcome uncertain: ${errMsg}` };
+        }
         await pool.query(
           `UPDATE gpu_sessions
               SET status = 'failed',
@@ -656,6 +792,48 @@ export async function ensureGpuSession(
           message: `RunPod create failed: ${errMsg}`,
         };
       }
+    }
+
+    // Missing scope fields are not evidence of compliance. Read the created pod
+    // once, then terminate and retain the reservation if scope cannot be proven.
+    if (trial) {
+      const createdPod = pod;
+      const stopCreatedTrial = async (reason: string): Promise<void> => {
+        try {
+          await pool.query(`UPDATE gpu_sessions SET status='stopping', pod_id=$2,
+            pod_created_at=COALESCE(pod_created_at,$3), stop_reason=COALESCE(stop_reason,'error'),
+            fail_reason=$4, updated_at=now()
+            WHERE id=$1 AND status IN ('starting','stopping') AND (pod_id IS NULL OR pod_id=$2)`,
+          [sessionId, createdPod.id, createdPod.createdAt ?? startNow, reason]);
+        } finally {
+          await runpod.terminatePod(createdPod.id).catch(() => undefined);
+        }
+      };
+      let observedPod = null;
+      try { observedPod = await runpod.getPod(createdPod.id); } catch { /* fail closed below */ }
+      if (!trialPodMatches(observedPod, {id:createdPod.id, name:podName, image:trial.imageRef,
+        disk:trial.diskGb, gpuType:trialGpuType, datacenterId:cfg.RUNPOD_DATACENTER_ID,
+        networkVolumeId:cfg.RUNPOD_NETWORK_VOLUME_ID})) {
+        await stopCreatedTrial('Provider response did not prove dedicated trial scope');
+        return {ok:false, reason:'session_aborted', sessionId,
+          message:'Provider scope could not be verified; termination requires verification.'};
+      }
+      let verified = false;
+      try {
+        const update = await pool.query(`UPDATE gpu_sessions SET trial_scope_verified_at=now(), pod_id=$2,
+          pod_created_at=COALESCE(pod_created_at,now()), updated_at=now()
+          WHERE id=$1 AND status='starting' AND stop_requested_at IS NULL
+            AND hard_cap_at>now() + interval '5 minutes'
+            AND public.trial_job_authorized(id,trial_target_job_id) RETURNING id`, [sessionId, createdPod.id]);
+        verified = Boolean(update.rowCount);
+      } catch { /* no release without a durable record */ }
+      if (!verified) {
+        await stopCreatedTrial('Trial authorization expired before release');
+        return {ok:false, reason:'session_aborted', sessionId,
+          message:'Trial authorization expired before release; termination requires verification.'};
+      }
+      if (!observedPod) throw new Error('Verified pod disappeared');
+      pod = observedPod;
     }
 
     // 4d. Ensure required tags are set on the pod (soft-fail if already tagged)
@@ -678,9 +856,10 @@ export async function ensureGpuSession(
               hourly_rate_usd = $5,
               updated_at = now()
         WHERE id = $1
-          AND status = 'starting'
+          AND (status = 'starting' OR ($6::boolean AND status = 'on' AND trial_scope_verified_at IS NOT NULL))
+          AND (NOT $6::boolean OR (stop_requested_at IS NULL AND pod_id=$2))
         RETURNING *`,
-      [sessionId, pod.id, podCreatedAt.toISOString(), actualGpuType, actualRate],
+      [sessionId, pod.id, podCreatedAt.toISOString(), actualGpuType, actualRate, Boolean(trial)],
     );
 
     if ((upd.rowCount ?? 0) === 0 || !upd.rows[0]) {

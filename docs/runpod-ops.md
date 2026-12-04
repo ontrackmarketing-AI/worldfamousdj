@@ -71,6 +71,7 @@ Grayson/Bryson  →  Slack slash command
 - `RUNPOD_GPU_TYPE=NVIDIA RTX PRO 6000` (or exact catalog id)  
 - `RUNPOD_CLOUD=SECURE` (or COMMUNITY if stock at ~$1.69)  
 - `RUNPOD_NETWORK_VOLUME_ID`  
+- `WFDJ_VITAL_ARCHIVE_SHA256`: lowercase SHA-256 of the verified private `Vital.vst3.tar.gz` staged at `/workspace/private-vendor/`; required for a dedicated trial, optional for other sessions. The worker passes only the digest, and pod startup verifies the archive before installation.
 - `RUNPOD_IDLE_MINUTES=20` (default)  
 - `RUNPOD_HARD_CAP_MINUTES=240`  
 - `QWEN_BASE_URL_POD=http://127.0.0.1:8000/v1` (on pod — dsh → vLLM)  

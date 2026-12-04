@@ -19,11 +19,15 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import json
 import os
 import sys
 import tempfile
 import uuid
+import wave
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -49,6 +53,7 @@ class GoldenResult:
     name: str
     passed: bool
     detail: dict[str, Any]
+    skipped: bool = False
 
 
 def _fixture_plan(
@@ -135,6 +140,45 @@ def _call(engine: ProxyEngine | None, socket_addr: str | None, verb: str, args: 
     return reaper_cli.send_over_socket(socket_addr, {"verb": verb, "args": args})
 
 
+def _verify_live_wav(render: dict[str, Any], expected_sec: float, tolerance: float) -> dict[str, Any]:
+    """Check the actual render bytes, not the bridge's duration assertion."""
+    path = Path(str(render.get("output_path") or ""))
+    if not path.is_file():
+        raise AssertionError(f"render artifact unavailable: {path}")
+    raw = path.read_bytes()
+    if not raw:
+        raise AssertionError("render artifact is empty")
+    with wave.open(io.BytesIO(raw), "rb") as audio:
+        duration = audio.getnframes() / audio.getframerate()
+        if audio.getnchannels() < 1 or audio.getnframes() < 1:
+            raise AssertionError("render has no audio frames")
+        frames = audio.readframes(audio.getnframes())
+        if not any(frames):
+            raise AssertionError("render contains only zero samples")
+    if abs(duration - expected_sec) > tolerance:
+        raise AssertionError(f"render duration {duration:.3f}s differs from expected {expected_sec:.3f}s")
+    return {"path": str(path), "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(), "duration_sec": duration}
+
+
+def _verify_live_stems(render: dict[str, Any], expected_sec: float, tolerance: float) -> dict[str, Any]:
+    path = Path(str(render.get("output_path") or ""))
+    if not path.is_file() or not zipfile.is_zipfile(path):
+        raise AssertionError(f"stems archive unavailable or invalid: {path}")
+    with zipfile.ZipFile(path) as archive:
+        names = [name for name in archive.namelist() if name.lower().endswith(".wav")]
+        if not names or archive.testzip() is not None:
+            raise AssertionError("stems archive contains no valid WAV files")
+        for name in names:
+            with wave.open(io.BytesIO(archive.read(name)), "rb") as audio:
+                if audio.getnframes() < 1 or audio.getframerate() < 1:
+                    raise AssertionError(f"empty stem: {name}")
+                duration = audio.getnframes() / audio.getframerate()
+                if abs(duration - expected_sec) > tolerance:
+                    raise AssertionError(f"stem duration mismatch: {name}")
+    raw = path.read_bytes()
+    return {"path": str(path), "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(), "wav_count": len(names)}
+
+
 def run_gp1(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
     """GP1: TechHouse_126 -> 8-bar chords + bass MIDI -> Surge preset -> render -> QA pass."""
     plan = _fixture_plan(template="TechHouse_126.rpp", bpm=126.0, camelot="8A", scale="natural_minor", bars=8)
@@ -168,7 +212,9 @@ def run_gp1(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
     assert r_render["ok"] and r_render["data"]["render_tailflag"] == 0
     expected_sec = 8 * 4 * 60.0 / 126.0
     assert abs(r_render["data"]["duration_sec"] - expected_sec) <= (60.0 / 126.0)
-    return GoldenResult("GP1", True, {"duration_sec": r_render["data"]["duration_sec"], "template": "TechHouse_126.rpp"})
+    if live_socket:
+        r_render["data"]["artifact_verification"] = _verify_live_wav(r_render["data"], expected_sec, 60.0 / 126.0)
+    return GoldenResult("GP1", True, {"duration_sec": r_render["data"]["duration_sec"], "template": "TechHouse_126.rpp", "artifact": r_render["data"].get("artifact_verification")})
 
 
 def run_gp2(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
@@ -217,7 +263,9 @@ def run_gp2(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
     assert len(rows) == 2
     expected_sec = 16 * 4 * 60.0 / 126.0
     assert abs(r_render["data"]["duration_sec"] - expected_sec) <= (60.0 / 126.0)
-    return GoldenResult("GP2", True, {"clip_elements": len(rows), "duration_sec": r_render["data"]["duration_sec"]})
+    if live_socket:
+        r_render["data"]["artifact_verification"] = _verify_live_wav(r_render["data"], expected_sec, 60.0 / 126.0)
+    return GoldenResult("GP2", True, {"clip_elements": len(rows), "duration_sec": r_render["data"]["duration_sec"], "artifact": r_render["data"].get("artifact_verification")})
 
 
 def run_gp3(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
@@ -275,30 +323,14 @@ def run_gp3(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
     return GoldenResult("GP3", True, {"rules_triggered": ["hard.single_bass", "hard.midi_scale"], "final_error": "theory_loop"})
 
 
-def run_gp4(studio_root: Path) -> GoldenResult:
+def run_gp4(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
     """GP4: Kill REAPER mid-job -> bridge_down -> 1 restart -> 2nd kill -> bridge_lost + incident."""
-    plan = _fixture_plan()
-    engine, backend, _ = _make_mock_engine(plan, studio_root)
-    assert engine.handle_request({"verb": "project.open", "args": {"template": "BassHouse_126.rpp"}})["ok"]
-    assert engine.handle_request({"verb": "project.save", "args": {}})["ok"]
-
-    # First kill -> bridge_down (exit 3) -> pod-worker restarts once
-    backend.kill()
-    r1 = engine.handle_request({"verb": "project.status", "args": {}})
-    assert r1["exit_code"] == 3 and r1["error"] == "bridge_down"
-    restarts = 0
-    restarts += 1
-    backend.restart()
-    assert engine.handle_request({"verb": "project.status", "args": {}})["ok"]
-
-    # Second kill -> exceeds 1-restart limit -> job fails `bridge_lost` + ops_incident emitted
-    backend.kill()
-    r2 = engine.handle_request({"verb": "project.status", "args": {}})
-    assert r2["exit_code"] == 3 and r2["error"] == "bridge_down"
-    fail_reason = "bridge_lost" if restarts >= 1 else "retrying"
-    ops_incident = {"severity": "error", "code": fail_reason, "channel": "#wfdj-ops"}
-    assert fail_reason == "bridge_lost"
-    return GoldenResult("GP4", True, {"restarts": restarts, "fail_reason": fail_reason, "ops_incident": ops_incident})
+    if live_socket:
+        return GoldenResult("GP4", False, {"reason": "live bridge recovery and incident evidence are not implemented"})
+    # A mock can establish that the proxy reports a stale bridge, but cannot
+    # demonstrate worker recovery or a persisted incident. Do not count that as
+    # GP4 acceptance; it previously constructed both results in this harness.
+    return GoldenResult("GP4", False, {"reason": "mock bridge cannot prove worker recovery or a persisted incident"}, skipped=True)
 
 
 def run_gp5(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
@@ -388,7 +420,9 @@ def run_gp6(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
     assert r_render["ok"]
     solo_ms = int(r_render["data"]["solo_owned_ms"])
     assert solo_ms >= 3000, f"Expected solo_owned_ms >= 3000, got {solo_ms}"
-    return GoldenResult("GP6", True, {"solo_owned_ms": solo_ms, "drop_start_ms": r_render["data"]["drop_start_ms"]})
+    if live_socket:
+        r_render["data"]["artifact_verification"] = _verify_live_wav(r_render["data"], 16 * 4 * 60.0 / 140.0, 60.0 / 140.0)
+    return GoldenResult("GP6", True, {"solo_owned_ms": solo_ms, "drop_start_ms": r_render["data"]["drop_start_ms"], "artifact": r_render["data"].get("artifact_verification")})
 
 
 def run_workflow_b(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
@@ -433,7 +467,10 @@ def run_workflow_b(studio_root: Path, live_socket: str | None = None) -> GoldenR
     r_stems = _call(engine, live_socket, "render.stems", {"bars": "1:88"})
     assert r_pre["ok"] and r_stems["ok"]
     assert r_stems["data"]["output_path"].endswith("stems.zip")
-    return GoldenResult("Workflow_B", True, {"bars": 88, "duration_sec": r_pre["data"]["duration_sec"], "stems": r_stems["data"]["output_path"]})
+    if live_socket:
+        r_pre["data"]["artifact_verification"] = _verify_live_wav(r_pre["data"], 88 * 4 * 60.0 / 126.0, 60.0 / 126.0)
+        r_stems["data"]["artifact_verification"] = _verify_live_stems(r_stems["data"], 88 * 4 * 60.0 / 126.0, 60.0 / 126.0)
+    return GoldenResult("Workflow_B", True, {"bars": 88, "duration_sec": r_pre["data"]["duration_sec"], "stems": r_stems["data"]["output_path"], "artifact": r_pre["data"].get("artifact_verification"), "stems_artifact": r_stems["data"].get("artifact_verification")})
 
 
 def run_workflow_c(studio_root: Path, live_socket: str | None = None) -> GoldenResult:
@@ -462,7 +499,9 @@ def run_workflow_c(studio_root: Path, live_socket: str | None = None) -> GoldenR
     assert r_pre["ok"]
     dur = float(r_pre["data"]["duration_sec"])
     assert 62.0 <= dur <= 90.0, f"Sound edit duration {dur:.2f}s outside 62-90s window"
-    return GoldenResult("Workflow_C", True, {"bars": 40, "duration_sec": dur, "hook_bar": 1})
+    if live_socket:
+        r_pre["data"]["artifact_verification"] = _verify_live_wav(r_pre["data"], 40 * 4 * 60.0 / 140.0, 60.0 / 140.0)
+    return GoldenResult("Workflow_C", True, {"bars": 40, "duration_sec": dur, "hook_bar": 1, "artifact": r_pre["data"].get("artifact_verification")})
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -484,7 +523,7 @@ def main(argv: list[str] | None = None) -> int:
             lambda: run_gp1(studio_root, live_socket),
             lambda: run_gp2(studio_root, live_socket),
             lambda: run_gp3(studio_root, live_socket),
-            lambda: run_gp4(studio_root),
+            lambda: run_gp4(studio_root, live_socket),
             lambda: run_gp5(studio_root, live_socket),
             lambda: run_gp6(studio_root, live_socket),
             lambda: run_workflow_b(studio_root, live_socket),
@@ -493,11 +532,11 @@ def main(argv: list[str] | None = None) -> int:
         for fn in runners:
             res = fn()
             results.append(res)
-            status = "PASS" if res.passed else "FAIL"
+            status = "SKIP" if res.skipped else "PASS" if res.passed else "FAIL"
             print(f"[{status}] {res.name}: {json.dumps(res.detail)}")
 
-    all_ok = all(r.passed for r in results)
-    print(f"\nGolden summary: {sum(r.passed for r in results)}/{len(results)} passed.")
+    all_ok = all(r.passed or r.skipped for r in results)
+    print(f"\nGolden summary: {sum(r.passed for r in results)}/{len(results)} passed, {sum(r.skipped for r in results)} skipped.")
     return 0 if all_ok else 1
 
 

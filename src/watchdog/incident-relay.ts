@@ -448,7 +448,7 @@ export class IncidentRelay {
     const botEntry = byService.get('wfdj-bot');
     if (botEntry) {
       const socketState = botEntry.detail.socket;
-      if (typeof socketState === 'string' && socketState !== 'open') {
+      if (typeof socketState === 'string' && socketState !== 'connected' && socketState !== 'open') {
         if (this.firstBotSocketDownAtMs === null) {
           this.firstBotSocketDownAtMs = nowMs;
         }

@@ -505,7 +505,7 @@
         "--plugin <Surge XT|Vital|sfizz>",
         "--preset <name_or_jailed_path>"
       ],
-      "summary": "Load a preset for Surge XT, Vital, or sfizz via state-chunk/.RPL."
+      "summary": "Load an installed REAPER preset or a compatible .vstpreset for Surge XT, Vital, or sfizz."
     },
     {
       "verb": "fx.add",

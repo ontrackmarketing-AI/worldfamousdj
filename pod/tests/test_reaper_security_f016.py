@@ -63,6 +63,40 @@ def _load_vendor_adapter() -> Any:
     return mod
 
 
+class BridgeInstanceFenceTest(unittest.TestCase):
+    def test_dispatch_binds_request_to_heartbeat_instance(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "heartbeat").write_text(json.dumps({
+                "epoch_ms": time.time() * 1000, "bridge_instance": "old-instance",
+            }), encoding="utf-8")
+            backend = FileIPCBridge(bridge_dir=root, poll_interval_sec=0.01, default_timeout_sec=2)
+            seen: list[dict[str, Any]] = []
+
+            def bridge() -> None:
+                deadline = time.monotonic() + 1
+                while time.monotonic() < deadline:
+                    files = list((root / "req").glob("*.json"))
+                    if files:
+                        req = json.loads(files[0].read_text(encoding="utf-8"))
+                        seen.append(req)
+                        response = root / "res" / files[0].name
+                        temporary = response.with_suffix(".tmp")
+                        temporary.write_text(json.dumps({"ok": False, "error": "stale_bridge_instance"}), encoding="utf-8")
+                        os.replace(temporary, response)
+                        return
+                    time.sleep(0.01)
+
+            thread = threading.Thread(target=bridge)
+            thread.start()
+            try:
+                with self.assertRaisesRegex(Exception, "stale_bridge_instance"):
+                    backend.dispatch("project.save", {})
+            finally:
+                thread.join()
+            self.assertEqual(seen[0]["bridge_instance"], "old-instance")
+
+
 def _make_sample_plan(*, gear: int = 1, asset_id: str | None = None, commercial_track: str = "research_only") -> dict[str, Any]:
     aid = asset_id or str(uuid.uuid4())
     return {

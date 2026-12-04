@@ -58,7 +58,9 @@ import {
   createTikTokDisplayClient,
   type TikTokDisplayClient,
 } from './clients/tiktok.js';
+import { assertDirectOAuthDatabaseUrl } from './clients/oauth-refresh.js';
 import { createGpuStartHandler } from './gpu-session.js';
+import { DeconstructTransferLoop } from './deconstruct-transfer.js';
 import { createBackupDumpHandler } from './handlers/backup-and-rotation.js';
 import { createCachePruneHandler } from './handlers/cache-prune.js';
 import {
@@ -93,6 +95,7 @@ export interface WorkerRuntimeDeps {
   cfg: WorkerConfig;
   logger: Logger;
   pool: pg.Pool;
+  oauthPool?: pg.Pool;
   mediaStore: MediaStore;
   runpod: RunPodClient;
   tailscale: TailscaleAuthKeyMinter;
@@ -158,6 +161,7 @@ export function createWorkerSlackClient(
   if (cfg.WFDJ_STUB) {
     return {
       chat: {
+        async postEphemeral(args) { logger.debug('slack_stub_ephemeral', {channel:args.channel, user:args.user}); return {}; },
         async postMessage(args) {
           stubSeq += 1;
           logger.debug('slack_stub_post_message', { channel: args.channel, text: args.text.slice(0, 120) });
@@ -249,6 +253,7 @@ export function createWorkerSlackClient(
 
   return {
     chat: {
+      async postEphemeral(args) { await callSlackApi('chat.postEphemeral', args); },
       postMessage: postMessageRaw,
       update: updateRaw,
     },
@@ -335,6 +340,8 @@ export function buildWorkerHandlerRegistry(
     config: deps.cfg,
     mediaStore: deps.mediaStore,
     soundCloud: deps.soundCloud,
+    oauthPool: deps.oauthPool,
+    soundCloudDisabled: !deps.cfg.WFDJ_STUB && !(deps.cfg.SOUNDCLOUD_CLIENT_ID && deps.cfg.SOUNDCLOUD_CLIENT_SECRET),
     slack: deps.slack,
   });
 
@@ -348,6 +355,8 @@ export function buildWorkerHandlerRegistry(
     mediaStore: deps.mediaStore,
     gemini: deps.gemini,
     tiktok: deps.tiktok,
+    oauthPool: deps.oauthPool,
+    tiktokDisabled: !deps.cfg.WFDJ_STUB && !(deps.cfg.TIKTOK_CLIENT_KEY && deps.cfg.TIKTOK_CLIENT_SECRET),
     slack: deps.slack,
     cfg: deps.cfg,
     logger: deps.logger,
@@ -442,6 +451,13 @@ export function buildWorkerHandlerRegistry(
   };
 }
 
+/** Disabled integrations must never fabricate provider responses in production. */
+function disabledProvider<T extends object>(name: string): T {
+  return new Proxy({} as T, {
+    get() { return () => { throw new Error(`${name} integration is disabled`); }; },
+  });
+}
+
 export function createWorkerRuntime(
   cfg: WorkerConfig,
   overrides: WorkerRuntimeOverrides = {},
@@ -475,6 +491,9 @@ export function createWorkerRuntime(
       applicationName: `wfdj-worker:${cfg.WORKER_ID}`,
       stub: cfg.WFDJ_STUB,
     });
+
+  if (!cfg.WFDJ_STUB && !overrides.pool) assertDirectOAuthDatabaseUrl(cfg.DATABASE_URL_APP_DIRECT);
+  const oauthPool = overrides.pool ?? createDbPool(cfg.DATABASE_URL_APP_DIRECT, logger, { applicationName: `wfdj-worker-oauth:${cfg.WORKER_ID}`, stub: cfg.WFDJ_STUB });
 
   const mediaStore = overrides.mediaStore ?? createMediaStore(cfg);
 
@@ -522,13 +541,13 @@ export function createWorkerRuntime(
           redirectUri:
             cfg.SOUNDCLOUD_REDIRECT_URI ?? 'https://localhost/oauth/soundcloud/callback',
         })
-      : new StubSoundCloudClient());
+      : cfg.WFDJ_STUB ? new StubSoundCloudClient() : disabledProvider<SoundCloudClient>('SoundCloud'));
 
   const tiktok: TikTokDisplayClient =
     overrides.tiktok ??
     (!cfg.WFDJ_STUB && cfg.TIKTOK_CLIENT_KEY && cfg.TIKTOK_CLIENT_SECRET
       ? createTikTokDisplayClient(cfg)
-      : new StubTikTokDisplayClient());
+      : cfg.WFDJ_STUB ? new StubTikTokDisplayClient() : disabledProvider<TikTokDisplayClient>('TikTok'));
 
   const opsLlm: OpsLlmClient =
     overrides.opsLlm ?? createOpsLlmClient(cfg, { logger });
@@ -540,6 +559,7 @@ export function createWorkerRuntime(
     cfg,
     logger,
     pool,
+    oauthPool,
     mediaStore,
     runpod,
     tailscale,
@@ -584,6 +604,7 @@ export function createWorkerRuntime(
     slackChannelId: cfg.SLACK_CHANNEL_OPS,
   });
 
+  const transferLoop = new DeconstructTransferLoop(pool, mediaStore, logger, cfg.R2_BUCKET_MEDIA);
   let heartbeatTimer: NodeJS.Timeout | null = null;
   let stopped = false;
 
@@ -615,12 +636,14 @@ export function createWorkerRuntime(
       }, 30_000);
       heartbeatTimer.unref?.();
       toolGateLoop.start();
+      transferLoop.start();
       worker.start();
     },
 
     async runOnce(): Promise<number> {
       await emitHeartbeat();
       await toolGateLoop.tick();
+      await transferLoop.tick();
       return worker.runOnce();
     },
 
@@ -631,8 +654,10 @@ export function createWorkerRuntime(
         clearInterval(heartbeatTimer);
         heartbeatTimer = null;
       }
+      transferLoop.stop();
       await toolGateLoop.stop();
       await worker.stop(50_000);
+      if (oauthPool !== pool) await closePool(oauthPool, logger);
       await closePool(pool, logger);
     },
   };

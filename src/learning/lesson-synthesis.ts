@@ -216,7 +216,7 @@ const evidenceRefSchema = z.object({
 const suggestedExperimentSchema = z.object({
   title: z.string().trim().min(5).max(160),
   hypothesis: z.string().trim().min(10).max(500),
-  plan_patch: z.record(z.unknown()),
+  plan_patch: z.record(z.string(), z.unknown()),
 });
 
 export const lessonProposalSchema = z.object({
@@ -226,7 +226,7 @@ export const lessonProposalSchema = z.object({
   evidence_refs: z.array(evidenceRefSchema).min(1).max(20),
   suggested_experiment: suggestedExperimentSchema.nullable().optional(),
   rule_code: z.string().trim().min(1).max(100).nullable().optional(),
-  rule_patch: z.record(z.unknown()).nullable().optional(),
+  rule_patch: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
 export const lessonSynthesisResponseSchema = z.object({

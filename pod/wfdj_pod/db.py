@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -25,9 +27,14 @@ def touch_neon_heartbeat_file(heartbeat_file: Path, now_epoch: int | None = None
     ts = int(time.time()) if now_epoch is None else int(now_epoch)
     try:
         heartbeat_file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = heartbeat_file.with_name(f".{heartbeat_file.name}.tmp.{os.getpid()}")
-        tmp.write_text(f"{ts}\n", encoding="utf-8")
-        os.replace(tmp, heartbeat_file)
+        fd, tmp = tempfile.mkstemp(prefix=".heartbeat-", dir=heartbeat_file.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(f"{ts}\n")
+            os.replace(tmp, heartbeat_file)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
     except OSError:
         # In unprivileged local dev environments /run/wfdj may not be writable.
         pass
@@ -52,6 +59,8 @@ class PodDatabase(Protocol):
         session_id: str,
         lease_ttl_sec: int,
         allow_deconstruct: bool = True,
+        allow_make: bool = True,
+        trial_target_job_id: str | None = None,
     ) -> dict[str, Any] | None: ...
     def mark_job_running(
         self,
@@ -145,6 +154,8 @@ class PostgresPodDatabase:
     def __init__(self, database_url: str, heartbeat_file: Path) -> None:
         self._dsn = database_url
         self._heartbeat_file = heartbeat_file
+        self._active_attempt: int | None = None
+        self._active_session: str | None = None
 
     def _connect(self):
         import psycopg
@@ -239,8 +250,12 @@ class PostgresPodDatabase:
         session_id: str,
         lease_ttl_sec: int,
         allow_deconstruct: bool = True,
+        allow_make: bool = True,
+        trial_target_job_id: str | None = None,
     ) -> dict[str, Any] | None:
-        job_types = ("music_make", "deconstruct_track") if allow_deconstruct else ("music_make",)
+        job_types = [kind for kind, allowed in (("music_make", allow_make), ("deconstruct_track", allow_deconstruct)) if allowed]
+        if not job_types:
+            return None
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -252,6 +267,20 @@ class PostgresPodDatabase:
                          AND status = 'pending'
                          AND job_type = ANY(%s)
                          AND run_after <= now()
+                         AND EXISTS (
+                           SELECT 1 FROM gpu_sessions s
+                            WHERE s.id = %s::uuid AND s.status IN ('starting', 'on')
+                              AND (
+                                (s.trial_target_job_id IS NULL AND %s::text IS NULL
+                                  AND NOT EXISTS (SELECT 1 FROM gpu_sessions reserved
+                                    WHERE reserved.trial_target_job_id = jobs.id))
+                                OR (s.trial_target_job_id = jobs.id AND s.trial_target_job_id::text = %s::text
+                                  AND s.stop_requested_at IS NULL AND s.hard_cap_at > now() + interval '5 minutes'
+                                  AND s.trial_scope_verified_at IS NOT NULL
+                                  AND public.trial_job_authorized(s.id, jobs.id)
+                                  AND jobs.job_type = 'deconstruct_track' AND jobs.attempts = 0)
+                              )
+                         )
                        ORDER BY priority ASC, created_at ASC
                        FOR UPDATE SKIP LOCKED
                        LIMIT 1
@@ -272,7 +301,8 @@ class PostgresPodDatabase:
                     RETURNING j.id::text, j.job_type, j.payload, j.attempts, j.max_attempts,
                               j.priority, j.actor_type::text, j.actor_id
                     """,
-                    (list(job_types), worker_id, lease_ttl_sec, session_id),
+                    (job_types, session_id, trial_target_job_id, trial_target_job_id,
+                     worker_id, lease_ttl_sec, session_id),
                 )
                 job = cur.fetchone()
                 if job is not None:
@@ -287,6 +317,8 @@ class PostgresPodDatabase:
                     )
             conn.commit()
         touch_neon_heartbeat_file(self._heartbeat_file)
+        self._active_attempt = int(job["attempts"]) if job is not None else None
+        self._active_session = session_id if job is not None else None
         return dict(job) if job is not None else None
 
     def mark_job_running(
@@ -307,9 +339,13 @@ class PostgresPodDatabase:
                            updated_at = now()
                      WHERE id = %s::uuid
                        AND claimed_by = %s
+                       AND status = 'claimed' AND attempts = %s
+                       AND gpu_session_id = %s::uuid AND lease_expires_at > now()
                     """,
-                    (progress_note, job_id, worker_id),
+                    (progress_note, job_id, worker_id, self._active_attempt, self._active_session),
                 )
+                if cur.rowcount != 1:
+                    raise RuntimeError("Job lease no longer valid")
             conn.commit()
 
     def heartbeat_job(
@@ -335,8 +371,11 @@ class PostgresPodDatabase:
                          WHERE id = %s::uuid
                            AND claimed_by = %s
                            AND status IN ('claimed', 'running')
+                           AND gpu_session_id = %s::uuid
+                           AND lease_expires_at > now()
+                           AND attempts = %s
                         """,
-                        (lease_ttl_sec, progress_note, job_id, worker_id),
+                        (lease_ttl_sec, progress_note, job_id, worker_id, session_id, self._active_attempt),
                     )
                 else:
                     cur.execute(
@@ -348,9 +387,14 @@ class PostgresPodDatabase:
                          WHERE id = %s::uuid
                            AND claimed_by = %s
                            AND status IN ('claimed', 'running')
+                           AND gpu_session_id = %s::uuid
+                           AND lease_expires_at > now()
+                           AND attempts = %s
                         """,
-                        (lease_ttl_sec, job_id, worker_id),
+                        (lease_ttl_sec, job_id, worker_id, session_id, self._active_attempt),
                     )
+                if cur.rowcount != 1:
+                    raise RuntimeError("Job lease no longer valid")
                 cur.execute(
                     """
                     UPDATE gpu_sessions
@@ -413,7 +457,7 @@ class PostgresPodDatabase:
                     cur.execute(
                         """
                         UPDATE jobs
-                           SET status = CASE WHEN attempts < max_attempts THEN 'pending' ELSE 'dead_letter' END,
+                           SET status = CASE WHEN attempts < max_attempts THEN 'pending'::job_status ELSE 'dead_letter'::job_status END,
                                run_after = CASE WHEN attempts < max_attempts THEN now() + make_interval(secs => %s) ELSE run_after END,
                                claimed_by = NULL,
                                lease_expires_at = NULL,
@@ -423,8 +467,11 @@ class PostgresPodDatabase:
                                updated_at = now()
                          WHERE id = %s::uuid
                            AND claimed_by = %s
+                           AND status IN ('claimed', 'running')
+                           AND lease_expires_at > now()
+                           AND attempts = %s
                         """,
-                        (backoff_sec, fail_reason, error_message[:2000], job_id, worker_id),
+                        (backoff_sec, fail_reason, error_message[:2000], job_id, worker_id, self._active_attempt),
                     )
                 else:
                     cur.execute(
@@ -437,8 +484,11 @@ class PostgresPodDatabase:
                                updated_at = now()
                          WHERE id = %s::uuid
                            AND claimed_by = %s
+                           AND status IN ('claimed', 'running')
+                           AND lease_expires_at > now()
+                           AND attempts = %s
                         """,
-                        (fail_reason, error_message[:2000], job_id, worker_id),
+                        (fail_reason, error_message[:2000], job_id, worker_id, self._active_attempt),
                     )
             conn.commit()
 
@@ -547,6 +597,34 @@ class PostgresPodDatabase:
             for r in rows
         }
 
+    def resolve_deconstruct_transfer(
+        self, job_id: str, worker_id: str, session_id: str, lease_ttl_sec: int
+    ) -> dict[str, Any]:
+        """Request fresh capabilities without exposing the nonce or URLs in the jobs table."""
+        secret = secrets.token_hex(32)
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT public.request_deconstruct_transfer(%s::uuid, %s, %s::uuid, %s, %s) AS id",
+                    (job_id, worker_id, session_id, self._active_attempt, secret),
+                )
+                request_id = cur.fetchone()["id"]
+            conn.commit()
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT public.read_deconstruct_transfer(%s::uuid, %s) AS response", (request_id, secret))
+                    response = cur.fetchone()["response"]
+                conn.commit()
+            if response is not None:
+                if response.get("error"):
+                    raise RuntimeError("Deconstruction transfer request rejected")
+                return dict(response)
+            self.heartbeat_job(job_id, worker_id, session_id, lease_ttl_sec, progress_note="dx:transfer", bump_progress=False)
+            time.sleep(1)
+        raise RuntimeError("Timed out waiting for deconstruction transfer capabilities")
+
     def load_song_with_assets(self, song_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         with self._connect() as conn:
             with conn.cursor() as cur:
@@ -574,12 +652,17 @@ class PostgresPodDatabase:
                     raise KeyError(f"Song not found: {song_id}")
                 cur.execute(
                     """
-                    SELECT id::text, kind::text, label, start_ms, end_ms, mix_setup,
-                           storage_uri, inst_storage_uri, audio_ready
-                      FROM library_assets
-                     WHERE song_id = %s::uuid
-                       AND active = true
-                     ORDER BY created_at ASC
+                    SELECT la.id::text, la.kind::text, la.label, la.start_ms, la.end_ms, la.mix_setup,
+                           la.storage_uri, la.inst_storage_uri, la.audio_ready,
+                           la.song_highlight_id::text, la.actor_type::text, la.actor_id,
+                           sh.label AS highlight_label, sh.start_ms AS highlight_start_ms,
+                           sh.end_ms AS highlight_end_ms, sh.actor_type::text AS highlight_actor_type,
+                           sh.actor_id AS highlight_actor_id
+                      FROM library_assets la
+                      LEFT JOIN song_highlights sh ON sh.id = la.song_highlight_id AND sh.song_id = la.song_id
+                     WHERE la.song_id = %s::uuid
+                       AND la.active = true
+                     ORDER BY la.created_at ASC
                     """,
                     (song_id,),
                 )
@@ -621,6 +704,18 @@ class PostgresPodDatabase:
         """Atomic final transaction (§6.4, §8.2 step 11): writes outputs + hydration_status + job succeeded."""
         with self._connect() as conn:
             with conn.cursor() as cur:
+                cur.execute(
+                    """SELECT id FROM jobs
+                         WHERE id = %s::uuid AND job_type = 'deconstruct_track'
+                           AND status = 'running' AND claimed_by = %s
+                           AND gpu_session_id = %s::uuid AND lease_expires_at > now()
+                           AND attempts = %s
+                         FOR UPDATE""",
+                    (job_id, worker_id, session_id, self._active_attempt),
+                )
+                if cur.fetchone() is None:
+                    raise RuntimeError("Deconstruction lease no longer valid")
+
                 for m in media_rows:
                     cur.execute(
                         """
@@ -699,7 +794,7 @@ class PostgresPodDatabase:
                         ),
                     )
 
-                if sections:
+                if beatgrid is not None:
                     cur.execute(
                         "DELETE FROM song_sections WHERE song_id = %s::uuid AND source IN ('allin1', 'drop_heuristic')",
                         (song_id,),
@@ -720,6 +815,41 @@ class PostgresPodDatabase:
                                 json.dumps(sec.get("metadata", {})),
                             ),
                         )
+
+                # Serialize our managed human sections across concurrent jobs;
+                # re-read active highlights inside the fenced commit transaction.
+                cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"wfdj:human-drop:{song_id}",))
+                cur.execute(
+                    "DELETE FROM song_sections WHERE song_id = %s::uuid AND source = 'human' AND metadata->>'origin' = 'song_highlight'",
+                    (song_id,),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO song_sections (song_id, label, start_ms, end_ms, confidence, source, metadata)
+                    SELECT DISTINCT sh.song_id, 'drop', sh.start_ms, sh.end_ms, 1.0, 'human',
+                           jsonb_build_object('origin', 'song_highlight', 'song_highlight_id', sh.id::text)
+                      FROM song_highlights sh
+                      JOIN library_assets la ON la.song_highlight_id = sh.id AND la.song_id = sh.song_id
+                     WHERE sh.song_id = %s::uuid AND la.active = true AND la.kind = 'drop'
+                       AND sh.label = 'drop' AND sh.actor_type IN ('curator', 'collaborator')
+                       AND la.actor_type = sh.actor_type AND la.actor_id = sh.actor_id
+                       AND sh.start_ms >= 0 AND sh.end_ms > sh.start_ms
+                    """,
+                    (song_id,),
+                )
+                cur.execute(
+                    """
+                    DELETE FROM song_sections automatic
+                     WHERE automatic.song_id = %s::uuid AND automatic.source = 'drop_heuristic'
+                       AND EXISTS (
+                         SELECT 1 FROM song_sections human
+                          WHERE human.song_id = automatic.song_id AND human.source = 'human'
+                            AND human.label = 'drop' AND human.start_ms < automatic.end_ms
+                            AND human.end_ms > automatic.start_ms
+                       )
+                    """,
+                    (song_id,),
+                )
 
                 if chords:
                     cur.execute("DELETE FROM song_chords WHERE song_id = %s::uuid", (song_id,))
@@ -907,6 +1037,7 @@ class PostgresPodDatabase:
                            bpm = COALESCE(%s, bpm),
                            camelot = COALESCE(%s, camelot),
                            bars = COALESCE(%s, bars),
+                           duration_ms = COALESCE(%s, duration_ms),
                            drop_start_ms = COALESCE(%s, drop_start_ms),
                            qa_report = COALESCE(%s::jsonb, qa_report),
                            render_attempts = COALESCE(%s, render_attempts),
@@ -926,6 +1057,7 @@ class PostgresPodDatabase:
                         fields.get("bpm"),
                         fields.get("camelot"),
                         fields.get("bars"),
+                        fields.get("duration_ms"),
                         fields.get("drop_start_ms"),
                         json.dumps(fields["qa_report"]) if "qa_report" in fields and fields["qa_report"] is not None else None,
                         fields.get("render_attempts"),
@@ -946,6 +1078,7 @@ class InMemoryPodDatabase:
     jobs: dict[str, dict[str, Any]] = field(default_factory=dict)
     songs: dict[str, dict[str, Any]] = field(default_factory=dict)
     library_assets: dict[str, dict[str, Any]] = field(default_factory=dict)
+    song_highlights: dict[str, dict[str, Any]] = field(default_factory=dict)
     song_stems: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     song_beatgrids: dict[str, dict[str, Any]] = field(default_factory=dict)
     song_sections: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
@@ -1004,14 +1137,25 @@ class InMemoryPodDatabase:
         session_id: str,
         lease_ttl_sec: int,
         allow_deconstruct: bool = True,
+        allow_make: bool = True,
+        trial_target_job_id: str | None = None,
     ) -> dict[str, Any] | None:
-        allowed = {"music_make", "deconstruct_track"} if allow_deconstruct else {"music_make"}
+        allowed = {kind for kind, enabled in (("music_make", allow_make), ("deconstruct_track", allow_deconstruct)) if enabled}
+        session = self.sessions.get(session_id, {})
+        bound = session.get("trial_target_job_id")
+        reserved = {s.get("trial_target_job_id") for s in self.sessions.values() if s.get("trial_target_job_id")}
         candidates = [
             j
             for j in self.jobs.values()
             if j.get("run_on", "runpod") == "runpod"
             and j.get("status") == "pending"
             and j.get("job_type") in allowed
+            and ((bound is None and trial_target_job_id is None and j.get("id") not in reserved)
+                 or (bound is not None and bound == trial_target_job_id == j.get("id")
+                     and j.get("job_type") == "deconstruct_track" and int(j.get("attempts", 0)) == 0
+                     and session.get("trial_master_sha256") == "3d9a56da7ada30bc51a9033d7f39d529c2b5eeb16da24be08ec52948cae0d1e5"
+                     and j.get("payload", {}).get("master_sha256") == session.get("trial_master_sha256")
+                     and bool(session.get("trial_source_event_id")) and bool(session.get("trial_approval_ref_sha256"))))
         ]
         if not candidates:
             self._touch()
@@ -1157,6 +1301,11 @@ class InMemoryPodDatabase:
             for a in self.library_assets.values()
             if a.get("song_id") == song_id and a.get("active", True)
         ]
+        for asset in assets:
+            highlight = self.song_highlights.get(str(asset.get("song_highlight_id")), {})
+            if highlight.get("song_id") == song_id:
+                for key in ("label", "start_ms", "end_ms", "actor_type", "actor_id"):
+                    asset[f"highlight_{key}"] = highlight.get(key)
         return dict(song), assets
 
     def load_song_stems(self, song_id: str) -> dict[str, dict[str, Any]]:
@@ -1197,8 +1346,23 @@ class InMemoryPodDatabase:
             self.song_stems[(song_id, st["stem_type"])] = dict(st)
         if beatgrid is not None:
             self.song_beatgrids[song_id] = dict(beatgrid)
-        if sections:
-            self.song_sections[song_id] = list(sections)
+        from wfdj_pod.deconstruct import human_drop_sections
+
+        previous_sections = self.song_sections.get(song_id, [])
+        if beatgrid is not None:
+            previous_sections = [s for s in previous_sections if s.get("source") not in {"allin1", "drop_heuristic"}]
+            previous_sections.extend(sections)
+        previous_sections = [s for s in previous_sections if not (
+            s.get("source") == "human" and s.get("metadata", {}).get("origin") == "song_highlight"
+        )]
+        _, active_assets = self.load_song_with_assets(song_id)
+        previous_sections.extend(human_drop_sections(active_assets))
+        humans = [s for s in previous_sections if s.get("source") == "human" and s.get("label") == "drop"]
+        self.song_sections[song_id] = [s for s in previous_sections if not (
+            s.get("source") == "drop_heuristic" and any(
+                h["start_ms"] < s["end_ms"] and h["end_ms"] > s["start_ms"] for h in humans
+            )
+        )]
         if chords:
             self.song_chords[song_id] = list(chords)
         if lyrics is not None:

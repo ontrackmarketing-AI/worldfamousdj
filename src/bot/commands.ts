@@ -9,6 +9,7 @@
  *      RunPod / Gemini / Jev / R2 heavy work inline in the command handler).
  */
 
+import { randomUUID } from 'node:crypto';
 import type { App } from '@slack/bolt';
 import type pg from 'pg';
 import {
@@ -22,9 +23,10 @@ import {
 } from '../shared/index.js';
 import {
   buildSoundCloudAuthUrl,
-  generatePkcePair,
   validateAndCanonicalizeTrackUrl,
 } from '../worker/clients/soundcloud.js';
+import { beginEnrollment } from './oauth-state.js';
+import { SOUND_EDIT_SOURCE_PREDICATE } from '../worker/clients/sound-provenance.js';
 import { authorizeAndAudit, type AuthzAction } from './authz.js';
 import { timedAck, type AckLatencyRingBuffer } from './card-updater.js';
 
@@ -52,6 +54,7 @@ export interface BotCommandDeps {
   slack?: CommandSlackClient;
   ackBuffer?: AckLatencyRingBuffer;
   now?: () => Date;
+  oauthEncryptionKey?: string;
   soundCloudOAuthConfig?: {
     clientId?: string;
     redirectUri?: string;
@@ -143,7 +146,7 @@ function resolveCommandAuthzAction(command: string, text: string): AuthzAction |
     if (firstArg === 'start') return 'music:start';
     if (firstArg === 'stop') return 'music:stop';
     if (firstArg === 'status' || firstArg === '') return 'music:status';
-    if (firstArg === 'make') return 'music:make';
+    if (firstArg === 'make' || firstArg === 'broll') return 'music:make';
     if (firstArg === 'extend') return 'music:extend';
     return 'music:status';
   }
@@ -263,6 +266,23 @@ export async function handleSlashCommand(
 
   // ======================== /music ========================
   if (cmd === '/music') {
+    if (sub === 'broll') {
+      const rawAction = parts[1];
+      const actionMs = rawAction === undefined ? null : Number(rawAction);
+      if (parts.length > 2 || (actionMs !== null && (!Number.isSafeInteger(actionMs) || actionMs < 0)))
+        return {ok:false, ephemeral:true, text:'Usage: `/music broll [action_ms]` (optional action time in milliseconds).'};
+      const id = randomUUID();
+      const jobId = await withTransaction(deps.pool, async client => {
+        await client.query(`INSERT INTO broll_upload_intents (id, actor_id, actor_type, action_ms, expires_at)
+          VALUES ($1, $2, $3, $4, $5)`, [id, actor.actorId, actor.actorType, actionMs, new Date(now.getTime()+30*60_000).toISOString()]);
+        const enq = await enqueueJob(client, {jobType:'video_prep', payload:{operation:'prepare_broll', broll_upload_id:id},
+          idempotencyKey:`prepare_broll:${id}`, actorType:actor.actorType, actorId:actor.actorId,
+          slackChannelId:ctx.channelId ?? null});
+        return enq.job.id;
+      });
+      return {ok:true, ephemeral:true, text:`Preparing a private b-roll upload link (job ${jobId.slice(0,8)}).`};
+    }
+
     if (sub === 'start') {
       const drain = getNightlyDrainStatus(
         now,
@@ -787,64 +807,42 @@ export async function handleSlashCommand(
 
     if (sub === 'add') {
       const oevId = parts[1];
-      const soundEditUri = parts[2] ?? null;
-      const durationMs = parts[3] ? Number(parts[3]) : null;
-      if (!oevId) {
-        return {
-          ok: false,
-          ephemeral: true,
-          text: 'Usage: `/sound add <owned_element_version_id> [sound_edit_uri] [duration_ms]`',
-        };
+      const generationId = parts[2];
+      if (!oevId || !generationId || parts.length !== 3) {
+        return { ok: false, ephemeral: true, text: 'Usage: `/sound add <owned_element_version_id> <sound_edit_generation_id>`' };
       }
-
-      const oevRes = await deps.pool.query<{
-        id: string;
-        owned_element_id: string;
-        commercial_track: string;
-        element_name: string;
-      }>(
-        `SELECT oev.id, oev.owned_element_id, oev.commercial_track, oe.name AS element_name
-           FROM owned_element_versions oev
-           JOIN owned_elements oe ON oe.id = oev.owned_element_id
-          WHERE oev.id = $1`,
-        [oevId],
-      );
-      const oev = oevRes.rows[0];
-      if (!oev) {
-        return { ok: false, ephemeral: true, text: `Owned element version \`${oevId}\` not found.` };
-      }
-      if (oev.commercial_track !== 'commercial_clear') {
-        return {
-          ok: false,
-          ephemeral: true,
-          text: `Refused: owned element version \`${oevId}\` has commercial_track='${oev.commercial_track}'. Only 'commercial_clear' sources may become Official Sounds.`,
-        };
-      }
-
       const created = await withTransaction(deps.pool, async (client) => {
+        const sourceRes = await client.query<{owned_element_id: string; element_name: string; master_stream_uri: string; duration_ms: number}>(
+          `SELECT target_oev.owned_element_id, oe.name AS element_name, source.master_stream_uri, source.duration_ms
+             FROM generations source
+             JOIN owned_element_versions target_oev ON target_oev.id = $2
+             JOIN owned_elements oe ON oe.id = target_oev.owned_element_id AND oe.deleted_at IS NULL
+            WHERE source.id = $1 AND ${SOUND_EDIT_SOURCE_PREDICATE}
+            FOR UPDATE OF source`, [generationId, oevId]);
+        const source = sourceRes.rows[0];
+        if (!source) return null;
         const osRes = await client.query<{ id: string }>(
-          `INSERT INTO official_sounds (
-             owned_element_version_id, platform, title, status, sound_edit_uri, duration_ms
-           )
-           VALUES ($1, 'tiktok', $2, 'draft', $3, $4)
-           RETURNING id`,
-          [oev.id, oev.element_name, soundEditUri, durationMs],
-        );
-        const soundId = osRes.rows[0]!.id;
-        await client.query(
-          `INSERT INTO releases (
-             title, status, kind, official_sound_id, owned_element_id, master_uri
-           )
-           VALUES ($1, 'draft', 'sound_edit', $2, $3, $4)`,
-          [oev.element_name, soundId, oev.owned_element_id, soundEditUri],
-        );
-        return soundId;
+          `INSERT INTO official_sounds (owned_element_version_id, platform, title, status,
+             sound_edit_uri, duration_ms, source_generation_id)
+           VALUES ($1, 'tiktok', $2, 'draft', $3, $4, $5)
+           ON CONFLICT (source_generation_id, owned_element_version_id, platform)
+             WHERE source_generation_id IS NOT NULL AND deleted_at IS NULL DO NOTHING RETURNING id`,
+          [oevId, source.element_name, source.master_stream_uri, source.duration_ms, generationId]);
+        if (!osRes.rows[0]) return {duplicate: true as const};
+        const soundId = osRes.rows[0].id;
+        await client.query(`INSERT INTO releases (title, status, kind, official_sound_id, owned_element_id, master_uri, generation_id)
+          VALUES ($1, 'draft', 'sound_edit', $2, $3, $4, $5)`,
+          [source.element_name, soundId, source.owned_element_id, source.master_stream_uri, generationId]);
+        return { duplicate: false as const, soundId, name: source.element_name };
       });
+      if (!created) return {ok: false, ephemeral: true,
+        text: 'Refused: the source must be a completed 62–90 second commercial-clear Sound Edit containing this attested owned element and no borrowed or unclear material.'};
 
+      if (created.duplicate) return {ok: false, ephemeral: true, text: 'This Sound Edit is already registered for that owned element.'};
       return {
         ok: true,
         ephemeral: false,
-        text: `Created Official Sound \`${created}\` (\`draft\`) + sound_edit release for *${oev.element_name}*.`,
+        text: `Created Official Sound \`${created.soundId}\` (\`draft\`) + sound_edit release for *${created.name}*.`,
       };
     }
 
@@ -1270,25 +1268,16 @@ export async function handleSlashCommand(
     }
 
     if (sub === 'soundcloud-auth') {
-      const pkce = generatePkcePair();
-      const clientId = deps.soundCloudOAuthConfig?.clientId ?? '<SOUNDCLOUD_CLIENT_ID>';
-      const redirectUri = deps.soundCloudOAuthConfig?.redirectUri ?? '<SOUNDCLOUD_REDIRECT_URI>';
+      const clientId = deps.soundCloudOAuthConfig?.clientId;
+      const redirectUri = deps.soundCloudOAuthConfig?.redirectUri;
+      if (!clientId || !redirectUri || !deps.oauthEncryptionKey) return { ok: false, ephemeral: true, text: 'SoundCloud enrollment is not configured.' };
+      const pkce = await beginEnrollment(deps.pool, 'soundcloud', deps.oauthEncryptionKey, {id: actor.actorId, type: actor.actorType});
       const authUrl = buildSoundCloudAuthUrl({
         clientId,
         redirectUri,
         codeChallenge: pkce.codeChallenge,
         state: pkce.state,
       });
-      await deps.pool.query(
-        `INSERT INTO collab_events (actor_type, actor_id, event_type, channel, payload)
-         VALUES ($1, $2, 'soundcloud_oauth_start', $3, $4::jsonb)`,
-        [
-          actor.actorType,
-          actor.actorId,
-          ctx.channelId ?? null,
-          JSON.stringify({ state: pkce.state }),
-        ],
-      );
       return {
         ok: true,
         ephemeral: true,
@@ -1297,9 +1286,10 @@ export async function handleSlashCommand(
     }
 
     if (sub === 'tiktok-auth') {
-      const clientKey = deps.tiktokOAuthConfig?.clientKey ?? '<TIKTOK_CLIENT_KEY>';
-      const redirectUri = deps.tiktokOAuthConfig?.redirectUri ?? '<TIKTOK_REDIRECT_URI>';
-      const state = generatePkcePair().state;
+      const clientKey = deps.tiktokOAuthConfig?.clientKey;
+      const redirectUri = deps.tiktokOAuthConfig?.redirectUri;
+      if (!clientKey || !redirectUri || !deps.oauthEncryptionKey) return { ok: false, ephemeral: true, text: 'TikTok enrollment is not configured.' };
+      const { state } = await beginEnrollment(deps.pool, 'tiktok', deps.oauthEncryptionKey, {id: actor.actorId, type: actor.actorType});
       const url = new URL('https://www.tiktok.com/v2/auth/authorize/');
       url.searchParams.set('client_key', clientKey);
       url.searchParams.set('response_type', 'code');

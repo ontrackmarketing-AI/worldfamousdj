@@ -8,7 +8,8 @@
  * - Monthly 10% confidence decay, `< 0.50` / `< 0.20` / `> 90 d` transitions, orphan `embedding_registry` cleanup
  */
 
-import type { LessonStatus, Logger, Queryable } from '../shared/index.js';
+import type pg from 'pg';
+import { withTransaction, type LessonStatus, type Logger, type Queryable } from '../shared/index.js';
 import type { JobContext, JobHandler } from '../worker/registry.js';
 import {
   applySoftRulePatch,
@@ -480,92 +481,110 @@ export function createNightlyRollupHandler(deps: NightlyRollupDeps): JobHandler 
           minNPerVariant: exp.min_n_per_variant,
         });
 
-        if (proof.passed && proof.winnerVariantId) {
-          await deps.pool.query(
-            `UPDATE lessons
-                SET status            = 'proven',
-                    confidence        = 0.800,
-                    last_confirmed_at = $2,
-                    updated_at        = $2
-              WHERE id = $1`,
-            [exp.lesson_id, now.toISOString()],
-          );
-
-          if (exp.rule_code && exp.rule_patch) {
-            await applySoftRulePatch(deps.pool, exp.rule_code, exp.rule_patch, exp.lesson_id);
-            rulesPatched += 1;
-          }
-
-          await deps.pool.query(
-            `UPDATE experiments
-                SET status     = 'completed',
-                    ended_at   = $2,
-                    updated_at = $2
-              WHERE id = $1`,
-            [exp.experiment_id, now.toISOString()],
-          );
-
-          if (exp.lesson_status === 'challenged') {
-            await deps.pool.query(
-              `UPDATE learning_contradictions
-                  SET status = 'resolved', resolved_at = $2, updated_at = $2
-                WHERE lesson_id = $1 AND status = 'open'`,
-              [exp.lesson_id, now.toISOString()],
+        // A successful proof or re-test changes the lesson, rule, experiment,
+        // and audit record together. Lock both rows so competing rollups cannot
+        // apply the same rule twice or promote a stale experiment.
+        if (
+          (proof.passed && proof.winnerVariantId) ||
+          (exp.lesson_status === 'challenged' && proof.conditionsReadyForEvaluation)
+        ) {
+          await withTransaction(deps.pool as pg.Pool, async (client) => {
+            const locked = await client.query(
+              `SELECT e.id FROM experiments e JOIN lessons l ON l.id = $2
+                WHERE e.id = $1 AND e.status = 'active' AND l.status = $3
+                  AND (l.experiment_id = e.id OR e.lesson_id = l.id)
+                FOR UPDATE OF e, l`,
+              [exp.experiment_id, exp.lesson_id, exp.lesson_status],
             );
-          }
+            if (!locked.rows.length) return;
+            if (proof.passed && proof.winnerVariantId) {
+              await client.query(
+                `UPDATE lessons
+                    SET status            = 'proven',
+                        confidence        = 0.800,
+                        last_confirmed_at = $2,
+                        updated_at        = $2
+                  WHERE id = $1`,
+                [exp.lesson_id, now.toISOString()],
+              );
 
-          await deps.pool.query(
-            `INSERT INTO learning_events (kind, lesson_id, summary, actor_type, actor_id, payload)
-             VALUES ('lesson_proven', $1, $2, 'system', 'wfdj-worker', $3::jsonb)`,
-            [
-              exp.lesson_id,
-              `Lesson proven by 6-condition Proof Law (winner=${proof.winnerVariantId})`,
-              JSON.stringify(proof),
-            ],
-          );
-          lessonsProven += 1;
-        } else if (exp.lesson_status === 'challenged' && proof.conditionsReadyForEvaluation) {
-          // Challenged lesson failed re-test after reaching required N & weeks -> retire & revert soft rule
-          await deps.pool.query(
-            `UPDATE lessons
-                SET status     = 'retired',
-                    retired_at = $2,
-                    updated_at = $2
-              WHERE id = $1`,
-            [exp.lesson_id, now.toISOString()],
-          );
+              if (exp.rule_code && exp.rule_patch) {
+                await applySoftRulePatch(client, exp.rule_code, exp.rule_patch, exp.lesson_id);
+                rulesPatched += 1;
+              }
 
-          if (exp.rule_code) {
-            const rev = await revertSoftRulePatch(deps.pool, exp.rule_code, exp.lesson_id);
-            if (rev.reverted) rulesReverted += 1;
-          }
+              await client.query(
+                `UPDATE experiments
+                    SET status     = 'completed',
+                        ended_at   = $2,
+                        updated_at = $2
+                  WHERE id = $1`,
+                [exp.experiment_id, now.toISOString()],
+              );
 
-          await deps.pool.query(
-            `UPDATE learning_contradictions
-                SET status = 'retired_lesson', resolved_at = $2, updated_at = $2
-              WHERE lesson_id = $1 AND status = 'open'`,
-            [exp.lesson_id, now.toISOString()],
-          );
+              if (exp.lesson_status === 'challenged') {
+                await client.query(
+                  `UPDATE learning_contradictions
+                      SET status = 'resolved', resolved_at = $2, updated_at = $2
+                    WHERE lesson_id = $1 AND status = 'open'`,
+                  [exp.lesson_id, now.toISOString()],
+                );
+              }
 
-          await deps.pool.query(
-            `UPDATE experiments
-                SET status     = 'completed',
-                    ended_at   = $2,
-                    updated_at = $2
-              WHERE id = $1`,
-            [exp.experiment_id, now.toISOString()],
-          );
+              await client.query(
+                `INSERT INTO learning_events (kind, lesson_id, summary, actor_type, actor_id, payload)
+                 VALUES ('lesson_proven', $1, $2, 'system', 'wfdj-worker', $3::jsonb)`,
+                [
+                  exp.lesson_id,
+                  `Lesson proven by 6-condition Proof Law (winner=${proof.winnerVariantId})`,
+                  JSON.stringify(proof),
+                ],
+              );
+              lessonsProven += 1;
+            } else if (exp.lesson_status === 'challenged' && proof.conditionsReadyForEvaluation) {
+              // Challenged lesson failed re-test after reaching required N & weeks -> retire & revert soft rule
+              await client.query(
+                `UPDATE lessons
+                    SET status     = 'retired',
+                        retired_at = $2,
+                        updated_at = $2
+                  WHERE id = $1`,
+                [exp.lesson_id, now.toISOString()],
+              );
 
-          await deps.pool.query(
-            `INSERT INTO learning_events (kind, lesson_id, summary, actor_type, actor_id, payload)
-             VALUES ('lesson_retired', $1, $2, 'system', 'wfdj-worker', $3::jsonb)`,
-            [
-              exp.lesson_id,
-              'Challenged lesson failed Proof Law re-test and was retired',
-              JSON.stringify(proof),
-            ],
-          );
-          lessonsRetiredFromChallenge += 1;
+              if (exp.rule_code) {
+                const rev = await revertSoftRulePatch(client, exp.rule_code, exp.lesson_id);
+                if (rev.reverted) rulesReverted += 1;
+              }
+
+              await client.query(
+                `UPDATE learning_contradictions
+                    SET status = 'retired_lesson', resolved_at = $2, updated_at = $2
+                  WHERE lesson_id = $1 AND status = 'open'`,
+                [exp.lesson_id, now.toISOString()],
+              );
+
+              await client.query(
+                `UPDATE experiments
+                    SET status     = 'completed',
+                        ended_at   = $2,
+                        updated_at = $2
+                  WHERE id = $1`,
+                [exp.experiment_id, now.toISOString()],
+              );
+
+              await client.query(
+                `INSERT INTO learning_events (kind, lesson_id, summary, actor_type, actor_id, payload)
+                 VALUES ('lesson_retired', $1, $2, 'system', 'wfdj-worker', $3::jsonb)`,
+                [
+                  exp.lesson_id,
+                  'Challenged lesson failed Proof Law re-test and was retired',
+                  JSON.stringify(proof),
+                ],
+              );
+              lessonsRetiredFromChallenge += 1;
+            }
+          });
         }
       }
     }
@@ -778,99 +797,112 @@ export function createMonthlyHygieneHandler(deps: MonthlyHygieneDeps): JobHandle
     let lessonsChallenged = 0;
     let lessonsRetired = 0;
 
-    for (const lesson of lessonsRes.rows) {
-      const refConfirmed = lesson.last_confirmed_at ?? lesson.approved_at ?? lesson.created_at;
-      const refConfirmedMs =
-        refConfirmed instanceof Date ? refConfirmed.getTime() : Date.parse(refConfirmed);
-      const daysSinceConfirmed = (nowMs - refConfirmedMs) / 86_400_000;
+    const dateParts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit' }).formatToParts(now);
+    const period = `${dateParts.find(p => p.type === 'year')?.value}-${dateParts.find(p => p.type === 'month')?.value}`;
+    for (const candidate of lessonsRes.rows) {
+      await withTransaction(deps.pool as pg.Pool, async (client) => {
+        const locked = await client.query<typeof candidate & { last_decay_period: string | null }>(
+          `SELECT id, statement, status, confidence, scope_genre_id, last_confirmed_at, approved_at, created_at,
+                  to_char(last_decay_period, 'YYYY-MM') AS last_decay_period
+             FROM lessons WHERE id = $1 AND status IN ('probation', 'proven') AND deleted_at IS NULL FOR UPDATE`,
+          [candidate.id],
+        );
+        const lesson = locked.rows[0];
+        if (!lesson) return;
+        const refConfirmed = lesson.last_confirmed_at ?? lesson.approved_at ?? lesson.created_at;
+        const refConfirmedMs =
+          refConfirmed instanceof Date ? refConfirmed.getTime() : Date.parse(refConfirmed);
+        const daysSinceConfirmed = (nowMs - refConfirmedMs) / 86_400_000;
 
-      const approvedRef = lesson.approved_at ?? lesson.created_at;
-      const approvedMs =
-        approvedRef instanceof Date ? approvedRef.getTime() : Date.parse(approvedRef);
-      const probationDaysElapsed = (nowMs - approvedMs) / 86_400_000;
+        const approvedRef = lesson.approved_at ?? lesson.created_at;
+        const approvedMs =
+          approvedRef instanceof Date ? approvedRef.getTime() : Date.parse(approvedRef);
+        const probationDaysElapsed = (nowMs - approvedMs) / 86_400_000;
 
-      const unconfirmedOver30Days = daysSinceConfirmed > 30;
-      const decision = evaluateMonthlyLessonDecay({
-        status: lesson.status,
-        confidence: Number(lesson.confidence),
-        unconfirmedOver30Days,
-        probationDaysElapsed,
+        const unconfirmedOver30Days = daysSinceConfirmed > 30 && (!lesson.last_decay_period || lesson.last_decay_period < period);
+        const decision = evaluateMonthlyLessonDecay({
+          status: lesson.status,
+          confidence: Number(lesson.confidence),
+          unconfirmedOver30Days,
+          probationDaysElapsed,
+        });
+
+        if (!unconfirmedOver30Days && decision.nextStatus === lesson.status) {
+          return;
+        }
+
+        if (unconfirmedOver30Days) {
+          lessonsDecayed += 1;
+          await client.query('UPDATE lessons SET last_decay_period = $2::date WHERE id = $1', [lesson.id, `${period}-01`]);
+          await client.query(
+            `INSERT INTO learning_events (kind, lesson_id, summary, actor_type, actor_id, payload)
+             VALUES ('lesson_decayed', $1, $2, 'system', 'wfdj-worker', $3::jsonb)`,
+            [
+              lesson.id,
+              `Monthly 10% confidence decay (${Number(lesson.confidence).toFixed(3)} -> ${decision.decayedConfidence.toFixed(3)})`,
+              JSON.stringify({
+                previous_confidence: Number(lesson.confidence),
+                new_confidence: decision.decayedConfidence,
+                days_since_confirmed: Number(daysSinceConfirmed.toFixed(1)),
+              }),
+            ],
+          );
+        }
+
+        if (decision.nextStatus === 'challenged') {
+          lessonsChallenged += 1;
+          await client.query(
+            `UPDATE lessons
+                SET confidence = $2,
+                    status     = 'challenged',
+                    updated_at = $3
+              WHERE id = $1`,
+            [lesson.id, decision.decayedConfidence, now.toISOString()],
+          );
+          await client.query(
+            `INSERT INTO learning_events (kind, lesson_id, summary, actor_type, actor_id, payload)
+             VALUES ('lesson_challenged', $1, $2, 'system', 'wfdj-worker', $3::jsonb)`,
+            [
+              lesson.id,
+              `Proven lesson decayed below 0.50 (${decision.decayedConfidence.toFixed(3)}) and moved to challenged`,
+              JSON.stringify({ reason: decision.reason, confidence: decision.decayedConfidence }),
+            ],
+          );
+          await ensureChallengeExperimentAndWorkItem(client, lesson);
+        } else if (decision.nextStatus === 'retired') {
+          lessonsRetired += 1;
+          await client.query(
+            `UPDATE lessons
+                SET confidence = $2,
+                    status     = 'retired',
+                    retired_at = $3,
+                    updated_at = $3
+              WHERE id = $1`,
+            [lesson.id, decision.decayedConfidence, now.toISOString()],
+          );
+          await client.query(
+            `INSERT INTO learning_events (kind, lesson_id, summary, actor_type, actor_id, payload)
+             VALUES ('lesson_retired', $1, $2, 'system', 'wfdj-worker', $3::jsonb)`,
+            [
+              lesson.id,
+              `Probation lesson retired (${decision.reason})`,
+              JSON.stringify({
+                reason: decision.reason,
+                confidence: decision.decayedConfidence,
+                probation_days: Number(probationDaysElapsed.toFixed(1)),
+              }),
+            ],
+          );
+        } else {
+          await client.query(
+            `UPDATE lessons
+                SET confidence = $2,
+                    updated_at = $3
+              WHERE id = $1`,
+            [lesson.id, decision.decayedConfidence, now.toISOString()],
+          );
+        }
       });
-
-      if (!unconfirmedOver30Days && decision.nextStatus === lesson.status) {
-        continue;
-      }
-
-      if (unconfirmedOver30Days) {
-        lessonsDecayed += 1;
-        await deps.pool.query(
-          `INSERT INTO learning_events (kind, lesson_id, summary, actor_type, actor_id, payload)
-           VALUES ('lesson_decayed', $1, $2, 'system', 'wfdj-worker', $3::jsonb)`,
-          [
-            lesson.id,
-            `Monthly 10% confidence decay (${Number(lesson.confidence).toFixed(3)} -> ${decision.decayedConfidence.toFixed(3)})`,
-            JSON.stringify({
-              previous_confidence: Number(lesson.confidence),
-              new_confidence: decision.decayedConfidence,
-              days_since_confirmed: Number(daysSinceConfirmed.toFixed(1)),
-            }),
-          ],
-        );
-      }
-
-      if (decision.nextStatus === 'challenged') {
-        lessonsChallenged += 1;
-        await deps.pool.query(
-          `UPDATE lessons
-              SET confidence = $2,
-                  status     = 'challenged',
-                  updated_at = $3
-            WHERE id = $1`,
-          [lesson.id, decision.decayedConfidence, now.toISOString()],
-        );
-        await deps.pool.query(
-          `INSERT INTO learning_events (kind, lesson_id, summary, actor_type, actor_id, payload)
-           VALUES ('lesson_challenged', $1, $2, 'system', 'wfdj-worker', $3::jsonb)`,
-          [
-            lesson.id,
-            `Proven lesson decayed below 0.50 (${decision.decayedConfidence.toFixed(3)}) and moved to challenged`,
-            JSON.stringify({ reason: decision.reason, confidence: decision.decayedConfidence }),
-          ],
-        );
-        await ensureChallengeExperimentAndWorkItem(deps.pool, lesson);
-      } else if (decision.nextStatus === 'retired') {
-        lessonsRetired += 1;
-        await deps.pool.query(
-          `UPDATE lessons
-              SET confidence = $2,
-                  status     = 'retired',
-                  retired_at = $3,
-                  updated_at = $3
-            WHERE id = $1`,
-          [lesson.id, decision.decayedConfidence, now.toISOString()],
-        );
-        await deps.pool.query(
-          `INSERT INTO learning_events (kind, lesson_id, summary, actor_type, actor_id, payload)
-           VALUES ('lesson_retired', $1, $2, 'system', 'wfdj-worker', $3::jsonb)`,
-          [
-            lesson.id,
-            `Probation lesson retired (${decision.reason})`,
-            JSON.stringify({
-              reason: decision.reason,
-              confidence: decision.decayedConfidence,
-              probation_days: Number(probationDaysElapsed.toFixed(1)),
-            }),
-          ],
-        );
-      } else {
-        await deps.pool.query(
-          `UPDATE lessons
-              SET confidence = $2,
-                  updated_at = $3
-            WHERE id = $1`,
-          [lesson.id, decision.decayedConfidence, now.toISOString()],
-        );
-      }
     }
 
     // 3. Delete orphaned polymorphic embedding_registry rows

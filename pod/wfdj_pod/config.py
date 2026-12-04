@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ class PodConfig(BaseModel):
     stub_mode: bool = False
     database_url_music: str = ""
     wfdj_session_id: str = ""
+    trial_target_job_id: str | None = None
     vllm_api_key: str = ""
     qwen_base_url_pod: str = "http://127.0.0.1:8000/v1"
     qwen_model: str = "Qwen/Qwen3.8-27B-FP8"
@@ -31,7 +33,7 @@ class PodConfig(BaseModel):
     studio_scratch_max_gb: int = Field(default=60, ge=1, le=500)
     studio_scratch_ttl_days: int = Field(default=7, ge=1, le=90)
     studio_root: Path = Path("/studio")
-    heartbeat_file: Path = Path("/run/wfdj/last_neon_heartbeat")
+    heartbeat_file: Path = Path("/run/wfdj/heartbeat/last_neon_heartbeat")
     drain_file: Path = Path("/studio/scratch/DRAIN")
     bridge_dir: Path = Path("/studio/scratch/bridge")
     proxy_socket: Path = Path("/run/wfdj-proxy/mcp.sock")
@@ -52,6 +54,11 @@ class PodConfig(BaseModel):
                 "QWEN_BASE_URL_POD must bind to localhost/127.0.0.1 only (WFDJ-PRD §4.4)"
             )
         return cleaned
+
+    @field_validator("trial_target_job_id")
+    @classmethod
+    def _validate_trial_target(cls, value: str | None) -> str | None:
+        return str(uuid.UUID(value)) if value else None
 
     @model_validator(mode="after")
     def _validate_required_non_stub(self) -> PodConfig:
@@ -99,6 +106,7 @@ def load_pod_config(env: Mapping[str, str] | None = None) -> PodConfig:
         stub_mode=stub_mode,
         database_url_music=source.get("DATABASE_URL_MUSIC", ""),
         wfdj_session_id=source.get("WFDJ_SESSION_ID", ""),
+        trial_target_job_id=source.get("WFDJ_TRIAL_JOB_ID") or None,
         vllm_api_key=source.get("VLLM_API_KEY", ""),
         qwen_base_url_pod=source.get("QWEN_BASE_URL_POD", "http://127.0.0.1:8000/v1"),
         qwen_model=source.get("QWEN_MODEL", "Qwen/Qwen3.8-27B-FP8"),
@@ -109,7 +117,7 @@ def load_pod_config(env: Mapping[str, str] | None = None) -> PodConfig:
         studio_scratch_max_gb=int(source.get("STUDIO_SCRATCH_MAX_GB", "60")),
         studio_scratch_ttl_days=int(source.get("STUDIO_SCRATCH_TTL_DAYS", "7")),
         studio_root=studio_root,
-        heartbeat_file=Path(source.get("WFDJ_HEARTBEAT_FILE", "/run/wfdj/last_neon_heartbeat")),
+        heartbeat_file=Path(source.get("WFDJ_HEARTBEAT_FILE", "/run/wfdj/heartbeat/last_neon_heartbeat")),
         drain_file=Path(source.get("WFDJ_DRAIN_FILE", str(studio_root / "scratch" / "DRAIN"))),
         bridge_dir=Path(source.get("WFDJ_BRIDGE_DIR", str(studio_root / "scratch" / "bridge"))),
         proxy_socket=Path(source.get("WFDJ_PROXY_SOCKET", "/run/wfdj-proxy/mcp.sock")),

@@ -23,7 +23,7 @@ export class ConfigError extends Error {
 
 const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
 
-function envBool(defaultValue: boolean): z.ZodEffects<z.ZodTypeAny, boolean, unknown> {
+function envBool(defaultValue: boolean) {
   return z.preprocess((val) => {
     if (val === undefined || val === null || val === '') return defaultValue;
     if (typeof val === 'boolean') return val;
@@ -33,7 +33,7 @@ function envBool(defaultValue: boolean): z.ZodEffects<z.ZodTypeAny, boolean, unk
       if (lower === 'false' || lower === '0' || lower === 'no') return false;
     }
     return val;
-  }, z.boolean()) as unknown as z.ZodEffects<z.ZodTypeAny, boolean, unknown>;
+  }, z.boolean());
 }
 
 const requiredNonEmpty = z.string().trim().min(1, 'required');
@@ -94,6 +94,7 @@ const WORKER_STUB_DEFAULTS: Record<string, string> = {
   DATABASE_URL_MUSIC: 'stub://wfdj_music@localhost/wfdj',
   RUNPOD_API_KEY: 'rpa_stub_key',
   RUNPOD_TEMPLATE_ID: 'tpl_stub',
+  WFDJ_VITAL_ARCHIVE_SHA256: 'a'.repeat(64),
   RUNPOD_NETWORK_VOLUME_ID: 'vol_stub',
   RUNPOD_DATACENTER_ID: 'US-TX-3',
   GEMINI_API_KEY: 'stub_gemini_key',
@@ -229,6 +230,10 @@ const workerConfigBaseSchema = z.object({
   RUNPOD_API_KEY: requiredNonEmpty,
   RUNPOD_API_BASE: z.string().url().default('https://api.runpod.io/v2'),
   RUNPOD_TEMPLATE_ID: z.string().trim().default(''),
+  WFDJ_VITAL_ARCHIVE_SHA256: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.string().regex(/^[0-9a-f]{64}$/, 'must be a lowercase SHA-256 digest').optional(),
+  ),
   RUNPOD_NETWORK_VOLUME_ID: z.string().trim().default(''),
   RUNPOD_DATACENTER_ID: z.string().trim().default(''),
   RUNPOD_REGISTRY_AUTH_ID: optionalNonEmpty,

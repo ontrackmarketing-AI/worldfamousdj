@@ -139,7 +139,7 @@ function makeJobContext(
 describe('Publish Gate, Gear 2 Finishing Exemption & Strike Governor (§9.2, §14.1)', () => {
   it('holds Gear 1 clip when carried Official Sound is not live_on_tiktok (zero deliverable files)', async () => {
     const pool = createStubDbPool((sql) => {
-      if (sql.includes('FROM generations')) {
+      if (sql.includes('FROM generations') && !sql.includes('FROM clip_elements ce')) {
         return {
           rows: [
             {
@@ -183,7 +183,7 @@ describe('Publish Gate, Gear 2 Finishing Exemption & Strike Governor (§9.2, §1
 
   it('delivers Gear 1 clip when carried Official Sound is live_on_tiktok', async () => {
     const pool = createStubDbPool((sql) => {
-      if (sql.includes('FROM generations')) {
+      if (sql.includes('FROM generations') && !sql.includes('FROM clip_elements ce')) {
         return {
           rows: [
             {
@@ -224,7 +224,7 @@ describe('Publish Gate, Gear 2 Finishing Exemption & Strike Governor (§9.2, §1
 
   it('supports logged curator override on held clip', async () => {
     const pool = createStubDbPool((sql) => {
-      if (sql.includes('FROM generations')) {
+      if (sql.includes('FROM generations') && !sql.includes('FROM clip_elements ce')) {
         return {
           rows: [
             {
@@ -266,7 +266,7 @@ describe('Publish Gate, Gear 2 Finishing Exemption & Strike Governor (§9.2, §1
 
   it('explicitly exempts Gear 2 finishing assets (project.rpp, stems.zip) from TikTok hold', async () => {
     const pool = createStubDbPool((sql) => {
-      if (sql.includes('FROM generations')) {
+      if (sql.includes('FROM generations') && !sql.includes('FROM clip_elements ce')) {
         return {
           rows: [
             {
@@ -325,7 +325,7 @@ describe('Publish Gate, Gear 2 Finishing Exemption & Strike Governor (§9.2, §1
 
     // 2 strikes -> paused ("Hold: strike review") even if Official Sound IS live
     const pausedPool = createStubDbPool((sql) => {
-      if (sql.includes('FROM generations')) {
+      if (sql.includes('FROM generations') && !sql.includes('FROM clip_elements ce')) {
         return {
           rows: [
             {
@@ -632,8 +632,10 @@ describe('FFmpeg Filtergraph Security & WhisperX Kinetic Captions (§9.3)', () =
 
     const { client: slack, calls: slackCalls } = createMockSlack();
     let loggedOverrideDecision = false;
+    let hasTypedAudit = true;
 
     const pool = createStubDbPool((sql) => {
+      if (sql.includes('FROM decision_log')) return {rows:hasTypedAudit ? [{id:'typed-audit'}] : []};
       if (sql.includes('SELECT id, gear, commercial_track, master_club_uri')) {
         return {
           rows: [
@@ -708,18 +710,17 @@ describe('FFmpeg Filtergraph Security & WhisperX Kinetic Captions (§9.3)', () =
       logger: SILENT_LOGGER,
     });
 
-    const res = (await handlers.deliver_generation(
-      makeJobContext(
-        'deliver_generation',
-        {
-          generation_id: 'gen-del-1',
-          trigger: 'curator_override',
-          override_reason: 'Need clip tonight for DFW promo',
-          actor_id: STUB_CFG.SLACK_USER_BRYSON,
-        },
-        pool,
-      ),
-    )) as { publish_gate_status: string; slack_preview_file_id: string | null; links: Record<string, string> };
+    const overrideCtx = makeJobContext('deliver_generation', {
+      generation_id: 'gen-del-1', trigger: 'curator_override',
+      override_reason: 'Need clip tonight for DFW promo', actor_id: STUB_CFG.SLACK_USER_BRYSON,
+    }, pool);
+    await assert.rejects(() => handlers.deliver_generation(overrideCtx), /Authenticated typed curator override required/);
+    overrideCtx.job.actor_type = 'curator';
+    overrideCtx.job.actor_id = STUB_CFG.SLACK_USER_BRYSON;
+    hasTypedAudit = false;
+    await assert.rejects(() => handlers.deliver_generation(overrideCtx), /Authenticated typed curator override required/);
+    hasTypedAudit = true;
+    const res = (await handlers.deliver_generation(overrideCtx)) as { publish_gate_status: string; slack_preview_file_id: string | null; links: Record<string, string> };
 
     assert.equal(res.publish_gate_status, 'overridden');
     assert.equal(loggedOverrideDecision, true);
@@ -1086,10 +1087,13 @@ describe('TikTok Display API & stats_pull Reconcile (§9.3, §9.4)', () => {
           ],
         };
       }
-      if (sql.includes('INSERT INTO oauth_tokens')) {
-        persistedAccessExpiresAt = String(values?.[3] ?? '');
-        persistedRefreshExpiresAt = String(values?.[4] ?? '');
-        return { rows: [] };
+      if (sql.includes('SELECT access_token_enc, refresh_token_enc')) {
+        return { rows: [{access_token_enc: initialAccessEnc, refresh_token_enc: initialRefreshEnc}] };
+      }
+      if (sql.includes('UPDATE oauth_tokens SET access_token_enc')) {
+        persistedAccessExpiresAt = (values?.[5] as Date).toISOString();
+        persistedRefreshExpiresAt = (values?.[6] as Date).toISOString();
+        return { rows: [{ provider: 'tiktok' }] };
       }
       return { rows: [] };
     });
@@ -1210,7 +1214,7 @@ describe('TikTok Display API & stats_pull Reconcile (§9.3, §9.4)', () => {
           ],
         };
       }
-      if (sql.includes('FROM generations')) {
+      if (sql.includes('FROM generations') && !sql.includes('FROM clip_elements ce')) {
         return { rows: [{ id: 'gen-recent-1', hook_text: 'Dubstep Drop' }] };
       }
       if (sql.includes('INSERT INTO ops_incidents')) {
@@ -1278,4 +1282,22 @@ describe('TikTok Display API & stats_pull Reconcile (§9.3, §9.4)', () => {
       ),
     );
   });
+});
+
+it('disabled TikTok nightly run chains OCR scoring and rollup without synthetic snapshots', async () => {
+  const writes: string[] = [];
+  const pool = createStubDbPool((sql, values) => {
+    writes.push(sql);
+    if (sql.includes('INSERT INTO jobs')) {
+      const payload = JSON.parse(String(values?.[2]));
+      assert.equal(payload.chain_nightly_rollup, true);
+      return { rows: [{ id: 'score-job' }] };
+    }
+    return { rows: [] };
+  });
+  const handlers = createPackagingHandlers({pool, mediaStore: new MemoryMediaStore(), gemini: new StubGeminiClient(),
+    tiktok: new StubTikTokDisplayClient(), tiktokDisabled: true, slack: createMockSlack().client, cfg: STUB_CFG, logger: SILENT_LOGGER});
+  const result = await handlers.stats_pull(makeJobContext('stats_pull', { mode: 'nightly_reconcile', chain_nightly: true }, pool)) as {ocr_only: boolean};
+  assert.equal(result.ocr_only, true);
+  assert.equal(writes.some(sql => sql.includes('post_stat_snapshots')), false);
 });

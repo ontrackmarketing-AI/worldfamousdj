@@ -57,7 +57,7 @@ jobs:
           '
 
   postgres-schema-and-roles:
-    name: Postgres 16 + pgvector — Migrations 0001-0018 & Role/RLS Tests
+    name: Postgres 16 + pgvector — Migrations, Roles & Queue Tests
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -91,7 +91,7 @@ jobs:
           PGPASSWORD: postgres_dev_password
         run: psql -h 127.0.0.1 -U postgres -d worldfamousdj -v ON_ERROR_STOP=1 -f docker/init-roles.sql
 
-      - name: Run checksummed migrations (0001-0018)
+      - name: Run checksummed migrations
         env:
           DATABASE_URL_DIRECT: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/worldfamousdj
         run: |
@@ -108,11 +108,44 @@ jobs:
         env:
           DATABASE_URL_DIRECT: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/worldfamousdj
           TEST_DATABASE_URL_DIRECT: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/worldfamousdj
+          TEST_APP_DATABASE_URL_DIRECT: postgresql://wfdj_app:wfdj_app_dev_password@127.0.0.1:5432/worldfamousdj
           DATABASE_URL: postgresql://wfdj_app:wfdj_app_dev_password@127.0.0.1:5432/worldfamousdj
           DATABASE_URL_MUSIC: postgresql://wfdj_music:wfdj_music_dev_password@127.0.0.1:5432/worldfamousdj
           DATABASE_URL_READONLY: postgresql://wfdj_readonly:wfdj_readonly_dev_password@127.0.0.1:5432/worldfamousdj
           WFDJ_STUB: "1"
-        run: npx tsx --test tests/db/schema-and-roles.test.ts
+        run: npx tsx --test --test-concurrency=1 tests/db/schema-and-roles.test.ts tests/gpu/scheduler-occurrence.test.ts tests/bot/oauth-enrollment.test.ts tests/bot/oauth-refresh.test.ts
+
+      - name: Set up Python for the media handoff fixture
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify the TypeScript-to-Python media handoff on a disposable database
+        env:
+          DATABASE_URL_DIRECT: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/wfdj_d1_fixture
+          D1_ADMIN_URL: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/wfdj_d1_fixture
+          D1_APP_URL: postgresql://wfdj_app:wfdj_app_dev_password@127.0.0.1:5432/wfdj_d1_fixture
+          D1_MUSIC_URL: postgresql://wfdj_music:wfdj_music_dev_password@127.0.0.1:5432/wfdj_d1_fixture
+          PGPASSWORD: postgres_dev_password
+        run: |
+          createdb -h 127.0.0.1 -U postgres wfdj_d1_fixture
+          npm run db:migrate
+          pip install -e pod
+          npx tsx scripts/d1-transfer-fixture.ts
+
+      - name: Verify dedicated trial isolation on disposable databases
+        env:
+          TEST_TRIAL_DATABASE_URL: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/wfdj_trial
+          TEST_TRIAL_PREFLIGHT_DATABASE_URL: postgresql://postgres:postgres_dev_password@127.0.0.1:5432/wfdj_trial_preflight
+          PGPASSWORD: postgres_dev_password
+        run: |
+          createdb -h 127.0.0.1 -U postgres wfdj_trial
+          createdb -h 127.0.0.1 -U postgres wfdj_trial_preflight
+          DATABASE_URL_DIRECT="$TEST_TRIAL_DATABASE_URL" npm run db:migrate
+          DATABASE_URL_DIRECT="$TEST_TRIAL_PREFLIGHT_DATABASE_URL" npm run db:migrate
+          npx tsx --test tests/gpu/trial-provision-pg.test.ts tests/gpu/trial-preflight-pg.test.ts tests/gpu/trial-request.test.ts
+          pip install pytest
+          python -m pytest -q pod/tests/test_trial_claim_pg.py
 
   python-pod:
     name: Python 3.12 — Pod Tests & Ruff Lint
@@ -129,7 +162,7 @@ jobs:
       - name: Install pod dev dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest ruff pydantic jsonschema httpx numpy scipy
+          pip install pytest ruff pydantic jsonschema httpx numpy scipy 'psycopg[binary]'
           pip install --no-deps -e pod
 
       - name: Ruff lint
@@ -144,6 +177,9 @@ jobs:
         env:
           WFDJ_STUB: "1"
         run: python pod/tests/golden.py --mock-bridge
+
+      - name: Verify pod guard and Linux service permissions
+        run: bash tests/gpu/pod-guard-fixture.sh
 
   security-f016-audit:
     name: Security — F-016 Vendored MCP Banned-Tool & Retired-Var Audit

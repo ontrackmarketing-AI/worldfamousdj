@@ -435,6 +435,10 @@ export async function rotateOAuthTokensEncryption(
   const actorId = opts.actorId ?? 'wfdj-worker';
 
   const result = await withTransaction(pool, async (client) => {
+    // Serialize re-encryption with single-use provider refreshes.
+    for (const provider of ['soundcloud', 'tiktok']) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', ['wfdj-oauth-refresh', provider]);
+    }
     const rowsRes = await client.query<OAuthTokenEncRow>(
       `SELECT provider, access_token_enc, refresh_token_enc
          FROM oauth_tokens

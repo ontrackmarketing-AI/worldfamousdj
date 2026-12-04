@@ -729,3 +729,10 @@ describe('db & job-utils offline behavior', () => {
     await closePool(pool, logger);
   });
 });
+
+
+it('worker Vital archive digest validates lowercase SHA-256', () => {
+  assert.equal(loadWorkerConfig({WFDJ_STUB:'1'}).WFDJ_VITAL_ARCHIVE_SHA256, 'a'.repeat(64));
+  assert.throws(() => loadWorkerConfig({WFDJ_STUB:'1', WFDJ_VITAL_ARCHIVE_SHA256:'invalid'}), /WFDJ_VITAL_ARCHIVE_SHA256/);
+  assert.throws(() => loadWorkerConfig({WFDJ_STUB:'1', WFDJ_VITAL_ARCHIVE_SHA256:'A'.repeat(64)}), /WFDJ_VITAL_ARCHIVE_SHA256/);
+});

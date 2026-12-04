@@ -16,18 +16,21 @@ Key features:
 from __future__ import annotations
 
 import json
+import math
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from wfdj_pod.config import parse_versions_lock
 from wfdj_pod.db import PodDatabase
 from wfdj_pod.keydetect import detect_key
-from wfdj_pod.media import MediaTransferClient, sha256_file
+from wfdj_pod.media import MediaTransferClient
 
 PRE_TRANSIENT_FADE_MS = 3.0  # 2–5 ms pre-transient fade preserving bar-1 kick punch (§8.2 step 10)
 DROP_NEXT_LABELS = frozenset({"chorus", "inst"})
@@ -69,6 +72,83 @@ def normalize_window_bars(bpm: float, bars: int = 4) -> float:
     """
     effective_bpm = bpm / 2.0 if bpm >= 132.0 else bpm
     return bars * 4.0 * 60_000.0 / max(effective_bpm, 30.0)
+
+
+def measure_drop_boundaries(
+    segments: Sequence[Mapping[str, Any]], master: Path, bass: Path, drums: Path, bpm: float
+) -> list[SectionEnvelope]:
+    """Measure adjacent section windows from aligned PCM WAVs, not model labels alone."""
+    import numpy as np
+    from scipy.io import wavfile
+    from scipy.signal import butter, find_peaks, sosfilt
+
+    if not math.isfinite(bpm) or bpm <= 0:
+        raise ValueError("drop measurement requires a positive BPM")
+
+    def read(path: Path) -> tuple[int, Any]:
+        rate, samples = wavfile.read(path)
+        if samples.ndim == 1:
+            samples = samples[:, None]
+        if samples.ndim != 2 or not len(samples):
+            raise ValueError(f"invalid audio for drop measurement: {path}")
+        if np.issubdtype(samples.dtype, np.integer):
+            if samples.dtype == np.uint8:
+                samples = (samples.astype(np.float32) - 128.0) / 128.0
+            else:
+                samples = samples.astype(np.float32) / float(np.iinfo(samples.dtype).max)
+        else:
+            samples = samples.astype(np.float32)
+        if not np.isfinite(samples).all():
+            raise ValueError("non-finite audio in drop measurement")
+        return int(rate), samples
+
+    rate, mix = read(master)
+    bass_rate, bass_data = read(bass)
+    drum_rate, drum_data = read(drums)
+    if rate != bass_rate or rate != drum_rate or rate <= 300:
+        raise ValueError("drop measurement requires matching audio sample rates")
+    length = min(len(mix), len(bass_data), len(drum_data))
+    bass_mono = np.mean(bass_data[:length], axis=1)
+    drum_mono = np.mean(drum_data[:length], axis=1)
+    lowpass = butter(4, 120, fs=rate, output="sos")
+    sub = sosfilt(lowpass, bass_mono)
+    kick = sosfilt(lowpass, drum_mono)
+    frame = max(1, round(rate * 0.01))
+    frame_count = len(kick) // frame
+    if not frame_count:
+        return []
+    energy = np.sqrt(np.mean(kick[: frame_count * frame].reshape(-1, frame) ** 2, axis=1))
+    threshold = max(1e-5, float(np.percentile(energy, 90)) * 0.15)
+    peaks, _ = find_peaks(energy, height=threshold, prominence=threshold * 0.5, distance=15)
+    peak_samples = peaks * frame
+    window = round(normalize_window_bars(bpm) * rate / 1000)
+
+    def db(samples: Any) -> float:
+        rms = float(np.sqrt(np.mean(np.square(samples, dtype=np.float64))))
+        return 20 * math.log10(max(rms, 1e-6))
+
+    def density(start: int, end: int) -> float:
+        return float(np.count_nonzero((peak_samples >= start) & (peak_samples < end))) / ((end - start) / rate)
+
+    result = []
+    for previous, current in zip(segments, segments[1:], strict=False):
+        boundary = round(int(current["start_ms"]) * rate / 1000)
+        prev_start = max(0, round(int(previous["start_ms"]) * rate / 1000))
+        next_end = min(length, round(int(current["end_ms"]) * rate / 1000))
+        before_end = min(boundary, round(int(previous["end_ms"]) * rate / 1000), length)
+        before_start = max(prev_start, before_end - window)
+        after_end = min(next_end, boundary + window)
+        if before_end <= before_start or after_end <= boundary or boundary >= length:
+            continue
+        result.append(SectionEnvelope(
+            label=str(current["label"]), prev_label=str(previous["label"]),
+            start_ms=int(current["start_ms"]), end_ms=int(current["end_ms"]),
+            before_mix_rms_db=db(mix[before_start:before_end]), after_mix_rms_db=db(mix[boundary:after_end]),
+            before_bass_rms_db=db(bass_data[before_start:before_end]), after_bass_rms_db=db(bass_data[boundary:after_end]),
+            before_sub120_rms_db=db(sub[before_start:before_end]), after_sub120_rms_db=db(sub[boundary:after_end]),
+            before_kick_onset_density=density(before_start, before_end), after_kick_onset_density=density(boundary, after_end),
+        ))
+    return result
 
 
 def detect_drops(
@@ -238,6 +318,28 @@ def choose_stem_plan(kind: str) -> tuple[str, str | None]:
     return ("full", "instrumental")
 
 
+def human_drop_sections(assets: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Materialize only active, joined curator/collaborator drop highlights."""
+    result = []
+    seen = set()
+    for asset in assets:
+        highlight_id = asset.get("song_highlight_id")
+        if (not asset.get("active", True) or not highlight_id or highlight_id in seen or asset.get("kind") != "drop"
+                or asset.get("highlight_label") != "drop"
+                or asset.get("highlight_actor_type") not in {"curator", "collaborator"}
+                or not asset.get("actor_id")
+                or asset.get("actor_type") != asset.get("highlight_actor_type")
+                or asset.get("actor_id") != asset.get("highlight_actor_id")):
+            continue
+        start, end = asset.get("highlight_start_ms"), asset.get("highlight_end_ms")
+        if start is None or end is None or int(start) < 0 or int(end) <= int(start):
+            continue
+        seen.add(highlight_id)
+        result.append({"label": "drop", "start_ms": int(start), "end_ms": int(end), "confidence": 1.0,
+                       "source": "human", "metadata": {"origin": "song_highlight", "song_highlight_id": str(highlight_id)}})
+    return result
+
+
 def run_isolated_stage(
     stage_name: str,
     cmd: Sequence[str],
@@ -245,6 +347,12 @@ def run_isolated_stage(
     cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run a GPU/MIR analysis stage in an isolated subprocess so 100% of CUDA VRAM is reclaimed."""
+    inherited = (
+        "PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "LANG", "LC_ALL", "LD_LIBRARY_PATH",
+        "PYTHONPATH", "CUDA_VISIBLE_DEVICES", "HF_HOME", "HF_HUB_CACHE", "HF_HUB_OFFLINE",
+        "TRANSFORMERS_OFFLINE", "TORCH_HOME", "AUDIO_SEPARATOR_MODEL_DIR", "XDG_CACHE_HOME",
+    )
+    stage_env = {key: os.environ[key] for key in inherited if key in os.environ}
     proc = subprocess.run(
         list(cmd),
         cwd=str(cwd) if cwd else None,
@@ -252,6 +360,7 @@ def run_isolated_stage(
         text=True,
         timeout=timeout_sec,
         check=False,
+        env=stage_env,
     )
     if proc.returncode != 0:
         raise RuntimeError(
@@ -269,7 +378,7 @@ class DeconstructStageRunner:
 
     def normalize_wav(self, src: Path, dst: Path) -> tuple[float, int]:
         """Step 1: Resample to stereo 44.1 kHz 24-bit WAV (soxr) & measure LUFS + duration_ms."""
-        if self.stub_mode or shutil.which("ffmpeg") is None:
+        if self.stub_mode:
             shutil.copy2(src, dst)
             return -8.5, 32_000
         run_isolated_stage(
@@ -296,7 +405,7 @@ class DeconstructStageRunner:
             ["ffmpeg", "-i", str(dst), "-af", "ebur128=peak=true", "-f", "null", "-"],
             timeout_sec=120,
         )
-        lufs = -9.0
+        lufs: float | None = None
         for line in proc.stderr.splitlines():
             if "I:" in line and "LUFS" in line:
                 parts = line.split("I:", 1)[1].strip().split()
@@ -305,12 +414,12 @@ class DeconstructStageRunner:
                         lufs = float(parts[0])
                     except ValueError:
                         pass
+        if lufs is None or not math.isfinite(lufs):
+            raise RuntimeError("ffmpeg did not report finite integrated loudness")
         dur_ms = self._probe_duration_ms(dst)
         return lufs, dur_ms
 
     def _probe_duration_ms(self, audio_path: Path) -> int:
-        if shutil.which("ffprobe") is None:
-            return 32_000
         proc = run_isolated_stage(
             "ffprobe_duration",
             [
@@ -326,9 +435,12 @@ class DeconstructStageRunner:
             timeout_sec=30,
         )
         try:
-            return int(round(float(proc.stdout.strip()) * 1000.0))
-        except ValueError:
-            return 32_000
+            duration = float(proc.stdout.strip())
+            if not math.isfinite(duration) or duration <= 0:
+                raise ValueError("duration must be positive and finite")
+            return int(round(duration * 1000.0))
+        except ValueError as exc:
+            raise RuntimeError("ffprobe did not report a valid duration") from exc
 
     def separate_vocals_roformer(self, wav_path: Path, out_dir: Path) -> dict[str, Path]:
         """Step 2: BS-RoFormer subprocess -> vocals.wav + instrumental.wav."""
@@ -340,28 +452,30 @@ class DeconstructStageRunner:
             return {"vocals": vocals, "instrumental": inst}
 
         ckpt = self.versions.get("BS_ROFORMER_CKPT", "model_bs_roformer_ep_317_sdr_12.9755.ckpt")
-        run_isolated_stage(
-            "bs_roformer",
-            [
-                sys.executable,
-                "-m",
-                "audio_separator.utils.cli",
-                str(wav_path),
-                "--model_filename",
-                ckpt,
-                "--output_dir",
-                str(out_dir),
-                "--output_format",
-                "WAV",
-            ],
-            timeout_sec=300,
-        )
-        for candidate in out_dir.glob("*Vocals*.wav"):
-            candidate.replace(vocals)
-            break
-        for candidate in out_dir.glob("*Instrumental*.wav"):
-            candidate.replace(inst)
-            break
+        with tempfile.TemporaryDirectory(prefix="roformer-", dir=out_dir) as raw_dir:
+            run_isolated_stage(
+                "bs_roformer",
+                [
+                    os.environ.get("WFDJ_MIR_PYTHON", "/opt/wfdj/mir/bin/python"),
+                    "-c",
+                    "from audio_separator.utils.cli import main; main()",
+                    str(wav_path),
+                    "--model_filename",
+                    ckpt,
+                    "--output_dir",
+                    raw_dir,
+                    "--output_format",
+                    "WAV",
+                ],
+                timeout_sec=300,
+            )
+            raw = Path(raw_dir)
+            vocal_candidates = list(raw.glob("*Vocals*.wav"))
+            inst_candidates = list(raw.glob("*Instrumental*.wav"))
+            if len(vocal_candidates) != 1 or len(inst_candidates) != 1:
+                raise RuntimeError("BS-RoFormer did not produce exactly one vocals and instrumental file")
+            vocal_candidates[0].replace(vocals)
+            inst_candidates[0].replace(inst)
         return {"vocals": vocals, "instrumental": inst}
 
     def separate_demucs(self, wav_path: Path, out_dir: Path) -> dict[str, Path]:
@@ -376,25 +490,19 @@ class DeconstructStageRunner:
             return {"drums": drums, "bass": bass, "other": other}
 
         model = self.versions.get("HTDEMUCS_MODEL", "htdemucs_ft")
-        run_isolated_stage(
-            "htdemucs_ft",
-            [
-                sys.executable,
-                "-m",
-                "demucs.separate",
-                "-n",
-                model,
-                "-o",
-                str(out_dir / "demucs_raw"),
-                str(wav_path),
-            ],
-            timeout_sec=300,
-        )
-        stem_dir = out_dir / "demucs_raw" / model / wav_path.stem
-        for name, target in (("drums", drums), ("bass", bass), ("other", other)):
-            src = stem_dir / f"{name}.wav"
-            if src.is_file():
-                src.replace(target)
+        with tempfile.TemporaryDirectory(prefix="demucs-", dir=out_dir) as raw_dir:
+            run_isolated_stage(
+                "htdemucs_ft",
+                [os.environ.get("WFDJ_MIR_PYTHON", "/opt/wfdj/mir/bin/python"), "-m", "demucs.separate", "-n", model, "-o", raw_dir, str(wav_path)],
+                timeout_sec=300,
+            )
+            stem_dir = Path(raw_dir) / model / wav_path.stem
+            sources = [(stem_dir / f"{name}.wav", target) for name, target in
+                       (("drums", drums), ("bass", bass), ("other", other))]
+            if not all(source.is_file() for source, _ in sources):
+                raise RuntimeError("HTDemucs did not produce drums, bass, and other")
+            for source, target in sources:
+                source.replace(target)
         return {"drums": drums, "bass": bass, "other": other}
 
     def analyze_structure_allin1(self, wav_path: Path, out_dir: Path) -> dict[str, Any]:
@@ -418,27 +526,34 @@ class DeconstructStageRunner:
                 "segments": segments,
             }
 
-        out_json = out_dir / "allin1.json"
-        run_isolated_stage(
-            "allin1",
-            [
-                sys.executable,
-                "-c",
-                (
-                    "import allin1, json, sys; "
-                    "res = allin1.analyze(sys.argv[1]); "
-                    "json.dump({'bpm': float(res.bpm), "
-                    "'beats_ms': [int(round(t*1000)) for t in res.beats], "
-                    "'downbeats_ms': [int(round(t*1000)) for t in res.downbeats], "
-                    "'beat_positions': [int(p) for p in res.beat_positions], "
-                    "'segments': [{'label': s.label, 'start_ms': int(round(s.start*1000)), 'end_ms': int(round(s.end*1000))} for s in res.segments]}, "
-                    "open(sys.argv[2], 'w'))"
-                ),
-                str(wav_path),
-                str(out_json),
-            ],
-            timeout_sec=240,
-        )
+        out_json = (out_dir / "allin1.json").resolve()
+        # allin1 writes ./demix and ./spec, so give every job its own writable
+        # scratch directory rather than the worker's read-only image cwd.
+        with tempfile.TemporaryDirectory(prefix="allin1-", dir=out_dir) as work_dir:
+            run_isolated_stage(
+                "allin1",
+                [
+                    os.environ.get("WFDJ_ALLIN1_PYTHON", "/opt/wfdj/python311/venv/bin/python"),
+                    "-c",
+                    (
+                        "import allin1, allin1.models.loaders as loaders, json, sys; "
+                        "original = loaders.hf_hub_download; "
+                        "loaders.hf_hub_download = lambda *a, **kw: original(*a, revision=sys.argv[3], local_files_only=True, **kw); "
+                        "res = allin1.analyze(sys.argv[1], device='cpu'); "
+                        "json.dump({'bpm': float(res.bpm), "
+                        "'beats_ms': [int(round(t*1000)) for t in res.beats], "
+                        "'downbeats_ms': [int(round(t*1000)) for t in res.downbeats], "
+                        "'beat_positions': [int(p) for p in res.beat_positions], "
+                        "'segments': [{'label': s.label, 'start_ms': int(round(s.start*1000)), 'end_ms': int(round(s.end*1000))} for s in res.segments]}, "
+                        "open(sys.argv[2], 'w'))"
+                    ),
+                    str(wav_path.resolve()),
+                    str(out_json),
+                    self.versions.get("ALLIN1_HF_REVISION", "379e5fd010b3fdd0ee8381ff8cbcfa51d70b5c19"),
+                ],
+                timeout_sec=240,
+                cwd=Path(work_dir),
+            )
         return json.loads(out_json.read_text(encoding="utf-8"))
 
     def detect_chords_btc(self, bass_wav: Path, other_wav: Path, out_dir: Path) -> list[dict[str, Any]]:
@@ -453,7 +568,7 @@ class DeconstructStageRunner:
         out_json = out_dir / "btc_chords.json"
         run_isolated_stage(
             "btc_chords",
-            [sys.executable, "-m", "btc_chords", "--audio", str(mix_path), "--out", str(out_json)],
+            [sys.executable, "/opt/wfdj/tools/btc_infer.py", "--audio", str(mix_path), "--out", str(out_json)],
             timeout_sec=180,
         )
         return json.loads(out_json.read_text(encoding="utf-8"))
@@ -471,34 +586,72 @@ class DeconstructStageRunner:
                 ],
                 "confidence": 0.92,
             }
-        model = self.versions.get("WHISPERX_MODEL", "large-v3-turbo")
+        model = os.environ.get("WFDJ_WHISPER_MODEL_PATH") or self.versions.get("WHISPERX_MODEL", "large-v3-turbo")
+        if os.environ.get("WFDJ_WHISPER_MODEL_PATH") and not all(
+            (Path(model) / filename).is_file() for filename in ("model.bin", "config.json", "tokenizer.json")
+        ):
+            raise RuntimeError(f"WhisperX seeded model is missing: {model}")
+        whisper_device = os.environ.get("WFDJ_WHISPER_DEVICE", "cuda")
+        if whisper_device not in {"cpu", "cuda"}:
+            raise ValueError("WFDJ_WHISPER_DEVICE must be cpu or cuda")
         out_json = out_dir / "whisperx.json"
         run_isolated_stage(
             "whisperx",
             [
-                sys.executable,
+                os.environ.get("WFDJ_MIR_PYTHON", "/opt/wfdj/mir/bin/python"),
                 "-c",
-                (
-                    "import json, sys, whisperx; "
-                    "m = whisperx.load_model(sys.argv[2], device='cuda', compute_type='float16'); "
-                    "res = m.transcribe(sys.argv[1]); "
-                    "words = []; full = []; "
-                    "for seg in res.get('segments', []): "
-                    "  full.append(seg.get('text','').strip()); "
-                    "  for w in seg.get('words', []): "
-                    "    words.append({'t_ms': int(round(w.get('start',0)*1000)), 'word': w.get('word',''), 'conf': float(w.get('score',0.5))}); "
-                    "json.dump({'language': res.get('language'), 'full_text': ' '.join(full), 'words': words, 'confidence': 0.8}, open(sys.argv[3], 'w'))"
-                ),
+                """import builtins, collections, hashlib, json, pathlib, sys, typing, whisperx
+import torch
+from omegaconf.base import ContainerMetadata, Metadata
+from omegaconf.listconfig import ListConfig
+from omegaconf.nodes import AnyNode
+from pyannote.audio.core.model import Introspection
+from pyannote.audio.core.task import Problem, Resolution, Specifications
+from torch.torch_version import TorchVersion
+
+vad_path = pathlib.Path(whisperx.__file__).parent / 'assets/pytorch_model.bin'
+if hashlib.sha256(vad_path.read_bytes()).hexdigest() != sys.argv[4]:
+    raise RuntimeError('WhisperX VAD checkpoint digest mismatch')
+
+audio = whisperx.load_audio(sys.argv[1])
+device = sys.argv[5]
+allowed = [builtins.dict, builtins.int, builtins.list, collections.defaultdict,
+           ContainerMetadata, Metadata, ListConfig, AnyNode, Introspection,
+           Problem, Resolution, Specifications, TorchVersion, typing.Any]
+with torch.serialization.safe_globals(allowed):
+    model = whisperx.load_model(sys.argv[2], device=device, compute_type='float16' if device == 'cuda' else 'int8')
+result = model.transcribe(audio)
+language = result.get('language')
+if not language:
+    raise RuntimeError('WhisperX did not detect a language for alignment')
+del model
+torch.cuda.empty_cache()
+align_model, metadata = whisperx.load_align_model(language_code=language, device=device)
+aligned = whisperx.align(result.get('segments', []), align_model, metadata, audio, device, return_char_alignments=False)
+words = []
+for segment in aligned.get('segments', []):
+    for word in segment.get('words', []):
+        if 'start' in word:
+            words.append({'t_ms': int(round(word['start'] * 1000)), 'word': word.get('word', ''), 'conf': word.get('score')})
+text = ' '.join(segment.get('text', '').strip() for segment in result.get('segments', [])).strip()
+scores = [word['conf'] for word in words if word['conf'] is not None]
+if not scores:
+    raise RuntimeError('WhisperX produced no scored aligned words')
+with open(sys.argv[3], 'w', encoding='utf-8') as output:
+    json.dump({'language': language, 'full_text': text, 'words': words, 'confidence': sum(scores) / len(scores)}, output)
+""",
                 str(vocals_wav),
                 model,
                 str(out_json),
+                self.versions.get("WHISPERX_VAD_SHA256", "0b5b3216d60a2d32fc086b47ea8c67589aaeb26b7e07fcbe620d6d0b83e209ea"),
+                whisper_device,
             ],
             timeout_sec=240,
         )
         return json.loads(out_json.read_text(encoding="utf-8"))
 
     def mix_two_wavs(self, a: Path, b: Path, out_path: Path) -> Path:
-        if self.stub_mode or shutil.which("ffmpeg") is None:
+        if self.stub_mode:
             shutil.copy2(a, out_path)
             return out_path
         run_isolated_stage(
@@ -523,7 +676,7 @@ class DeconstructStageRunner:
         return out_path
 
     def encode_flac(self, src: Path, dst: Path) -> Path:
-        if self.stub_mode or shutil.which("ffmpeg") is None:
+        if self.stub_mode:
             shutil.copy2(src, dst)
             return dst
         run_isolated_stage(
@@ -542,7 +695,7 @@ class DeconstructStageRunner:
         pre_fade_ms: float = PRE_TRANSIENT_FADE_MS,
     ) -> Path:
         """Cut slice with 2–5 ms pre-transient fade (preserving bar-1 kick punch) into FLAC."""
-        if self.stub_mode or shutil.which("ffmpeg") is None:
+        if self.stub_mode:
             shutil.copy2(src, dst)
             return dst
         fade_sec = max(0.002, min(0.005, pre_fade_ms / 1000.0))
@@ -565,6 +718,8 @@ class DeconstructStageRunner:
                 af,
                 "-c:a",
                 "flac",
+                "-sample_fmt",
+                "s32",
                 str(dst),
             ],
             timeout_sec=120,
@@ -589,6 +744,8 @@ def run_deconstruct_job(
     job_id = str(job["id"])
     slice_only = bool(payload.get("slice_only", False))
     upload_urls: dict[str, str] = dict(payload.get("upload_urls") or {})
+    verify_urls: dict[str, str] = dict(payload.get("upload_verify_urls") or {})
+    output_uris: dict[str, str] = dict(payload.get("output_uris") or {})
 
     stage_runner = runner or DeconstructStageRunner()
     dx_dir = work_root / "dx" / song_id
@@ -601,6 +758,7 @@ def run_deconstruct_job(
             heartbeat_cb(note)
 
     song, assets = db.load_song_with_assets(song_id)
+    human_sections = human_drop_sections(assets)
     rules = db.load_rules()
     drop_rule = rules.get("soft.drop_detect", {}).get("payload", {})
     drop_thresholds = DropThresholds(
@@ -612,6 +770,28 @@ def run_deconstruct_job(
     media_rows: list[dict[str, Any]] = []
     stems_rows: list[dict[str, Any]] = []
     analysis_gaps: list[str] = []
+    drop_boundary_report: list[dict[str, Any]] = []
+
+    def _upload_verified(key: str, uri: str, path: Path) -> tuple[str, int]:
+        # A successful PUT alone does not prove that the complete object is readable.
+        put_url = upload_urls.get(key) or upload_urls.get(uri)
+        get_url = verify_urls.get(key) or verify_urls.get(uri)
+        if not put_url or not get_url:
+            raise RuntimeError(f"Missing upload or verification capability for {key}")
+        uploaded = media.upload_file(put_url, path, uri, content_type="audio/flac")
+        if uploaded.num_bytes <= 0:
+            raise RuntimeError(f"Empty uploaded object for {key}")
+        verify_path = dx_dir / f".verify_{path.name}"
+        try:
+            downloaded = media.download_verified(
+                get_url, verify_path, expected_sha256=uploaded.sha256,
+                max_bytes=uploaded.num_bytes,
+            )
+            if downloaded.num_bytes != uploaded.num_bytes:
+                raise RuntimeError(f"Uploaded object size mismatch for {key}")
+        finally:
+            verify_path.unlink(missing_ok=True)
+        return uploaded.sha256, uploaded.num_bytes
 
     # Step 1: Fetch & normalize master
     _step(1, "fetch_normalize")
@@ -663,9 +843,16 @@ def run_deconstruct_job(
                     "source": "allin1",
                 }
             )
-        # Build boundary descriptors if caller/stub provided measured envelopes
-        drop_candidates = list(struct_data.get("drop_boundaries", []))
-        sections_out.extend(detect_drops(drop_candidates, bpm=detected_bpm, thresholds=drop_thresholds))
+        if stage_runner.stub_mode:
+            drop_candidates = list(struct_data.get("drop_boundaries", []))
+            drop_boundary_report = drop_candidates
+        else:
+            measured = measure_drop_boundaries(raw_segments, master_wav, stem_paths["bass"], stem_paths["drums"], detected_bpm)
+            drop_candidates = measured
+            drop_boundary_report = [asdict(item) for item in measured]
+        human_windows = [(item["start_ms"], item["end_ms"]) for item in human_sections]
+        sections_out.extend(detect_drops(drop_candidates, bpm=detected_bpm, thresholds=drop_thresholds,
+                                         human_drop_windows_ms=human_windows))
 
         # Step 6: Tempo sanity (2:1 alt_bpm)
         _step(6, "tempo_sanity")
@@ -727,13 +914,10 @@ def run_deconstruct_job(
         for stem_type in ("vocals", "instrumental", "drums", "bass", "other"):
             flac_path = dx_dir / f"{stem_type}.flac"
             stage_runner.encode_flac(stem_paths[stem_type], flac_path)
-            storage_uri = f"r2://wfdj-media/media/stems/{song_id}/{stem_type}.flac"
-            put_url = upload_urls.get(f"stem:{stem_type}") or upload_urls.get(storage_uri)
-            if put_url:
-                up = media.upload_file(put_url, flac_path, storage_uri, content_type="audio/flac")
-                digest, num_bytes = up.sha256, up.num_bytes
-            else:
-                digest, num_bytes = sha256_file(flac_path), flac_path.stat().st_size
+            storage_uri = output_uris.get(f"stem:{stem_type}")
+            if not storage_uri:
+                raise RuntimeError(f"Missing output URI for stem:{stem_type}")
+            digest, num_bytes = _upload_verified(f"stem:{stem_type}", storage_uri, flac_path)
             stems_rows.append(
                 {
                     "stem_type": stem_type,
@@ -792,13 +976,10 @@ def run_deconstruct_job(
         slice_flac = dx_dir / f"slice_{asset_id}.flac"
         stage_runner.slice_to_flac(src_path, slice_flac, s_start, s_end)
 
-        slice_uri = f"r2://wfdj-media/media/slices/{asset_id}.flac"
-        put_url = upload_urls.get(f"slice:{asset_id}") or upload_urls.get(slice_uri)
-        if put_url:
-            up = media.upload_file(put_url, slice_flac, slice_uri, content_type="audio/flac")
-            s_sha, s_bytes = up.sha256, up.num_bytes
-        else:
-            s_sha, s_bytes = sha256_file(slice_flac), slice_flac.stat().st_size
+        slice_uri = output_uris.get(f"slice:{asset_id}")
+        if not slice_uri:
+            raise RuntimeError(f"Missing output URI for slice:{asset_id}")
+        s_sha, s_bytes = _upload_verified(f"slice:{asset_id}", slice_uri, slice_flac)
 
         media_rows.append(
             {
@@ -822,13 +1003,10 @@ def run_deconstruct_job(
             )
             inst_flac = dx_dir / f"slice_{asset_id}_inst.flac"
             stage_runner.slice_to_flac(comp_src_path, inst_flac, s_start, s_end)
-            inst_uri = f"r2://wfdj-media/media/slices/{asset_id}_inst.flac"
-            inst_put = upload_urls.get(f"slice_inst:{asset_id}") or upload_urls.get(inst_uri)
-            if inst_put:
-                up_i = media.upload_file(inst_put, inst_flac, inst_uri, content_type="audio/flac")
-                i_sha, i_bytes = up_i.sha256, up_i.num_bytes
-            else:
-                i_sha, i_bytes = sha256_file(inst_flac), inst_flac.stat().st_size
+            inst_uri = output_uris.get(f"slice_inst:{asset_id}")
+            if not inst_uri:
+                raise RuntimeError(f"Missing output URI for slice_inst:{asset_id}")
+            i_sha, i_bytes = _upload_verified(f"slice_inst:{asset_id}", inst_uri, inst_flac)
             media_rows.append(
                 {
                     "uri": inst_uri,
@@ -879,6 +1057,7 @@ def run_deconstruct_job(
         "camelot": camelot,
         "key_confidence": key_confidence,
         "analysis_gaps": analysis_gaps,
+        "drop_boundaries": drop_boundary_report,
     }
     db.write_deconstruct_outputs(
         song_id=song_id,

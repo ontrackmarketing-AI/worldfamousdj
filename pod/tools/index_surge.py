@@ -1,32 +1,20 @@
 #!/usr/bin/env python3
-"""Index Surge XT (.fxp) and Vital (.vital) factory & curated bass patches into library_assets.
+"""Index human-cleared, verified native synth states from a private manifest.
 
-Implements WFDJ-PRD.md v2.1 §8.5:
-- Scans Surge XT and Vital patch directories.
-- Indexes each patch as kind='preset', commercial_track='commercial_clear',
-  active=true, audio_ready=true, with structured preset_ref JSONB and tags.
-- Records and prints the exact count discovered & upserted.
+Raw vendor patches cannot be loaded by the REAPER preset bridge and are not
+indexed as executable assets. The manifest records rights and load evidence.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import struct
 import sys
-from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-
-DEFAULT_SURGE_ROOTS = (
-    "/usr/share/surge-xt/patches_factory",
-    "/usr/share/surge-xt/patches_3rdparty",
-    "/studio/samples/presets/surge-xt",
-)
-DEFAULT_VITAL_ROOTS = (
-    "/usr/share/vital/Factory",
-    "/studio/samples/presets/vital",
-)
 
 BASS_KEYWORDS = frozenset(
     {
@@ -59,6 +47,10 @@ class IndexedPreset:
     category: str
     path: str
     tags: list[str]
+    sha256: str
+    provenance: str
+    licence_note: str
+    verification: str
     commercial_track: str = "commercial_clear"
 
     def to_preset_ref(self) -> dict[str, object]:
@@ -68,6 +60,9 @@ class IndexedPreset:
             "category": self.category,
             "path": self.path,
             "tags": self.tags,
+            "sha256": self.sha256,
+            "provenance": self.provenance,
+            "verification": self.verification,
         }
 
 
@@ -81,43 +76,65 @@ def _extract_tags(plugin: str, category: str, stem_name: str) -> list[str]:
     return sorted(tokens)[:12]
 
 
-def discover_presets(
-    surge_roots: Iterable[str | Path] = DEFAULT_SURGE_ROOTS,
-    vital_roots: Iterable[str | Path] = DEFAULT_VITAL_ROOTS,
-) -> list[IndexedPreset]:
-    """Scan local Surge XT and Vital patch roots and return normalized preset records."""
-    found: list[IndexedPreset] = []
-    seen_paths: set[str] = set()
+def validate_vst3_state(data: bytes) -> None:
+    """Check bounded VST3 container structure; this does not prove loadability."""
+    if len(data) < 56 or len(data) > 64 * 1024 * 1024 or data[:4] != b"VST3":
+        raise ValueError("invalid VST3 preset header or size")
+    version = struct.unpack_from("<I", data, 4)[0]
+    list_offset = struct.unpack_from("<Q", data, 40)[0]
+    if version != 1 or list_offset < 48 or list_offset + 8 > len(data):
+        raise ValueError("invalid VST3 preset version or list offset")
+    if data[list_offset:list_offset + 4] != b"List":
+        raise ValueError("invalid VST3 preset chunk list")
+    count = struct.unpack_from("<I", data, list_offset + 4)[0]
+    if not count or count > 4096 or list_offset + 8 + 20 * count > len(data):
+        raise ValueError("invalid VST3 preset chunk count")
+    for index in range(count):
+        entry_offset = list_offset + 8 + 20 * index
+        offset, size = struct.unpack_from("<QQ", data, entry_offset + 4)
+        if offset < 48 or offset > list_offset or size > list_offset - offset:
+            raise ValueError("invalid VST3 preset chunk bounds")
 
-    scan_plan: list[tuple[str, str, Iterable[str | Path]]] = [
-        ("Surge XT", ".fxp", surge_roots),
-        ("Vital", ".vital", vital_roots),
-    ]
 
-    for plugin, ext, roots in scan_plan:
-        for raw_root in roots:
-            root = Path(raw_root)
-            if not root.is_dir():
-                continue
-            for file_path in sorted(root.rglob(f"*{ext}")):
-                if not file_path.is_file():
-                    continue
-                norm_path = str(file_path.resolve())
-                if norm_path in seen_paths:
-                    continue
-                seen_paths.add(norm_path)
-                rel = file_path.relative_to(root)
-                category = rel.parent.as_posix() if rel.parent != Path(".") else "Uncategorized"
-                name = file_path.stem
-                found.append(
-                    IndexedPreset(
-                        plugin=plugin,
-                        name=name,
-                        category=category,
-                        path=norm_path,
-                        tags=_extract_tags(plugin, category, name),
-                    )
-                )
+def discover_presets(manifest: Path, root: Path) -> list[IndexedPreset]:
+    """Validate locally held, human-cleared native states and their provenance."""
+    root = root.resolve(strict=True)
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    if not isinstance(data, list):
+        raise ValueError("preset manifest must be a list")
+    found = []
+    seen = set()
+    for entry in data:
+        if not isinstance(entry, dict):
+            raise ValueError("invalid preset manifest entry")
+        plugin = entry.get("plugin")
+        if plugin not in {"Surge XT", "Vital"}:
+            raise ValueError("preset requires a supported plugin")
+        if entry.get("human_cleared") is not True and entry.get("vendor_factory_assured") is not True:
+            raise ValueError("preset requires human clearance or documented vendor factory assurance")
+        if "name" in entry and (not isinstance(entry["name"], str) or not entry["name"].strip()):
+            raise ValueError("preset name must be nonempty")
+        for field in ("path", "sha256", "source", "licence_note", "load_evidence"):
+            if not isinstance(entry.get(field), str) or not entry[field].strip():
+                raise ValueError(f"preset requires {field}")
+        relative = Path(entry["path"])
+        if relative.is_absolute() or ".." in relative.parts or relative.suffix.lower() != ".vstpreset":
+            raise ValueError("preset must be a relative native .vstpreset path")
+        path = (root / relative).resolve(strict=True)
+        if not path.is_relative_to(root) or not path.is_file() or path in seen:
+            raise ValueError("preset path must be unique and within the preset root")
+        if path.stat().st_size > 64 * 1024 * 1024:
+            raise ValueError("preset exceeds size limit")
+        data = path.read_bytes()
+        validate_vst3_state(data)
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != entry["sha256"].lower():
+            raise ValueError("preset SHA-256 mismatch")
+        seen.add(path)
+        category = relative.parent.as_posix() if relative.parent != Path(".") else "Uncategorized"
+        found.append(IndexedPreset(plugin, entry.get("name") or path.stem, category, str(path),
+                                  _extract_tags(plugin, category, path.stem), digest,
+                                  entry["source"], entry["licence_note"], entry["load_evidence"]))
     return found
 
 
@@ -125,12 +142,15 @@ def upsert_presets(presets: list[IndexedPreset], database_url: str) -> int:
     """Idempotently upsert discovered presets into library_assets (commercial_clear)."""
     import psycopg
 
-    if not presets:
-        return 0
-
     inserted_or_updated = 0
     with psycopg.connect(database_url, autocommit=False) as conn:
         with conn.cursor() as cur:
+            # Retire only obsolete rows created by this indexer for raw formats.
+            cur.execute("""
+                UPDATE library_assets SET audio_ready = false, active = false, updated_at = now()
+                 WHERE kind = 'preset' AND actor_type = 'system' AND actor_id = 'index_surge'
+                   AND lower(preset_ref ->> 'path') !~ '[.]vstpreset$'
+            """)
             for preset in presets:
                 preset_ref_json = json.dumps(preset.to_preset_ref(), sort_keys=True)
                 label = f"{preset.plugin}: {preset.category}/{preset.name}"
@@ -139,6 +159,7 @@ def upsert_presets(presets: list[IndexedPreset], database_url: str) -> int:
                     """
                     SELECT id FROM library_assets
                      WHERE kind = 'preset'
+                       AND actor_type = 'system' AND actor_id = 'index_surge'
                        AND preset_ref ->> 'path' = %s
                      LIMIT 1
                     """,
@@ -161,7 +182,7 @@ def upsert_presets(presets: list[IndexedPreset], database_url: str) -> int:
                         (
                             label,
                             preset_ref_json,
-                            f"{preset.plugin} factory/curated synth preset (output audio is original)",
+                            preset.licence_note,
                             row[0],
                         ),
                     )
@@ -181,7 +202,7 @@ def upsert_presets(presets: list[IndexedPreset], database_url: str) -> int:
                             label,
                             f"Tags: {', '.join(preset.tags)}",
                             preset_ref_json,
-                            f"{preset.plugin} factory/curated synth preset (output audio is original)",
+                            preset.licence_note,
                         ),
                     )
                 inserted_or_updated += 1
@@ -193,18 +214,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Index Surge XT and Vital presets into WFDJ library_assets."
     )
-    parser.add_argument(
-        "--surge-root",
-        action="append",
-        default=[],
-        help="Additional Surge XT .fxp root directory (repeatable).",
-    )
-    parser.add_argument(
-        "--vital-root",
-        action="append",
-        default=[],
-        help="Additional Vital .vital root directory (repeatable).",
-    )
+    parser.add_argument("--manifest", type=Path, required=True, help="Private JSON preset manifest")
+    parser.add_argument("--root", type=Path, default=Path("/studio/samples/presets"), help="Native preset root within the path jail")
     parser.add_argument(
         "--dry-run",
         action="store_true",
@@ -217,9 +228,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    surge_roots = tuple(args.surge_root) if args.surge_root else DEFAULT_SURGE_ROOTS
-    vital_roots = tuple(args.vital_root) if args.vital_root else DEFAULT_VITAL_ROOTS
-    presets = discover_presets(surge_roots=surge_roots, vital_roots=vital_roots)
+    if not args.root.resolve().is_relative_to(Path("/studio/samples").resolve()):
+        parser.error("preset root must be within /studio/samples")
+    presets = discover_presets(args.manifest, args.root)
 
     summary = {
         "discovered": len(presets),

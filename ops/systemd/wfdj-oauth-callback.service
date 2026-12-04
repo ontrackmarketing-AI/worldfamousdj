@@ -1,0 +1,28 @@
+[Unit]
+Description=World Famous DJ OAuth callback (loopback only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wfdj-oauth
+Group=wfdj-oauth
+WorkingDirectory=/opt/wfdj/app
+EnvironmentFile=/etc/wfdj/oauth-callback.env
+ExecStart=/usr/bin/node /opt/wfdj/app/dist/bot/oauth-callback.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+# The service is opt-in and must not be enabled before TLS and secret review.
+[Install]
+WantedBy=multi-user.target

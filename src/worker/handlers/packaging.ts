@@ -15,6 +15,9 @@
  *   publish-gate holds so Bryson can finish tracks without deadlock.
  */
 
+import { prepareBroll, registerBroll } from './broll.js';
+import { SOUND_EDIT_SOURCE_PREDICATE } from '../clients/sound-provenance.js';
+import { alertDisabledProvider } from '../provider-status.js';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -69,6 +72,7 @@ export const OCR_API_DIVERGENCE_MAX_PCT = 0.25;
 
 export interface PackagingSlackClient {
   chat: {
+    postEphemeral?(args: {channel:string; user:string; text:string; blocks:Record<string,unknown>[]}): Promise<unknown>;
     postMessage(args: {
       channel: string;
       text: string;
@@ -119,6 +123,8 @@ export interface PackagingHandlerDeps {
   mediaStore: MediaStore;
   gemini: GeminiClient;
   tiktok: TikTokDisplayClient;
+  tiktokDisabled?: boolean;
+  oauthPool?: import('pg').default.Pool;
   slack: PackagingSlackClient;
   cfg: Pick<
     WorkerConfig,
@@ -374,6 +380,20 @@ interface OwnedClipElementSoundRow {
   tiktok_sound_url: string | null;
 }
 
+/** A typed curator decision must exist independently of the delivery payload. */
+export async function hasTypedCuratorOverride(client: Queryable, args: {
+  generationId: string; actorType: string; actorId: string; configuredCuratorId: string;
+  payloadActorId: string | null | undefined; reason: string; jobId: string;
+}): Promise<boolean> {
+  if (args.actorType !== 'curator' || args.actorId !== args.configuredCuratorId ||
+      args.payloadActorId !== args.actorId || !args.reason.trim()) return false;
+  const audit = await client.query<{id: string}>(`SELECT id FROM decision_log WHERE generation_id = $1
+    AND decision_type = 'publish_gate' AND actor_type = 'curator' AND actor_id = $2
+    AND payload->>'action' = 'override_deliver' AND payload->>'reason' = $3 AND job_id = $4 LIMIT 1`,
+    [args.generationId, args.actorId, args.reason.trim(), args.jobId]);
+  return Boolean(audit.rows[0]);
+}
+
 /**
  * Evaluates the non-bypassable TikTok Publish Gate (§9.2) integrated with the
  * Strike Governor (§14.1) and Gear 2 finishing-asset exemption.
@@ -417,6 +437,10 @@ export async function evaluatePublishGate(
          ON os.owned_element_version_id = ce.owned_element_version_id
         AND os.platform = $2
         AND os.deleted_at IS NULL
+        AND EXISTS (SELECT 1 FROM generations source
+          JOIN owned_element_versions target_oev ON target_oev.id = os.owned_element_version_id
+          WHERE source.id = os.source_generation_id AND os.sound_edit_uri = source.master_stream_uri
+            AND os.duration_ms = source.duration_ms AND ${SOUND_EDIT_SOURCE_PREDICATE})
       WHERE ce.generation_id = $1
         AND ce.role = 'owned'
       ORDER BY ce.owned_element_version_id,
@@ -426,9 +450,8 @@ export async function evaluatePublishGate(
   );
 
   const ownedSounds: OwnedSoundGateItem[] = ownedRes.rows
-    .filter((r) => r.owned_element_version_id !== null)
     .map((r) => ({
-      ownedElementVersionId: r.owned_element_version_id!,
+      ownedElementVersionId: r.owned_element_version_id ?? 'unverified',
       officialSoundId: r.official_sound_id,
       title: r.sound_title,
       status: r.sound_status ?? 'missing',
@@ -438,7 +461,7 @@ export async function evaluatePublishGate(
   const liveSoundUrls = ownedSounds
     .filter((s) => s.status === 'live_on_tiktok' && s.tiktokSoundUrl)
     .map((s) => s.tiktokSoundUrl!);
-  const unliveSounds = ownedSounds.filter((s) => s.status !== 'live_on_tiktok');
+  const unliveSounds = ownedSounds.filter((s) => s.status !== 'live_on_tiktok' || !s.tiktokSoundUrl?.trim());
 
   const trimmedOverride = opts.overrideReason?.trim() || null;
 
@@ -1613,6 +1636,17 @@ export function createPackagingHandlers(deps: PackagingHandlerDeps): PackagingHa
   // Handler 1: `video_prep` (§9.3)
   // =========================================================================
   const video_prep: JobHandler = async (ctx: JobContext) => {
+    if (ctx.job.payload.operation === 'prepare_broll') {
+      if (!deps.slack.chat.postEphemeral) throw new Error('Private Slack delivery is not configured');
+      return prepareBroll(ctx, {pool: deps.pool as import('pg').default.Pool, mediaStore:deps.mediaStore, bucket:deps.cfg.R2_BUCKET_MEDIA, postEphemeral:deps.slack.chat.postEphemeral});
+    }
+    if (ctx.job.payload.operation === 'register_broll') {
+      const result = await registerBroll(ctx, {pool: deps.pool as import('pg').default.Pool, mediaStore: deps.mediaStore, bucket: deps.cfg.R2_BUCKET_MEDIA});
+      if (!result.duplicate && ctx.job.slack_channel_id) await deps.slack.chat.postMessage({
+        channel: ctx.job.slack_channel_id, text: `B-roll validated and registered (media ${String(result.media_object_id)}).`,
+      }).catch(err => deps.logger.warn('broll_registration_notification_failed', {err}));
+      return result;
+    }
     const db = ctx.pool ?? deps.pool;
     const payload = videoPrepPayloadSchema.parse(ctx.job.payload);
     const generationId = payload.generation_id;
@@ -2016,19 +2050,24 @@ export function createPackagingHandlers(deps: PackagingHandlerDeps): PackagingHa
       );
     }
 
-    if (trigger === 'curator_override' && !payload.override_reason?.trim()) {
-      throw new NonRetryableJobError(
-        'curator_override trigger requires a non-empty override_reason',
-        'missing_override_reason',
-      );
+    if (trigger === 'curator_override') {
+      if (!payload.override_reason?.trim()) throw new NonRetryableJobError(
+        'curator_override trigger requires a non-empty override_reason', 'missing_override_reason');
+      if (!await hasTypedCuratorOverride(db, {generationId, actorType: ctx.job.actor_type,
+        actorId: ctx.job.actor_id, configuredCuratorId: deps.cfg.SLACK_USER_BRYSON,
+        payloadActorId: payload.actor_id, reason: payload.override_reason, jobId: ctx.job.id})) {
+        throw new NonRetryableJobError('Authenticated typed curator override required', 'unauthorized_override');
+      }
     }
-
-    const effectiveOverrideReason =
-      trigger === 'curator_override'
-        ? payload.override_reason!.trim()
-        : trigger === 'refresh_links' && gen.publish_gate_status === 'overridden'
-          ? 'Previously overridden by curator'
-          : null;
+    let effectiveOverrideReason = trigger === 'curator_override' ? payload.override_reason!.trim() : null;
+    if (trigger === 'refresh_links' && gen.publish_gate_status === 'overridden') {
+      const prior = await db.query<{reason: string}>(`SELECT payload->>'reason' AS reason FROM decision_log
+        WHERE generation_id = $1 AND decision_type = 'publish_gate' AND actor_type = 'curator'
+          AND actor_id = $2 AND payload->>'action' = 'override_deliver'
+          AND length(trim(COALESCE(payload->>'reason', ''))) > 0 ORDER BY created_at DESC LIMIT 1`,
+        [generationId, deps.cfg.SLACK_USER_BRYSON]);
+      effectiveOverrideReason = prior.rows[0]?.reason ?? null;
+    }
 
     const gate = await evaluatePublishGate(db, generationId, {
       platform: 'tiktok',
@@ -2059,7 +2098,7 @@ export function createPackagingHandlers(deps: PackagingHandlerDeps): PackagingHa
             override_reason: effectiveOverrideReason,
             status: gate.status,
           }),
-          payload.actor_id ?? ctx.job.actor_id ?? deps.cfg.SLACK_USER_BRYSON,
+          ctx.job.actor_id,
         ],
       );
     }
@@ -2364,13 +2403,32 @@ export function createPackagingHandlers(deps: PackagingHandlerDeps): PackagingHa
       };
     }
 
-    const { accessToken } = await getValidTikTokAccessToken({
-      client: db,
-      tiktok: deps.tiktok,
-      encKeyB64: deps.cfg.WFDJ_TOKEN_ENC_KEY,
-      prevEncKeyB64: deps.cfg.WFDJ_TOKEN_ENC_KEY_PREV,
-      now,
-    });
+    const chainOcrOnly = async (reason: string) => {
+      await alertDisabledProvider(db, 'tiktok', reason);
+      if (mode !== 'nightly_reconcile') return { mode, skipped: true, reason };
+      const scheduleKey = payload.scheduled_for ?? currentNow.toISOString().slice(0, 10);
+      const chained = await enqueueJob(db, {
+        jobType: 'score_posts',
+        payload: { chain_nightly_rollup: payload.chain_nightly ?? true,
+          scheduled_for: payload.scheduled_for ?? currentNow.toISOString() },
+        idempotencyKey: `score_posts:nightly:${scheduleKey}`,
+        parentJobId: ctx.job.id, actorType: 'system', actorId: 'wfdj-worker',
+      });
+      return { mode, ocr_only: true, reason, chained_score_posts_job_id: chained.job.id };
+    };
+    if (deps.tiktokDisabled) return chainOcrOnly('tiktok_disabled');
+    let accessToken: string;
+    try {
+      ({ accessToken } = await getValidTikTokAccessToken({
+        client: db, directPool: deps.oauthPool, tiktok: deps.tiktok, encKeyB64: deps.cfg.WFDJ_TOKEN_ENC_KEY,
+        prevEncKeyB64: deps.cfg.WFDJ_TOKEN_ENC_KEY_PREV, now,
+      }));
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('TikTok OAuth token not found')) {
+        return chainOcrOnly('tiktok_not_enrolled');
+      }
+      throw err;
+    }
 
     // --- Mode A: Scheduled single-post horizon pull (T+24h / T+72h / T+7d) ---
     if (mode === 'post_horizon') {

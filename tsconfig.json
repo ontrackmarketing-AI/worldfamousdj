@@ -16,6 +16,6 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/**/*", "migrations/**/*.ts", "tests/**/*"],
+  "include": ["src/**/*", "migrations/**/*.ts", "tests/**/*", "scripts/verify-deconstruction.ts"],
   "exclude": ["node_modules", "dist"]
 }

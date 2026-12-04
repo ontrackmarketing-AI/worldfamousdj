@@ -5,7 +5,7 @@
  * Rules:
  * - Secure Cloud only (`cloud: 'SECURE'`).
  * - Empty `ports: []` (zero exposed public ports; Tailscale only).
- * - Every stop is a terminate (`POST /pods/{id}/action {"action":"terminate"}`).
+ * - Every stop is a terminate (`DELETE /pods/{id}`).
  * - List filters are NOT trusted: `listPods()` returns all pods for client-side filtering.
  * - `env` payloads are NEVER returned or logged.
  */
@@ -25,6 +25,13 @@ export interface RunPodPod {
   createdAt?: string;
   tags: Record<string, string>;
   costPerHr?: number;
+  image?: string;
+  disk?: number;
+  gpuCount?: number;
+  datacenterId?: string;
+  ports?: string[];
+  networkMounts?: Array<{volumeId:string; path:string}>;
+  safeCommandAndNetwork?: boolean;
 }
 
 export interface CreatePodRequest {
@@ -37,6 +44,8 @@ export interface CreatePodRequest {
   networkVolumeId: string;
   volumeMountPath?: string;
   registryAuthId?: string;
+  image?: string;
+  disk?: number;
   ports?: readonly string[];
   env: Record<string, string>;
   tags?: Record<string, string>;
@@ -153,7 +162,16 @@ export function normalizeRunPodPod(raw: Record<string, unknown>): RunPodPod {
       ? raw.costPerHr
       : typeof raw.cost_per_hr === 'number'
         ? raw.cost_per_hr
-        : undefined;
+        : typeof raw.cost === 'number' ? raw.cost : undefined;
+  const gpuCount = raw.gpu && typeof raw.gpu === 'object' && typeof (raw.gpu as Record<string, unknown>).count === 'number'
+    ? (raw.gpu as Record<string, number>).count : undefined;
+
+  const mounts = raw.mounts && typeof raw.mounts === 'object' ? raw.mounts as Record<string, unknown> : undefined;
+  const network = mounts?.network;
+  const networkMounts = Array.isArray(network) && network.every(item => item && typeof item === 'object'
+    && typeof item.volumeId === 'string' && typeof item.path === 'string'
+    && Object.keys(item).every(key => key === 'volumeId' || key === 'path'))
+    ? network.map(item => ({volumeId:item.volumeId as string, path:item.path as string})) : undefined;
 
   return {
     id,
@@ -164,6 +182,19 @@ export function normalizeRunPodPod(raw: Record<string, unknown>): RunPodPod {
     createdAt,
     tags: normalizeTags(raw.tags),
     costPerHr,
+    image: typeof raw.image === 'string' ? raw.image : undefined,
+    disk: typeof raw.disk === 'number' ? raw.disk : undefined,
+    gpuCount,
+    datacenterId: typeof raw.dataCenterId === 'string' ? raw.dataCenterId : undefined,
+    networkMounts,
+    safeCommandAndNetwork: raw.args === '' && Array.isArray(raw.entrypoint) && raw.entrypoint.length === 0
+      && Array.isArray(raw.cmd) && raw.cmd.length === 0
+      && !!raw.globalNetworking && typeof raw.globalNetworking === 'object'
+      && (raw.globalNetworking as Record<string, unknown>).enabled === false
+      && !!mounts && Object.keys(mounts).every(key => ['network','persistent','global','external'].includes(key)) && !mounts.persistent
+      && (mounts.global === undefined || (Array.isArray(mounts.global) && mounts.global.length === 0))
+      && (mounts.external === undefined || (Array.isArray(mounts.external) && mounts.external.length === 0)),
+    ports: Array.isArray(raw.ports) && raw.ports.every(port => typeof port === 'string') ? raw.ports : undefined,
   };
 }
 
@@ -270,6 +301,13 @@ export class HttpRunPodClient implements RunPodClient {
     }
   }
 
+  async getPrepaidBalance(): Promise<number> {
+    const res = await this.requestJson<Record<string, unknown>>('GET', '/billing/balance');
+    if (!res.data || res.data.billingMode !== 'PREPAID' || typeof res.data.balanceAmount !== 'number'
+        || !Number.isFinite(res.data.balanceAmount) || res.data.balanceAmount < 0) throw new Error('Unable to verify prepaid balance');
+    return res.data.balanceAmount;
+  }
+
   async createPod(req: CreatePodRequest): Promise<RunPodPod> {
     if (req.cloud !== 'SECURE') {
       throw new Error(`RunPod createPod requires Secure Cloud ('SECURE'), got '${req.cloud}'`);
@@ -280,7 +318,8 @@ export class HttpRunPodClient implements RunPodClient {
 
     const payload: Record<string, unknown> = {
       name: req.name,
-      templateId: req.templateId,
+      ...(req.image !== undefined ? {args:'', globalNetworking:false} : {}),
+      ...(req.image === undefined ? {templateId:req.templateId} : {}),
       gpu: {
         id: req.gpuTypeId,
         count: req.gpuCount ?? 1,
@@ -299,11 +338,10 @@ export class HttpRunPodClient implements RunPodClient {
       env: req.env,
     };
     if (req.registryAuthId) {
-      payload.containerRegistryAuthId = req.registryAuthId;
+      payload.registry = req.registryAuthId;
     }
-    if (req.tags && Object.keys(req.tags).length > 0) {
-      payload.tags = req.tags;
-    }
+    if (req.image !== undefined) payload.image = req.image;
+    if (req.disk !== undefined) payload.disk = req.disk;
 
     this.logger?.info('runpod_create_pod_request', {
       name: req.name,
@@ -318,6 +356,7 @@ export class HttpRunPodClient implements RunPodClient {
       throw new RunPodApiError('RunPod POST /pods returned empty or malformed response', {
         status: res.status,
         isStockout: false,
+        isRetryable: true, // A successful but malformed response can conceal an allocated pod.
       });
     }
     const pod = normalizeRunPodPod(res.data);
@@ -335,40 +374,52 @@ export class HttpRunPodClient implements RunPodClient {
       'GET',
       `/pods/${encodeURIComponent(podId)}`,
     );
-    if (res.status === 404 || !res.data) {
-      return null;
+    if (res.status === 404) return null;
+    if (!res.data || typeof res.data.id !== 'string') {
+      throw new RunPodApiError('Runpod pod response is malformed', { status: res.status });
     }
     return normalizeRunPodPod(res.data);
   }
 
   async listPods(): Promise<RunPodPod[]> {
-    const res = await this.requestJson<unknown>('GET', '/pods');
-    if (!res.data) return [];
-
-    let rawList: unknown[] = [];
-    if (Array.isArray(res.data)) {
-      rawList = res.data;
-    } else if (typeof res.data === 'object') {
-      const obj = res.data as Record<string, unknown>;
-      if (Array.isArray(obj.pods)) rawList = obj.pods;
-      else if (Array.isArray(obj.data)) rawList = obj.data;
-      else if (Array.isArray(obj.items)) rawList = obj.items;
-    }
-
-    return rawList
-      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-      .map((item) => normalizeRunPodPod(item));
+    const pods: RunPodPod[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const res = await this.requestJson<unknown>('GET', `/pods${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
+      const data = res.data as Record<string, unknown> | null;
+      if (!data || !Array.isArray(data.pods) || !data.pagination || typeof data.pagination !== 'object') {
+        throw new RunPodApiError('Runpod inventory response is malformed', { status: res.status });
+      }
+      for (const item of data.pods) {
+        if (!item || typeof item !== 'object' || typeof item.id !== 'string' || typeof item.name !== 'string') {
+          throw new RunPodApiError('Runpod inventory contains a malformed pod', { status: res.status });
+        }
+        pods.push(normalizeRunPodPod(item));
+      }
+      const page = data.pagination as Record<string, unknown>;
+      if (typeof page.hasNextPage !== 'boolean') throw new RunPodApiError('Runpod inventory pagination is malformed', { status: res.status });
+      if (!page.hasNextPage) break;
+      if (typeof page.nextCursor !== 'string' || !page.nextCursor || seen.has(page.nextCursor)) {
+        throw new RunPodApiError('Runpod inventory cursor is invalid', { status: res.status });
+      }
+      cursor = page.nextCursor;
+      seen.add(cursor);
+    } while (true);
+    return pods;
   }
 
   async tagPod(podId: string, tags: Record<string, string>): Promise<void> {
-    await this.requestJson('PATCH', `/pods/${encodeURIComponent(podId)}`, { tags });
+    // v2 tags are managed by separate tag resources, not PATCH /pods/{id}.
+    // Deterministic session names provide reconciliation until tag IDs are configured.
+    void podId;
+    void tags;
   }
 
   async terminatePod(podId: string): Promise<TerminatePodResult> {
     const res = await this.requestJson(
-      'POST',
-      `/pods/${encodeURIComponent(podId)}/action`,
-      { action: 'terminate' },
+      'DELETE',
+      `/pods/${encodeURIComponent(podId)}`,
     );
     if (res.status === 404) {
       return { terminated: true, alreadyGone: true };
@@ -647,6 +698,9 @@ export class StubRunPodClient implements RunPodClient {
       cloudType: 'SECURE',
       createdAt: this.now().toISOString(),
       tags: { ...(req.tags ?? {}) },
+      ...(req.image !== undefined ? {image:req.image, disk:req.disk, gpuCount:req.gpuCount ?? 1,
+        datacenterId:req.datacenterId, costPerHr:2.69, ports:[], safeCommandAndNetwork:true,
+        networkMounts:[{volumeId:req.networkVolumeId,path:req.volumeMountPath ?? '/workspace'}]} : {}),
     };
     this.pods.set(id, {
       pod,

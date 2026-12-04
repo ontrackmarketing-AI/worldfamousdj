@@ -780,9 +780,14 @@ export function createScorePostsHandler(deps: ScorePostsDeps): JobHandler {
                 SELECT dl.id
                   FROM decision_log dl
                  WHERE dl.decision_type = 'plan'
-                   AND (dl.generation_id = p.generation_id
-                        OR (g.planning_session_id IS NOT NULL AND dl.planning_session_id = g.planning_session_id))
-                 ORDER BY dl.created_at DESC
+                   AND (dl.generation_id = p.generation_id OR (
+                     dl.generation_id IS NULL AND g.planning_session_id IS NOT NULL
+                     AND dl.planning_session_id = g.planning_session_id
+                     AND (SELECT count(*) FROM generations gx WHERE gx.planning_session_id = g.planning_session_id) = 1
+                     AND (SELECT count(*) FROM decision_log dx WHERE dx.decision_type = 'plan'
+                          AND dx.generation_id IS NULL AND dx.planning_session_id = g.planning_session_id) = 1
+                   ))
+                 ORDER BY (dl.generation_id = p.generation_id) DESC NULLS LAST, dl.created_at DESC, dl.id DESC
                  LIMIT 1
               ) AS plan_decision_log_id
          FROM posts p
@@ -1160,14 +1165,23 @@ export function createScorePostsHandler(deps: ScorePostsDeps): JobHandler {
       }
     }
 
-    // Chain nightly_rollup with date-scoped idempotency key
+    // Preserve the scheduler occurrence across delayed retries; manual chains retain
+    // the historical execution-date key when no scheduled instant was supplied.
     let chainedRollupJobId: string | null = null;
     if (chainRollup) {
       const dateTag = now.toISOString().slice(0, 10);
+      const rawScheduledFor = payload.scheduled_for;
+      let scheduledFor: string | null = null;
+      if (rawScheduledFor !== undefined && rawScheduledFor !== null) {
+        if (typeof rawScheduledFor !== 'string' || !/(?:Z|[+-]\d{2}:\d{2})$/i.test(rawScheduledFor) || !Number.isFinite(Date.parse(rawScheduledFor))) {
+          throw new Error('score_posts scheduled_for must be a valid timestamp');
+        }
+        scheduledFor = new Date(rawScheduledFor).toISOString();
+      }
       const enqueued = await enqueueJob(deps.pool, {
         jobType: 'nightly_rollup',
-        payload: { triggered_by_job_id: ctx.job.id, date: dateTag },
-        idempotencyKey: `nightly_rollup:${dateTag}`,
+        payload: { triggered_by_job_id: ctx.job.id, date: dateTag, ...(scheduledFor ? { scheduled_for: scheduledFor } : {}) },
+        idempotencyKey: `nightly_rollup:${scheduledFor ?? dateTag}`,
         parentJobId: ctx.job.id,
         actorType: 'system',
         actorId: 'wfdj-worker',

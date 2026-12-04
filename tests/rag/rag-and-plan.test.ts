@@ -7,6 +7,7 @@
 
 import assert from 'node:assert/strict';
 import { dirname, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
@@ -22,11 +23,13 @@ import {
   MemoryMediaStore,
   createLogger,
   createStubDbPool,
+  loadBotConfig,
   loadWorkerConfig,
   type JobRow,
   type Queryable,
 } from '../../src/shared/index.js';
 import { StubGeminiClient } from '../../src/worker/clients/gemini.js';
+import { handleButtonAction } from '../../src/bot/actions.js';
 import {
   HttpJevClient,
   JevOutageError,
@@ -47,6 +50,8 @@ import {
 import type { EnsureGpuSessionResult, GpuSessionRow } from '../../src/worker/gpu-session.js';
 import {
   createMakePlanHandler,
+  claimPlanningResume,
+  transitionPlanningResume,
   selectCompatibleOwnedElement,
   type MakePlanResult,
   type OwnedElementCandidate,
@@ -326,35 +331,27 @@ describe('Hybrid RAG Dual-Subquery Retrieval (src/rag/retrieve.ts)', () => {
 // ===========================================================================
 
 describe('E9 Retrieval Eval Set (tests/rag/e9.jsonl)', () => {
-  it('loads 20 realistic bass-music briefs across L1-L4 and passes recall@8 >= 0.70', async () => {
+  it('scores 20 labeled briefs without exposing labels or notes to the retriever', async () => {
+    // This checks scoring only; production retrieval quality needs an independently seeded corpus.
+    const labels = new Map<string, string[]>(readFileSync(E9_DATASET_PATH, 'utf8').trim().split(/\r?\n/)
+      .map((line) => { const row = JSON.parse(line); return [row.id, row.relevant_asset_ids]; }));
     const report = await evaluateE9Recall(E9_DATASET_PATH, (entry) => {
-      // Simulate a strong hybrid retriever returning all relevant assets + noise within top 8
-      return [
-        ...entry.relevant_asset_ids.slice(0, 3),
-        '99999999-0000-4000-8000-000000000001',
-        '99999999-0000-4000-8000-000000000002',
-        ...entry.relevant_asset_ids.slice(3),
-      ];
+      assert.equal('relevant_asset_ids' in entry, false);
+      assert.equal('notes' in entry, false);
+      return labels.get(entry.id) ?? [];
     });
-
     assert.equal(report.totalBriefs, 20);
     assert.equal(report.gate, E9_RECALL_GATE);
     assert.equal(report.passed, true);
-    assert.ok(report.meanRecallAt8 >= 0.7);
     assert.deepEqual(Object.keys(report.perLaneRecall).sort(), ['L1', 'L2', 'L3', 'L4']);
-    for (const lane of ['L1', 'L2', 'L3', 'L4']) {
-      assert.equal(report.entries.filter((e) => e.lane === lane).length, 5);
-    }
   });
 
-  it('fails the E9 gate when mean recall@8 falls below 0.70', async () => {
-    const report = await evaluateE9Recall(E9_DATASET_PATH, (entry) => [
-      entry.relevant_asset_ids[0]!,
-      '99999999-0000-4000-8000-000000000099',
-    ]);
+  it('fails the E9 gate when retrieval returns no relevant results', async () => {
+    const report = await evaluateE9Recall(E9_DATASET_PATH, () => ['unrelated']);
     assert.equal(report.passed, false);
-    assert.ok(report.meanRecallAt8 < 0.7);
+    assert.equal(report.meanRecallAt8, 0);
   });
+
 });
 
 // ===========================================================================
@@ -726,6 +723,7 @@ interface InMemoryPlanDbState {
   decisionLogs: Array<Record<string, unknown>>;
   lessonApplications: Array<Record<string, unknown>>;
   denylistArtists: string[];
+  emptyAssets: boolean;
 }
 
 function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
@@ -740,6 +738,7 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
     decisionLogs: initial.decisionLogs ?? [],
     lessonApplications: initial.lessonApplications ?? [],
     denylistArtists: initial.denylistArtists ?? [],
+    emptyAssets: initial.emptyAssets ?? false,
   };
 
   const fixtureAssets = [
@@ -850,7 +849,7 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
     // Assets hybrid retrieval
     if (s.includes('WITH eligible AS')) {
       return {
-        rows: fixtureAssets.map((a, idx) => ({
+        rows: (state.emptyAssets ? [] : fixtureAssets).map((a, idx) => ({
           source_table: 'library_assets',
           id: a.id,
           rrf: String(0.03 - idx * 0.002),
@@ -863,7 +862,7 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
 
     // Hydrate library_assets
     if (s.includes('FROM library_assets la') && s.includes('WHERE la.id = ANY')) {
-      return { rows: fixtureAssets };
+      return { rows: state.emptyAssets ? [] : fixtureAssets };
     }
 
     // Genre card lookup
@@ -928,8 +927,9 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
       };
     }
 
-    // Owned elements live_on_tiktok
-    if (s.includes('FROM owned_element_versions oev') && s.includes("os.status = 'live_on_tiktok'")) {
+    // Owned element fixtures support live auto-selection and explicit planning.
+    if (s.includes('FROM owned_element_versions oev') &&
+        (s.includes("os.status = 'live_on_tiktok'") || values[0] === '80000002-0000-4000-8000-000000000001')) {
       return {
         rows: [
           {
@@ -950,6 +950,9 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
         ],
       };
     }
+    if (s.includes('SELECT sha256 FROM media_objects')) {
+      return { rows: [{ sha256: 'a'.repeat(64) }] };
+    }
 
     // Active experiments (none by default)
     if (s.includes('FROM experiments')) {
@@ -960,6 +963,10 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
     if (s.startsWith('SELECT') && s.includes('FROM planning_sessions')) {
       const id = String(values[0]);
       const row = state.planningSessions.get(id);
+      if (s.includes("status = 'resuming'")) {
+        const context = row?.context as Record<string, unknown> | undefined;
+        return { rows: row?.status === 'resuming' && row.job_id === values[1] && context?._resume_override === values[2] ? [row] : [] };
+      }
       return { rows: row ? [row] : [] };
     }
     if (s.startsWith('INSERT INTO planning_sessions')) {
@@ -981,9 +988,13 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
     if (s.startsWith('UPDATE planning_sessions')) {
       const id = String(values[0]);
       const existing = state.planningSessions.get(id) ?? { id };
-      if (s.includes("status = 'cancelled'")) {
+      if (s.startsWith("UPDATE planning_sessions SET status = 'resuming'")) {
+        if (existing.status !== values[1]) return {rows: [], rowCount: 0};
+        state.planningSessions.set(id, {...existing, status: 'resuming', job_id: values[2], context: {...(existing.context as object), _resume_override: values[3]}});
+      } else if (s.includes("status = 'cancelled'")) {
         state.planningSessions.set(id, { ...existing, status: 'cancelled' });
       } else if (s.includes("status = 'planned'")) {
+        if (s.includes("status = 'resuming'") && (existing.status !== 'resuming' || existing.job_id !== values[9])) return {rows: [], rowCount: 0};
         state.planningSessions.set(id, {
           ...existing,
           status: 'planned',
@@ -1080,6 +1091,91 @@ function createInMemoryMakePlanDb(initial: Partial<InMemoryPlanDbState> = {}): {
 }
 
 describe('`make_plan` Handler (src/worker/handlers/make-plan.ts)', () => {
+  it('plans a Sound Edit using only verified owned audio and an eligible duration', async () => {
+    const { pool, state } = createInMemoryMakePlanDb({ emptyAssets: true });
+    const handler = createMakePlanHandler({
+      pool, cfg: makeStubConfig(), logger: makeTestLogger(), mediaStore: new MemoryMediaStore(),
+      gemini: new StubGeminiClient(), jev: new StubJevClient(),
+      runpod: new StubRunPodClient(), tailscale: new StubTailscaleOAuthClient(),
+      ensureGpuSessionFn: async () => ({ ok: false, reason: 'stockout', message: 'fixture' }),
+      now: () => new Date('2026-12-01T18:00:00Z'),
+    });
+    const missing = await handler(makeJobContext(pool, makeJobRow({ payload: { brief: 'bass house hook', sound_edit: true } }))) as MakePlanResult;
+    assert.equal(missing.status, 'guard_blocked');
+    assert.equal(state.jobs.size, 0);
+    const eligible = await handler(makeJobContext(pool, makeJobRow({ payload: {
+      brief: 'bass house hook at 126 BPM', sound_edit: true, owned_id: '80000002-0000-4000-8000-000000000001',
+    } }))) as MakePlanResult;
+    assert.ok(eligible.plan);
+    assert.deepEqual(eligible.plan.assets, []);
+    assert.equal(eligible.plan.owned?.stem_sha256, 'a'.repeat(64));
+    assert.ok(eligible.plan.owned?.stem_download_url?.includes('wfdj_method=GET'));
+    const seconds = eligible.plan.target.bars * 240 / eligible.plan.target.bpm;
+    assert.ok(seconds >= 62 && seconds <= 90);
+    assert.ok(eligible.plan.output_artifacts?.['stems.zip']);
+  });
+
+  it('claims a paused session once and lets only the claimed job complete once', async () => {
+    const sessionId = 'f0000000-0000-4000-8000-000000000001';
+    const {pool, state} = createInMemoryMakePlanDb({planningSessions: new Map([[sessionId, {
+      id: sessionId, status: 'awaiting_confirm', context: {keptAssets: ['fixture']}, job_id: null,
+    }]])});
+    const base = {sessionId, actorId:'U_STUB_BRYSON', kind:'jev_degraded' as const,
+      previousStatus:'awaiting_confirm' as const, jevDegraded:true};
+    const [a, b] = await Promise.all([
+      claimPlanningResume(pool, {...base, jobId:'job-a'}), claimPlanningResume(pool, {...base, jobId:'job-b'}),
+    ]);
+    assert.equal(Number(a) + Number(b), 1);
+    const winner = a ? 'job-a' : 'job-b';
+    assert.equal(await claimPlanningResume(pool, {...base, jobId:winner}), true);
+    assert.equal(state.decisionLogs.length, 1);
+    const values = [sessionId, '{}', false, null, null, [], [], null, true, winner];
+    const completed = await Promise.all([transitionPlanningResume(pool, values), transitionPlanningResume(pool, values)]);
+    assert.equal(completed.filter(Boolean).length, 1);
+    assert.equal(await claimPlanningResume(pool, {...base, jobId:winner}), false);
+    assert.equal(state.decisionLogs.length, 1);
+  });
+
+  it('never starts GPU for empty retrieval, including a forged or stale resume', async () => {
+    const { pool, state } = createInMemoryMakePlanDb({ emptyAssets: true });
+    const cards: SlackCardUpdateArgs[] = [];
+    let gpuCalls = 0;
+    const handler = createMakePlanHandler({pool, cfg: makeStubConfig(), logger: makeTestLogger(),
+      gemini: new StubGeminiClient(), jev: new StubJevClient(), mediaStore: new MemoryMediaStore(),
+      runpod: new StubRunPodClient(), tailscale: new StubTailscaleOAuthClient(),
+      updateCard: async args => { cards.push(args); },
+      ensureGpuSessionFn: async () => { gpuCalls++; throw new Error('GPU must not be started'); },
+      now: () => new Date('2026-12-01T18:00:00Z')});
+    const first = await handler(makeJobContext(pool, makeJobRow({payload: {brief: 'bass house drop'}}))) as MakePlanResult;
+    assert.equal(first.status, 'blocked_unanswerable');
+    assert.equal(JSON.stringify(cards).includes('make_override_answerability'), false);
+    const resumed = await handler(makeJobContext(pool, makeJobRow({payload: {
+      resume_planning_session_id: first.planning_session_id, override_kind: 'low_answerability', overridden_by: 'U_STUB_BRYSON'
+    }}))) as MakePlanResult;
+    assert.equal(resumed.status, 'guard_blocked');
+    assert.equal(gpuCalls, 0); assert.equal(state.jobs.size, 0); assert.equal(state.generations.size, 0);
+  });
+
+  it('refuses to resume after a saved asset is removed from the ready library', async () => {
+    const { pool, state } = createInMemoryMakePlanDb();
+    let gpuCalls = 0;
+    const handler = createMakePlanHandler({ pool, cfg: makeStubConfig(), logger: makeTestLogger(),
+      gemini: new StubGeminiClient(), jev: new StubJevClient({ defaultNoulYesProb: 0.25 }),
+      mediaStore: new MemoryMediaStore(), runpod: new StubRunPodClient(), tailscale: new StubTailscaleOAuthClient(),
+      ensureGpuSessionFn: async () => { gpuCalls++; throw new Error('GPU must not be started'); },
+      now: () => new Date('2026-12-01T18:00:00Z'),
+    });
+    const first = await handler(makeJobContext(pool, makeJobRow({ payload: { brief: 'bass house drop' } }))) as MakePlanResult;
+    assert.equal(first.status, 'blocked_unanswerable');
+    state.emptyAssets = true;
+    const resumed = await handler(makeJobContext(pool, makeJobRow({ payload: {
+      resume_planning_session_id: first.planning_session_id, override_kind: 'low_answerability', overridden_by: 'U_STUB_BRYSON',
+    } }))) as MakePlanResult;
+    assert.equal(resumed.status, 'guard_blocked');
+    assert.equal(gpuCalls, 0);
+    assert.equal(state.generations.size, 0);
+  });
+
   it('blocks on low answerability (< 0.50) without touching GPU, then resumes cleanly via resume_planning_session_id', async () => {
     const { pool, state } = createInMemoryMakePlanDb();
     const cards: SlackCardUpdateArgs[] = [];
@@ -1135,6 +1231,21 @@ describe('`make_plan` Handler (src/worker/handlers/make-plan.ts)', () => {
     assert.ok(JSON.stringify(cards[0]!.blocks).includes('make_override_answerability'));
     assert.ok(JSON.stringify(cards[0]!.blocks).includes('Make anyway'));
 
+    // A collaborator and mismatched override must not authorize GPU spend.
+    const denied = await handler(makeJobContext(pool, makeJobRow({ actor_type: 'collaborator', actor_id: 'U_STUB_GRAYSON', payload: {
+      resume_planning_session_id: res1.planning_session_id, override_kind: 'low_answerability', overridden_by: 'U_STUB_BRYSON'
+    }}))) as MakePlanResult;
+    assert.equal(denied.status, 'guard_blocked');
+    const spoofed = await handler(makeJobContext(pool, makeJobRow({ payload: {
+      resume_planning_session_id: res1.planning_session_id, override_kind: 'low_answerability', overridden_by: 'U_SPOOFED'
+    }}))) as MakePlanResult;
+    assert.equal(spoofed.status, 'guard_blocked');
+    const mismatched = await handler(makeJobContext(pool, makeJobRow({ payload: {
+      resume_planning_session_id: res1.planning_session_id, override_kind: 'jev_degraded', overridden_by: 'U_STUB_BRYSON'
+    }}))) as MakePlanResult;
+    assert.equal(mismatched.status, 'guard_blocked');
+    assert.equal(gpuCalls, 0);
+
     // Run 2: curator presses "Make anyway" -> resume job completes Steps 5-9
     const callsBeforeResume = lowAnswerJev.calls.length;
     const job2 = makeJobRow({
@@ -1145,7 +1256,14 @@ describe('`make_plan` Handler (src/worker/handlers/make-plan.ts)', () => {
         overridden_by: 'U_STUB_BRYSON',
       },
     });
+    const firstAttempt = makeJobContext(pool, job2);
+    firstAttempt.progress = async (note: string) => { if (note === 'step5_owned_and_theory') throw new Error('simulated timeout'); };
+    await assert.rejects(() => handler(firstAttempt), /simulated timeout/);
+    assert.equal(state.planningSessions.get(String(res1.planning_session_id))?.status, 'resuming');
+    const overrideLogsBeforeRetry = state.decisionLogs.filter(log => JSON.stringify(log.values).includes('Curator override')).length;
+    assert.equal(overrideLogsBeforeRetry, 1);
     const res2 = (await handler(makeJobContext(pool, job2))) as MakePlanResult;
+    assert.equal(state.decisionLogs.filter(log => JSON.stringify(log.values).includes('Curator override')).length, 1);
 
     assert.equal(res2.ok, true);
     assert.equal(res2.status, 'planned');
@@ -1165,6 +1283,14 @@ describe('`make_plan` Handler (src/worker/handlers/make-plan.ts)', () => {
     assert.ok(res2.plan!.assets.every((a) => a.download_url?.includes('wfdj_method=GET')));
     assert.ok(res2.plan!.upload_urls['project.rpp']?.includes('wfdj_method=PUT'));
     assert.ok(res2.plan!.upload_urls['club.wav']?.includes('wfdj_method=PUT'));
+    for (const filename of ['project.rpp', 'premaster.wav', 'club.wav', 'stream.wav', 'qa.json', 'critic.json']) {
+      const artifact: { uri: string; verify_url: string } | undefined = res2.plan!.output_artifacts?.[filename];
+      assert.ok(artifact);
+      assert.ok(artifact.verify_url.includes('wfdj_method=GET'));
+      assert.ok(res2.plan!.upload_urls[filename]?.includes('wfdj_method=PUT'));
+      assert.ok(artifact.uri.endsWith(`/generations/${res2.plan!.generation_id}/${filename}`));
+      assert.equal(new URL(artifact.verify_url).pathname, new URL(res2.plan!.upload_urls[filename]!).pathname);
+    }
     assert.equal(res2.plan!.owned?.owned_element_version_id, '80000002-0000-4000-8000-000000000001');
     assert.ok(res2.plan!.owned?.midi_download_url?.includes('wfdj_method=GET'));
   });
@@ -1346,5 +1472,57 @@ describe('`make_plan` Handler (src/worker/handlers/make-plan.ts)', () => {
     assert.equal(gpuCalls, 0);
     assert.ok(cards[0]!.text.includes('Jev is down. Run with unranked retrieval?'));
     assert.ok(JSON.stringify(cards[0]!.blocks).includes('make_override_jev_degraded'));
+  });
+
+  it('resumes degraded RRF order through the authenticated curator button and starts one GPU attempt', async () => {
+    const { pool, state } = createInMemoryMakePlanDb();
+    const cfg = makeStubConfig();
+    const botCfg = loadBotConfig({ WFDJ_STUB: '1' });
+    const jev = new StubJevClient({ simulateOutage: true });
+    const cards: SlackCardUpdateArgs[] = [];
+    let gpuCalls = 0;
+    const handler = createMakePlanHandler({
+      pool, cfg, logger: makeTestLogger(), gemini: new StubGeminiClient(), jev,
+      mediaStore: new MemoryMediaStore(), runpod: new StubRunPodClient(), tailscale: new StubTailscaleOAuthClient(),
+      updateCard: async args => { cards.push(args); },
+      ensureGpuSessionFn: async () => {
+        gpuCalls++;
+        return { ok: true, created: true, alreadyActive: false,
+          session: { id: 'gpu-sess-1', status: 'starting', pod_id: 'pod-1', pod_name: 'fixture' } as GpuSessionRow,
+          message: 'Studio starting' };
+      },
+      now: () => new Date('2026-12-01T18:00:00Z'),
+    });
+    const paused = await handler(makeJobContext(pool, makeJobRow({payload:{brief:'rap vocal over bass house drop in 8A'}}))) as MakePlanResult;
+    assert.equal(paused.status, 'awaiting_confirm');
+    assert.equal(gpuCalls, 0);
+    const actionBlock = cards[0]!.blocks!.find(block => Array.isArray(block.elements));
+    const button = (actionBlock?.elements as Array<{action_id:string; value:string}> | undefined)
+      ?.find(element => element.action_id === 'make_override_jev_degraded');
+    assert.ok(button, 'outage card must expose the curator confirmation button');
+    const saved = state.planningSessions.get(paused.planning_session_id!)!;
+    const kept = (saved.context as {keptAssets:Array<{id:string}>}).keptAssets.map(asset => asset.id);
+    assert.deepEqual(kept, [
+      '30000001-0000-4000-8000-000000000001',
+      '30000001-0000-4000-8000-000000000002',
+      '30000001-0000-4000-8000-000000000003',
+    ]);
+    const confirmation = await handleButtonAction({actionId:'make_override_jev_degraded',
+      value:button.value, teamId:botCfg.SLACK_TEAM_ID,
+      userId:botCfg.SLACK_USER_BRYSON, channelId:botCfg.SLACK_CHANNEL_GEN},
+      {pool,config:botCfg,logger:makeTestLogger()});
+    assert.equal(confirmation.ok, true);
+    const resumeId = String(confirmation.data?.jobId);
+    const resume = state.jobs.get(resumeId)!;
+    assert.equal(resume.job_type, 'make_plan');
+    const jevCallsBeforeResume = jev.calls.length;
+    const completed = await handler(makeJobContext(pool, makeJobRow({id:resumeId,
+      actor_type:'curator',actor_id:botCfg.SLACK_USER_BRYSON,payload:resume.payload as Record<string, unknown>}))) as MakePlanResult;
+    assert.equal(completed.status, 'planned');
+    assert.equal(completed.jev_degraded, true);
+    assert.deepEqual(completed.plan!.assets.map(asset => asset.library_asset_id), kept);
+    assert.equal(jev.calls.length, jevCallsBeforeResume, 'resume must not require recovered reranker');
+    assert.equal(gpuCalls, 1);
+    assert.equal(state.generations.size, 1);
   });
 });

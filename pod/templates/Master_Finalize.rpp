@@ -34,8 +34,8 @@
   >
   <APPLYFX_CFG
   >
-  RENDER_FILE "/workspace/studio/renders"
-  RENDER_PATTERN "master_out"
+  RENDER_FILE "{{WFDJ_OUTPUT_DIR}}"
+  RENDER_PATTERN "{{WFDJ_OUTPUT_NAME}}"
   RENDER_FMT 0 2 44100
   RENDER_1X 0
   RENDER_RANGE 1 0 0 18 1000
@@ -46,9 +46,9 @@
   RENDER_TAILFLAG 0
   RENDER_TAILMS 0
   RENDER_NORMALIZE 1
-  RENDER_NORMALIZE_TARGET -7.5
+  RENDER_NORMALIZE_TARGET {{WFDJ_TARGET_LUFS}}
   RENDER_BRICKWALL 2
-  RENDER_BRICKWALL_TARGET -1.0
+  RENDER_BRICKWALL_TARGET {{WFDJ_TRUE_PEAK_DBTP}}
   TIMELOCKMODE 1
   TEMPOENVLOCKMODE 1
   ITEMMIX 1
@@ -81,7 +81,7 @@
       120 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     >
     WAK 0 0
-    BYPASS 0 0 0
+    BYPASS {{WFDJ_CLIPPER_BYPASS}} 0 0
     <VST "VST3: Airwindows Clipper" Airwindows.vst3 0 "Master_SoftClip_2_4dB" 0
     >
     PRESETNAME "Master_SoftClip_2_4dB"
@@ -112,5 +112,14 @@
     NCHAN 2
     FX 1
     TRACKID {50000001-0001-4000-8000-000000000001}
+    <ITEM
+      POSITION 0
+      LENGTH {{WFDJ_PREMASTER_DURATION}}
+      FADEIN 0 0 0 1 0 0 0
+      FADEOUT 0 0 0 1 0 0 0
+      <SOURCE WAVE
+        FILE "{{WFDJ_PREMASTER_WAV}}"
+      >
+    >
   >
 >

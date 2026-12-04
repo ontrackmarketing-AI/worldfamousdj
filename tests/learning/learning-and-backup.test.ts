@@ -973,7 +973,7 @@ test('monthly_hygiene decays unconfirmed lessons > 30d, applies transitions, and
   );
 
   let orphanDeleteCalled = false;
-  const pool = createStubDbPool((sql) => {
+  const pool = createStubDbPool((sql, values) => {
     if (sql.includes("WHERE status IN ('probation', 'proven')")) {
       return {
         rows: [
@@ -999,6 +999,13 @@ test('monthly_hygiene decays unconfirmed lessons > 30d, applies transitions, and
           },
         ],
       };
+    }
+    if (sql.includes('FOR UPDATE') && sql.includes('FROM lessons')) {
+      const id = String(values?.[0]);
+      return { rows: [{ id, statement: 'Fixture', status: id === 'l-proven' ? 'proven' : 'probation',
+        confidence: id === 'l-proven' ? 0.52 : 0.55, scope_genre_id: null,
+        last_confirmed_at: id === 'l-proven' ? '2026-10-01T00:00:00Z' : '2026-11-25T00:00:00Z',
+        approved_at: '2026-08-01T00:00:00Z', created_at: '2026-08-01T00:00:00Z', last_decay_period: null }] };
     }
     if (sql.includes('DELETE FROM embedding_registry')) {
       orphanDeleteCalled = true;
