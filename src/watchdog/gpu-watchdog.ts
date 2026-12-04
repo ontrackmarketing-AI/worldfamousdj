@@ -207,6 +207,16 @@ export class GpuWatchdog {
     const provisionTimeoutMs = this.cfg.RUNPOD_PROVISION_TIMEOUT_SEC * 1000;
     const healthTimeoutMs = this.cfg.RUNPOD_HEALTH_TIMEOUT_SEC * 1000;
 
+    const capMs = toMs(session.hard_cap_at);
+    if (session.trial_target_job_id) {
+      const stopReason = session.stop_requested_at ? 'manual'
+        : capMs !== null && nowMs >= capMs - 5 * 60_000 ? 'hard_cap' : null;
+      if (stopReason) {
+        const changed = await this.transitionToStopping(session.id, stopReason, nowUtc.toISOString());
+        return {action:changed ? 'stopping_started' : 'waiting_starting', sessionId:session.id, stopReason};
+      }
+    }
+
     // 1. pod_id IS NULL -> check provision timeout (420 s)
     if (!session.pod_id) {
       if (nowMs - startedAtMs > provisionTimeoutMs) {
@@ -243,11 +253,6 @@ export class GpuWatchdog {
       return { action: 'waiting_starting', sessionId: session.id };
     }
 
-    const capMs = toMs(session.hard_cap_at);
-    if (session.trial_target_job_id && capMs !== null && nowMs >= capMs - 5 * 60_000) {
-      await this.transitionToStopping(session.id, 'hard_cap', nowUtc.toISOString());
-      return {action:'stopping_started', sessionId:session.id, stopReason:'hard_cap'};
-    }
     // A dedicated deconstruction trial deliberately has no vLLM readiness.
     // Its fresh worker heartbeat, scoped to this session, is its readiness signal.
     const heartbeatMs = toMs(session.pod_heartbeat_at);
@@ -255,15 +260,17 @@ export class GpuWatchdog {
       && heartbeatMs >= startedAtMs && heartbeatMs <= nowMs + 5_000
       && nowMs - heartbeatMs <= this.podHeartbeatTimeoutMs);
     if (trialReady || (!session.trial_target_job_id && session.vllm_ready_at && session.reaper_ready_at)) {
-      await this.pool.query(
+      const updated = await this.pool.query(
         `UPDATE gpu_sessions
             SET status = 'on',
                 last_activity_at = GREATEST(last_activity_at, $2::timestamptz),
                 updated_at = $2
           WHERE id = $1
-            AND status = 'starting'`,
+            AND status = 'starting'
+            AND (trial_target_job_id IS NULL OR stop_requested_at IS NULL)`,
         [session.id, nowUtc.toISOString()],
       );
+      if (!updated.rowCount) return {action:'waiting_starting', sessionId:session.id};
       this.logger.info('gpu_session_became_on', {
         sessionId: session.id,
         podId: session.pod_id,
@@ -396,6 +403,12 @@ export class GpuWatchdog {
       return { action: 'stopping_started', sessionId: session.id, stopReason: 'manual' };
     }
 
+    const hardCapMs = toMs(session.hard_cap_at);
+    if (hardCapMs !== null && nowMs >= hardCapMs - (session.trial_target_job_id ? 5 * 60_000 : 0)) {
+      await this.transitionToStopping(session.id, 'hard_cap', nowIso);
+      return { action: 'stopping_started', sessionId: session.id, stopReason: 'hard_cap' };
+    }
+
     // 2. Pod liveness check: EXITED/missing on RunPod OR stale pod_heartbeat_at (>120 s)
     if (session.pod_id) {
       const pod = await this.runpod.getPod(session.pod_id);
@@ -419,13 +432,6 @@ export class GpuWatchdog {
         'error',
         `pod_heartbeat_at stale > ${Math.round(this.podHeartbeatTimeoutMs / 1000)} s`,
       );
-    }
-
-    // 3. Hard cap (4 h from start)
-    const hardCapMs = toMs(session.hard_cap_at);
-    if (hardCapMs !== null && nowMs >= hardCapMs - (session.trial_target_job_id ? 5 * 60_000 : 0)) {
-      await this.transitionToStopping(session.id, 'hard_cap', nowIso);
-      return { action: 'stopping_started', sessionId: session.id, stopReason: 'hard_cap' };
     }
 
     // 4. Layer 3 Live Dollar Caps + 80% budget warning
@@ -608,6 +614,26 @@ export class GpuWatchdog {
     session: GpuSessionRow,
     nowUtc: Date,
   ): Promise<ReconcileSessionResult> {
+    if (session.trial_target_job_id && !session.pod_id) {
+      try {
+        const matches = (await this.runpod.listPods())
+          .filter(pod => pod.name === session.pod_name && pod.id && !isPodGone(pod));
+        const [first, ...duplicates] = matches;
+        if (first && (await Promise.all(duplicates.map(pod => this.terminateAndVerify(pod.id)))).every(Boolean)) {
+          const adopted = await this.pool.query<GpuSessionRow>(
+            `UPDATE gpu_sessions SET pod_id=$2, pod_created_at=COALESCE(pod_created_at,$3), updated_at=now()
+               WHERE id=$1 AND status='stopping' AND pod_id IS NULL RETURNING *`,
+            [session.id, first.id, first.createdAt ?? session.started_at],
+          );
+          if (adopted.rows[0]) return this.handleStopping(adopted.rows[0], nowUtc);
+        }
+      } catch (err) {
+        this.logger.error('gpu_trial_stop_discovery_error', {sessionId:session.id, err});
+      }
+      // An empty list cannot distinguish no allocation from a delayed create.
+      await this.emitStopUnverifiedCritical(session.id, session.pod_name ?? 'unknown', nowUtc);
+      return {action:'stop_unverified', sessionId:session.id, stopReason:session.stop_reason ?? undefined};
+    }
     if (!session.pod_id) {
       const nowIso = nowUtc.toISOString();
       await this.pool.query(
@@ -717,16 +743,17 @@ export class GpuWatchdog {
     sessionId: string,
     reason: GpuStopReason,
     nowIso: string,
-  ): Promise<void> {
-    await this.pool.query(
+  ): Promise<boolean> {
+    const result = await this.pool.query(
       `UPDATE gpu_sessions
           SET status = 'stopping',
               stop_reason = COALESCE(stop_reason, $2),
               updated_at = $3
         WHERE id = $1
-          AND status IN ('on', 'draining')`,
+          AND (status IN ('on', 'draining') OR (status='starting' AND trial_target_job_id IS NOT NULL))`,
       [sessionId, reason, nowIso],
     );
+    return Boolean(result.rowCount);
   }
 
   private async requeueSessionPodJobs(sessionId: string, failReason: string): Promise<void> {

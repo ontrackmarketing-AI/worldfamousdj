@@ -54,12 +54,15 @@ test('trial provisioning binds one target and applies watchdog and pod-guard cap
     assert.equal(reusedApproval.ok, false);
     assert.equal(runpod.getCreateCalls().length, 1);
     const capTime = new Date(new Date(result.session.hard_cap_at!).getTime() - 5 * 60_000);
-    await pool.query("UPDATE gpu_sessions SET status='on',pod_heartbeat_at=$2 WHERE id=$1", [sessionId, capTime]);
+    await pool.query("UPDATE gpu_sessions SET status='starting',pod_heartbeat_at=$2 WHERE id=$1", [sessionId, capTime]);
     const watchdog = new GpuWatchdog({pool, runpod, cfg:loadWatchdogConfig({WFDJ_STUB:'1'}),
       logger:deps.logger, now:() => capTime, sleep:async () => undefined});
     const stop = await watchdog.reconcileActiveSession(capTime);
     assert.equal(stop.action, 'stopping_started');
     assert.equal(stop.stopReason, 'hard_cap');
+    assert.equal((await pool.query('SELECT status FROM gpu_sessions WHERE id=$1',[sessionId])).rows[0].status,'stopping');
+    assert.equal((await watchdog.reconcileActiveSession(capTime)).action,'stopped_verified');
+    assert.equal(await runpod.getPod(result.session.pod_id!),null);
   } finally {
     await pool.query("UPDATE gpu_sessions SET status='off', pod_id=NULL WHERE id=$1 AND NOT trial_release_safe", [sessionId]);
     if (song) await pool.query('UPDATE songs SET deleted_at=now() WHERE id=$1',[song]);
@@ -122,8 +125,47 @@ test('only a definite stockout releases a trial reservation; ambiguous create re
     const retry = await ensureGpuSession({...base, runpod:ambiguous}, actor, 'music_start', uncertainTrial);
     assert.equal(retry.ok, false);
     assert.equal(ambiguous.getCreateCalls().length, 1);
+    const now = new Date();
+    await pool.query('UPDATE gpu_sessions SET stop_requested_at=$2 WHERE id=$1', [ids[2], now]);
+    const watchdog = new GpuWatchdog({pool, runpod:ambiguous, cfg:loadWatchdogConfig({WFDJ_STUB:'1'}),
+      logger, now:() => now, sleep:async () => undefined});
+    assert.equal((await watchdog.reconcileActiveSession(now)).action, 'stopping_started');
+    assert.equal((await watchdog.reconcileActiveSession(now)).action, 'stop_unverified');
+    const stillHeld = (await pool.query('SELECT status,stop_verified_at FROM gpu_sessions WHERE id=$1',[ids[2]])).rows[0];
+    assert.deepEqual(stillHeld,{status:'stopping',stop_verified_at:null});
+
+    const lateProvider = new StubRunPodClient();
+    const latePod = await lateProvider.createPod(ambiguous.getCreateCalls()[0]!);
+    const lateWatchdog = new GpuWatchdog({pool,runpod:lateProvider,cfg:loadWatchdogConfig({WFDJ_STUB:'1'}),
+      logger,now:() => now,sleep:async () => undefined});
+    assert.equal((await lateWatchdog.reconcileActiveSession(now)).action,'stopped_verified');
+    assert.equal(await lateProvider.getPod(latePod.id),null);
   } finally {
     await pool.query("UPDATE gpu_sessions SET status='off',pod_id=NULL WHERE id=ANY($1::uuid[]) AND NOT trial_release_safe", [ids]);
+    if (song) await pool.query('UPDATE songs SET deleted_at=now() WHERE id=$1',[song]);
+    await pool.end();
+  }
+});
+
+test('manual stop during provider lookup prevents dedicated allocation', {skip: !url}, async () => {
+  const pool = new pg.Pool({connectionString:url});
+  const sessionId = randomUUID();
+  let song: string | undefined;
+  try {
+    const f = await fixture(pool); song = f.song;
+    const runpod = new StubRunPodClient();
+    runpod.listPods = async () => {
+      await pool.query('UPDATE gpu_sessions SET stop_requested_at=now() WHERE id=$1',[sessionId]);
+      return [];
+    };
+    const result = await ensureGpuSession({pool,runpod,tailscale:new StubTailscaleOAuthClient(),
+      cfg:loadWorkerConfig({WFDJ_STUB:'1'}), logger:createLogger('trial-fixture',{level:'error',stream:() => undefined}),
+      now:() => new Date(), generateSessionId:() => sessionId},
+    {actorType:'curator',actorId:'U_TEST'}, 'music_start', f.binding(await f.job()));
+    assert.equal(result.ok,false);
+    assert.equal(runpod.getCreateCalls().length,0);
+  } finally {
+    await pool.query("UPDATE gpu_sessions SET status='off' WHERE id=$1 AND NOT trial_release_safe",[sessionId]);
     if (song) await pool.query('UPDATE songs SET deleted_at=now() WHERE id=$1',[song]);
     await pool.end();
   }

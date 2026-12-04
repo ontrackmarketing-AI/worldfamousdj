@@ -616,7 +616,7 @@ export async function ensureGpuSession(
   };
   if (trial) {
     podEnv.WFDJ_TRIAL_JOB_ID = trial.targetJobId;
-    podEnv.POD_GUARD_MAX_UPTIME_MIN = String(Math.min(25, hardCapMinutes));
+    podEnv.POD_GUARD_MAX_UPTIME_MIN = String(hardCapMinutes - 5);
   }
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
@@ -642,7 +642,8 @@ export async function ensureGpuSession(
     if (trial) {
       const stillEligible = await pool.query<{ ok: boolean }>(
         `SELECT EXISTS (SELECT 1 FROM gpu_sessions s JOIN jobs j ON j.id=s.trial_target_job_id
-          WHERE s.id=$1 AND s.status='starting' AND s.trial_target_job_id=$2
+          WHERE s.id=$1 AND s.status='starting' AND s.stop_requested_at IS NULL AND s.trial_target_job_id=$2
+            AND s.hard_cap_at>now() + interval '5 minutes'
             AND j.job_type='deconstruct_track' AND j.run_on='runpod' AND j.status='pending'
             AND j.attempts=0 AND j.run_after<=now() AND public.trial_job_authorized(s.id,j.id)) AS ok`, [sessionId, trial.targetJobId]);
       if (!stillEligible.rows[0]?.ok) {
@@ -697,6 +698,17 @@ export async function ensureGpuSession(
 
     // 4c. Create pod if not adopted
     if (!pod) {
+      if (trial) {
+        const allocation = await pool.query(`SELECT id FROM gpu_sessions
+          WHERE id=$1 AND status='starting' AND stop_requested_at IS NULL
+            AND hard_cap_at>now() + interval '5 minutes'`, [sessionId]);
+        if (!allocation.rowCount) {
+          await pool.query(`UPDATE gpu_sessions SET status='failed', stopped_at=now(), updated_at=now()
+            WHERE id=$1 AND status IN ('starting','stopping') AND pod_id IS NULL`, [sessionId]);
+          await releaseDefiniteNoCreate();
+          return {ok:false, reason:'session_aborted', sessionId, message:'Trial stopped before provider allocation.'};
+        }
+      }
       try {
         pod = await runpod.createPod({
           name: podName,
@@ -781,18 +793,23 @@ export async function ensureGpuSession(
     // once, then terminate and retain the reservation if scope cannot be proven.
     if (trial) {
       const createdPod = pod;
+      const stopCreatedTrial = async (reason: string): Promise<void> => {
+        try {
+          await pool.query(`UPDATE gpu_sessions SET status='stopping', pod_id=$2,
+            pod_created_at=COALESCE(pod_created_at,$3), stop_reason=COALESCE(stop_reason,'error'),
+            fail_reason=$4, updated_at=now()
+            WHERE id=$1 AND status IN ('starting','stopping') AND (pod_id IS NULL OR pod_id=$2)`,
+          [sessionId, createdPod.id, createdPod.createdAt ?? startNow, reason]);
+        } finally {
+          await runpod.terminatePod(createdPod.id).catch(() => undefined);
+        }
+      };
       let observedPod = null;
       try { observedPod = await runpod.getPod(createdPod.id); } catch { /* fail closed below */ }
       if (!trialPodMatches(observedPod, {id:createdPod.id, name:podName, image:trial.imageRef,
         disk:trial.diskGb, gpuType:trialGpuType, datacenterId:cfg.RUNPOD_DATACENTER_ID,
         networkVolumeId:cfg.RUNPOD_NETWORK_VOLUME_ID})) {
-        try {
-          await pool.query(`UPDATE gpu_sessions SET status='stopping', pod_id=$2, pod_created_at=now(),
-            stop_reason='error', fail_reason='Provider response did not prove dedicated trial scope', updated_at=now()
-            WHERE id=$1 AND status='starting'`, [sessionId, createdPod.id]);
-        } finally {
-          await runpod.terminatePod(createdPod.id).catch(() => undefined);
-        }
+        await stopCreatedTrial('Provider response did not prove dedicated trial scope');
         return {ok:false, reason:'session_aborted', sessionId,
           message:'Provider scope could not be verified; termination requires verification.'};
       }
@@ -800,12 +817,13 @@ export async function ensureGpuSession(
       try {
         const update = await pool.query(`UPDATE gpu_sessions SET trial_scope_verified_at=now(), pod_id=$2,
           pod_created_at=COALESCE(pod_created_at,now()), updated_at=now()
-          WHERE id=$1 AND status='starting' AND hard_cap_at>now() + interval '5 minutes'
+          WHERE id=$1 AND status='starting' AND stop_requested_at IS NULL
+            AND hard_cap_at>now() + interval '5 minutes'
             AND public.trial_job_authorized(id,trial_target_job_id) RETURNING id`, [sessionId, createdPod.id]);
         verified = Boolean(update.rowCount);
       } catch { /* no release without a durable record */ }
       if (!verified) {
-        await runpod.terminatePod(createdPod.id).catch(() => undefined);
+        await stopCreatedTrial('Trial authorization expired before release');
         return {ok:false, reason:'session_aborted', sessionId,
           message:'Trial authorization expired before release; termination requires verification.'};
       }
@@ -833,9 +851,10 @@ export async function ensureGpuSession(
               hourly_rate_usd = $5,
               updated_at = now()
         WHERE id = $1
-          AND status = 'starting'
+          AND (status = 'starting' OR ($6::boolean AND status = 'on' AND trial_scope_verified_at IS NOT NULL))
+          AND (NOT $6::boolean OR (stop_requested_at IS NULL AND pod_id=$2))
         RETURNING *`,
-      [sessionId, pod.id, podCreatedAt.toISOString(), actualGpuType, actualRate],
+      [sessionId, pod.id, podCreatedAt.toISOString(), actualGpuType, actualRate, Boolean(trial)],
     );
 
     if ((upd.rowCount ?? 0) === 0 || !upd.rows[0]) {

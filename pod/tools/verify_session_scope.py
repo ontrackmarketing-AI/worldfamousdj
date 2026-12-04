@@ -26,7 +26,8 @@ def main() -> int:
         with psycopg.connect(database_url, connect_timeout=10) as conn, conn.cursor() as cur:
             cur.execute("SET LOCAL statement_timeout = '10s'")
             cur.execute("""SELECT trial_target_job_id::text, status::text,
-                hard_cap_at > now(), trial_scope_verified_at IS NOT NULL, CASE WHEN trial_target_job_id IS NULL THEN true
+                stop_requested_at IS NULL AND hard_cap_at > now() + interval '5 minutes',
+                trial_scope_verified_at IS NOT NULL, CASE WHEN trial_target_job_id IS NULL THEN true
                 ELSE public.trial_job_authorized(id,trial_target_job_id) END
                 FROM gpu_sessions WHERE id=%s::uuid""", (session,))
             row = cur.fetchone()
