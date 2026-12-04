@@ -54,7 +54,8 @@ async function main(): Promise<void> {
     await verify(); // Recheck the database, evidence and remote bytes before provisioning.
     await preflight(); // A long download must not age the evidence out.
     const balance = await runpod.getPrepaidBalance();
-    if (balance < (2.69 + summary.diskHourlyUsd) / 2) throw new Error('Prepaid balance does not cover the approved 30-minute compute and disk estimate.');
+    // Runpod requires an hour of prepaid credit to allocate an on-demand pod.
+    if (balance < 2.69 + summary.diskHourlyUsd) throw new Error('Prepaid balance does not cover the provider minimum for one hour of compute and disk.');
     await preflight(); // Auto-pay observation must still be fresh immediately before allocation.
     const tailscale = new TailscaleOAuthClient({clientId:cfg.TAILSCALE_OAUTH_CLIENT_ID,
       clientSecret:cfg.TAILSCALE_OAUTH_CLIENT_SECRET});

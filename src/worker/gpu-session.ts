@@ -410,6 +410,9 @@ export async function ensureGpuSession(
   if (trial && (cfg.RUNPOD_GPU_TYPE !== trialGpuType || cfg.RUNPOD_HOURLY_RATE_USD !== 2.69)) {
     return { ok:false, reason:'error', message:'Dedicated trial requires the approved full GPU SKU and $2.69 hourly rate.' };
   }
+  if (trial && cfg.RUNPOD_HARD_CAP_MINUTES <= 5) {
+    return { ok:false, reason:'error', message:'Dedicated trial hard cap leaves no time before the five-minute teardown margin.' };
+  }
   if (trial) {
     const target = await pool.query<{ id: string }>(
       `SELECT j.id FROM jobs j JOIN songs s ON s.id::text=j.payload->>'song_id'
