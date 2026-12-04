@@ -317,8 +317,11 @@ COPY pod/wfdj_pod /opt/wfdj/src/wfdj_pod
 COPY pod/versions.lock /opt/studio/versions.lock
 COPY pod/tools /opt/wfdj/tools
 
+# Avoid asking the image filesystem to rewrite modes that already match.
 RUN pip install --no-deps --no-build-isolation /opt/wfdj/src \
-    && chmod -R a+rX,go-w /opt/wfdj
+    && find /opt/wfdj ! -type l \( ! -perm -0444 -o -perm /0022 \
+         -o \( \( -type d -o -perm /0111 \) ! -perm -0111 \) \) \
+         -exec chmod a+rX,go-w {} +
 
 # Read-only assets synced atomically to /workspace/studio at boot (entrypoint step 4)
 COPY pod/templates /opt/studio/templates
