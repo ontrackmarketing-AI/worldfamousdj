@@ -168,7 +168,7 @@ async function main() {
     const primarySlices = slices.rows.filter(row => !row.companion);
     assert.equal(primarySlices.length, Number(job.assets_sliced), 'Audio-ready slices from the tested attempt');
     const sliceIds = new Set(primarySlices.map(row => row.id));
-    const companions = new Set(slices.filter(row => row.companion).map(row => row.id));
+    const companions = new Set(slices.rows.filter(row => row.companion).map(row => row.id));
     for (const slice of primarySlices) {
       assert.equal(companions.has(slice.id), !WITHOUT_COMPANION.has(slice.kind), `${slice.label}: companion slice inventory`);
     }
