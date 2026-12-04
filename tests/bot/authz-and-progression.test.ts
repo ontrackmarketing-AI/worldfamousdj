@@ -164,6 +164,30 @@ describe('§3.3 Slack AuthZ Matrix', () => {
     assert.equal(wrongChannel.reason, 'wrong_channel');
   });
 
+  it('authorizes the master source selector only on the hydration surface', async () => {
+    const songId = 'aaaaaaaa-0000-4000-8000-000000000001';
+    const updates: unknown[][] = [];
+    const pool = createStubDbPool((sql, params = []) => {
+      if (sql.includes('UPDATE songs SET master_source')) updates.push(params);
+      return { rows: [] };
+    });
+    const deps = { pool, config: TEST_CFG, logger: SILENT_LOGGER };
+    const chooseSource = (channelId: string, userId = TEST_CFG.SLACK_USER_BRYSON) =>
+      handleButtonAction({
+        actionId: 'hydration_select_master_source',
+        value: JSON.stringify({ songId, source: 'own_recording' }),
+        teamId: TEST_CFG.SLACK_TEAM_ID,
+        userId,
+        channelId,
+      }, deps);
+
+    assert.equal((await chooseSource(TEST_CFG.SLACK_CHANNEL_INGEST)).ok, true);
+    assert.equal((await chooseSource(TEST_CFG.SLACK_CHANNEL_GRADES, TEST_CFG.SLACK_USER_GRAYSON)).ok, true);
+    assert.equal((await chooseSource(TEST_CFG.SLACK_CHANNEL_GEN)).ok, false);
+    assert.equal((await chooseSource(TEST_CFG.SLACK_CHANNEL_INGEST, 'U_INTRUDER_999')).ok, false);
+    assert.deepEqual(updates, [[songId, 'own_recording'], [songId, 'own_recording']]);
+  });
+
   it('uses the authorized curator identity for the actual resume action', async () => {
     let values: unknown[] = [];
     const pool = createStubDbPool((sql, params = []) => {

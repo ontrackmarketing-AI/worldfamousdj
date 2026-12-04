@@ -134,6 +134,7 @@ function mapActionIdToAuthz(actionId: string): AuthzAction {
       return 'rubric:submit';
     case 'hydration_get_upload_link':
     case 'hydration_uploaded_r2':
+    case 'hydration_select_master_source':
       return 'hydration:upload';
     case 'broll_uploaded':
       return 'music:make';
