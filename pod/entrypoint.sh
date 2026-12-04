@@ -206,7 +206,11 @@ if [[ "${LOCK_HASH}" != "${CURRENT_HASH}" ]]; then
   log "versions.lock hash changed (${CURRENT_HASH:-none} -> ${LOCK_HASH}); syncing read-only assets"
   for asset_dir in templates samples manuals; do
     if [[ -d "/opt/studio/${asset_dir}" ]]; then
-      rsync -a --delete "/opt/studio/${asset_dir}/" "/workspace/studio/${asset_dir}/"
+      preserve_private=()
+      if [[ "${asset_dir}" == "samples" ]]; then
+        preserve_private=(--exclude=/presets/)
+      fi
+      rsync -a --delete "${preserve_private[@]}" "/opt/studio/${asset_dir}/" "/workspace/studio/${asset_dir}/"
     fi
   done
   chown -R root:reaperd /workspace/studio/templates /workspace/studio/samples /workspace/studio/manuals
