@@ -37,6 +37,9 @@ test('trial provisioning binds one target and applies watchdog and pod-guard cap
       cfg: loadWorkerConfig({WFDJ_STUB:'1'}), logger: createLogger('trial-fixture', {level:'error', stream:() => undefined}),
       now: () => new Date(), sleep: async () => undefined,
       generateSessionId: () => sessionId };
+    const missing = await ensureGpuSession({...deps, cfg:{...deps.cfg, WFDJ_VITAL_ARCHIVE_SHA256:undefined}}, {actorType:'curator', actorId:'U_TEST'}, 'music_start', trial);
+    assert.equal(missing.ok, false);
+    assert.equal(runpod.getCreateCalls().length, 0);
     const result = await ensureGpuSession(deps, {actorType:'curator', actorId:'U_TEST'}, 'music_start', trial);
     assert.equal(result.ok, true);
     assert.equal(result.session.id, sessionId);
@@ -45,6 +48,7 @@ test('trial provisioning binds one target and applies watchdog and pod-guard cap
     assert.equal(new Date(result.session.hard_cap_at!).getTime() - new Date(result.session.started_at).getTime(), 30 * 60_000);
     const env = runpod.getCreatedEnv(result.session.pod_id!)!;
     assert.equal(env.WFDJ_TRIAL_JOB_ID, target);
+    assert.equal(env.WFDJ_VITAL_ARCHIVE_SHA256, 'a'.repeat(64));
     assert.equal(env.POD_GUARD_MAX_UPTIME_MIN, '25');
     const replay = await ensureGpuSession(deps, {actorType:'curator', actorId:'U_TEST'}, 'music_start', trial);
     assert.equal(replay.ok, false);

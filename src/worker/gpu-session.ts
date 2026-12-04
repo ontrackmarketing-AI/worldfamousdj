@@ -287,6 +287,7 @@ export type GpuSessionConfig = Pick<
   WorkerConfig,
   | 'DATABASE_URL_MUSIC'
   | 'RUNPOD_TEMPLATE_ID'
+  | 'WFDJ_VITAL_ARCHIVE_SHA256'
   | 'RUNPOD_NETWORK_VOLUME_ID'
   | 'RUNPOD_DATACENTER_ID'
   | 'RUNPOD_REGISTRY_AUTH_ID'
@@ -409,6 +410,9 @@ export async function ensureGpuSession(
   }
   if (trial && (cfg.RUNPOD_GPU_TYPE !== trialGpuType || cfg.RUNPOD_HOURLY_RATE_USD !== 2.69)) {
     return { ok:false, reason:'error', message:'Dedicated trial requires the approved full GPU SKU and $2.69 hourly rate.' };
+  }
+  if (trial && !cfg.WFDJ_VITAL_ARCHIVE_SHA256) {
+    return {ok:false, reason:'error', message:'Dedicated trial requires the verified Vital archive digest.'};
   }
   if (trial && cfg.RUNPOD_HARD_CAP_MINUTES <= 5) {
     return { ok:false, reason:'error', message:'Dedicated trial hard cap leaves no time before the five-minute teardown margin.' };
@@ -614,6 +618,7 @@ export async function ensureGpuSession(
     NIGHTLY_BOUNDARY_AT: nightlyBoundaryAt.toISOString(),
     TAILSCALE_AUTHKEY_STUDIO: tailscaleAuthKey,
   };
+  if (cfg.WFDJ_VITAL_ARCHIVE_SHA256) podEnv.WFDJ_VITAL_ARCHIVE_SHA256 = cfg.WFDJ_VITAL_ARCHIVE_SHA256;
   if (trial) {
     podEnv.WFDJ_TRIAL_JOB_ID = trial.targetJobId;
     podEnv.POD_GUARD_MAX_UPTIME_MIN = String(hardCapMinutes - 5);

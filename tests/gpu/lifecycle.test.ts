@@ -652,6 +652,7 @@ describe('Wave 4 GPU Session Lifecycle & 5-Layer Billing Guards', () => {
     // Verify ZERO standing R2 secrets in pod env
     const createdEnv = runpod.getCreatedEnv(first.session.pod_id!)!;
     assert.equal(createdEnv.WFDJ_SESSION_ID, first.session.id);
+    assert.equal(createdEnv.WFDJ_VITAL_ARCHIVE_SHA256, 'a'.repeat(64));
     assert.equal(createdEnv.POD_SESSION_STARTED_AT_EPOCH, String(Math.floor(now().getTime() / 1000)));
     assert.ok(createdEnv.DATABASE_URL_MUSIC);
     assert.ok(createdEnv.VLLM_API_KEY);
